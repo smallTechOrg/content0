@@ -147,7 +147,7 @@ function render(res) {
   const vc = res.voice_check || {};
   let html = `<div class="card"><div class="stats">
     <span>Brand-voice score <b>${esc(vc.score ?? '–')}/10</b></span>
-    <span>Tokens <b>${esc(u.total_tokens ?? ((u.prompt_tokens||0)+(u.completion_tokens||0)) || '–')}</b></span>
+    <span>Tokens <b>${esc((u.total_tokens ?? ((u.prompt_tokens||0)+(u.completion_tokens||0))) || '–')}</b></span>
     <span>Time <b>${esc(res.latency_s)}s</b></span>
     <span>Model <b>${esc(res.model)}</b></span>
     ${res.sources_used?.length ? `<span>Sources <b>${res.sources_used.length}</b></span>` : ''}
