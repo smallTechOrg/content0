@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>content0 — Content Agent</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1a1d23; --mute:#667085; --line:#e4e7ec; --acc:#4f46e5; --acc2:#eef2ff; --warn:#b54708; --warnbg:#fffaeb; --ok:#067647; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 28px; background:var(--card); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; }
+  header h1 { font-size:18px; margin:0; }
+  header .tag { font-size:12px; color:var(--mute); }
+  #status { margin-left:auto; font-size:12px; padding:4px 10px; border-radius:99px; background:var(--acc2); color:var(--acc); }
+  main { display:grid; grid-template-columns: 380px 1fr; gap:20px; padding:20px 28px; max-width:1400px; margin:0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; padding:16px; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .card h2 { font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:0 0 12px; }
+  label { display:block; font-weight:600; font-size:13px; margin:10px 0 4px; }
+  input[type=text], textarea { width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; color:inherit; }
+  textarea { resize:vertical; }
+  .row { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .chk { display:flex; gap:6px; align-items:center; font-weight:500; margin:0; }
+  button { font:inherit; font-weight:600; border:0; border-radius:8px; padding:10px 16px; cursor:pointer; background:var(--acc); color:#fff; }
+  button.ghost { background:var(--acc2); color:var(--acc); padding:6px 12px; font-size:13px; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .muted { color:var(--mute); font-size:13px; }
+  .posts { display:grid; grid-template-columns: repeat(auto-fill, minmax(320px,1fr)); gap:14px; }
+  .post { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+  .post .meta { display:flex; gap:8px; align-items:center; }
+  .pill { font-size:11px; font-weight:700; padding:3px 8px; border-radius:99px; background:#f2f4f7; color:#344054; text-transform:uppercase; }
+  .pill.linkedin { background:#e0eaff; color:#0a66c2; } .pill.x { background:#111; color:#fff; }
+  .post .text { white-space:pre-wrap; flex:1; }
+  .post .why { font-size:13px; color:var(--mute); border-top:1px dashed var(--line); padding-top:8px; }
+  .warn { background:var(--warnbg); color:var(--warn); border-radius:8px; padding:8px 10px; font-size:13px; }
+  .stats { display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:var(--mute); }
+  .stats b { color:var(--ink); }
+  .follow button { margin:4px 6px 0 0; }
+  .hist-item { padding:8px 0; border-bottom:1px solid var(--line); cursor:pointer; font-size:13px; }
+  .hist-item:hover { color:var(--acc); }
+  .error { background:#fef3f2; color:#b42318; border-radius:8px; padding:10px 12px; }
+  .spinner { display:inline-block; width:14px; height:14px; border:2px solid #fff; border-top-color:transparent; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>content0</h1><span class="tag">On-brand social content agent</span>
+  <span id="status">checking…</span>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>1 · Brand profile</h2>
+      <label for="company">Company name</label>
+      <input type="text" id="company" placeholder="Acme Analytics">
+      <label for="voice">Brand voice &amp; style guide</label>
+      <textarea id="voice" rows="5" placeholder="Confident, plain-spoken, a little witty. No jargon like 'synergy'. Use 'we', short sentences, one emoji max."></textarea>
+      <label for="facts">Company &amp; product facts</label>
+      <textarea id="facts" rows="6" placeholder="What we sell, key features, proof points, customers you can name, pricing…"></textarea>
+      <div class="row" style="margin-top:12px"><button class="ghost" id="saveProfile">Save profile</button><span class="muted" id="profileMsg"></span></div>
+    </div>
+    <div class="card">
+      <h2>History</h2>
+      <div id="history" class="muted">No generations yet.</div>
+    </div>
+  </section>
+  <section>
+    <div class="card">
+      <h2>2 · Brief</h2>
+      <label for="brief">What should we post about?</label>
+      <textarea id="brief" rows="3" placeholder="Announce our new Slack integration, aimed at ops leads who live in Slack."></textarea>
+      <label for="urls">Source URLs to draw on or react to (optional, one per line)</label>
+      <textarea id="urls" rows="2" placeholder="https://…"></textarea>
+      <div class="row" style="margin-top:12px">
+        <label class="chk"><input type="checkbox" id="pl-linkedin" checked> LinkedIn</label>
+        <label class="chk"><input type="checkbox" id="pl-x" checked> X</label>
+        <label class="chk">Variants <select id="variants"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+        <button id="generate" style="margin-left:auto">Generate posts</button>
+      </div>
+    </div>
+    <div id="output"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)) : `HTTP ${r.status}`);
+  return data;
+}
+
+async function init() {
+  try {
+    const h = await api('/health');
+    $('status').textContent = h.llm_configured ? `LLM: ${h.model}` : 'LLM not configured';
+    if (!h.llm_configured) $('status').style.cssText = 'background:#fef3f2;color:#b42318';
+  } catch { $('status').textContent = 'server offline'; }
+  const p = await api('/api/profile');
+  $('company').value = p.company || ''; $('voice').value = p.voice || ''; $('facts').value = p.facts || '';
+  loadHistory();
+}
+
+$('saveProfile').onclick = async () => {
+  await api('/api/profile', { method: 'PUT', body: JSON.stringify({ company: $('company').value, voice: $('voice').value, facts: $('facts').value }) });
+  $('profileMsg').textContent = 'Saved ✓'; setTimeout(() => $('profileMsg').textContent = '', 2000);
+};
+
+$('generate').onclick = async () => {
+  const platforms = ['linkedin', 'x'].filter(p => $('pl-' + p).checked);
+  const brief = $('brief').value.trim();
+  if (brief.length < 3) { $('output').innerHTML = '<div class="error">Write a brief first.</div>'; return; }
+  if (!platforms.length) { $('output').innerHTML = '<div class="error">Pick at least one platform.</div>'; return; }
+  // Save profile silently so the agent always uses what's on screen
+  await api('/api/profile', { method: 'PUT', body: JSON.stringify({ company: $('company').value, voice: $('voice').value, facts: $('facts').value }) });
+  const btn = $('generate'); btn.disabled = true;
+  const t0 = Date.now();
+  const timer = setInterval(() => btn.innerHTML = `<span class="spinner"></span>Writing… ${((Date.now()-t0)/1000).toFixed(0)}s`, 250);
+  $('output').innerHTML = '';
+  try {
+    const res = await api('/api/generate', { method: 'POST', body: JSON.stringify({
+      brief, platforms, variants: +$('variants').value,
+      urls: $('urls').value.split('\n').map(s => s.trim()).filter(Boolean) }) });
+    render(res); loadHistory();
+  } catch (e) {
+    $('output').innerHTML = `<div class="error">${esc(e.message)}</div>`;
+  } finally { clearInterval(timer); btn.disabled = false; btn.textContent = 'Generate posts'; }
+};
+
+function render(res) {
+  const u = res.usage || {};
+  const vc = res.voice_check || {};
+  let html = `<div class="card"><div class="stats">
+    <span>Brand-voice score <b>${esc(vc.score ?? '–')}/10</b></span>
+    <span>Tokens <b>${esc(u.total_tokens ?? ((u.prompt_tokens||0)+(u.completion_tokens||0)) || '–')}</b></span>
+    <span>Time <b>${esc(res.latency_s)}s</b></span>
+    <span>Model <b>${esc(res.model)}</b></span>
+    ${res.sources_used?.length ? `<span>Sources <b>${res.sources_used.length}</b></span>` : ''}
+  </div>${vc.notes ? `<p class="muted" style="margin:10px 0 0">${esc(vc.notes)}</p>` : ''}</div>`;
+  const warns = [...(res.source_warnings || []).map(w => 'Source skipped: ' + w),
+                 ...(res.unsupported_claims || []).map(c => 'Check this claim: ' + c)];
+  if (warns.length) html += `<div class="card">${warns.map(w => `<div class="warn" style="margin-bottom:6px">${esc(w)}</div>`).join('')}</div>`;
+  html += '<div class="posts">' + res.posts.map((p, i) => `
+    <div class="post">
+      <div class="meta"><span class="pill ${esc(p.platform)}">${p.platform === 'x' ? 'X' : esc(p.platform)}</span>
+        <span class="muted">${esc(p.angle)}</span><span class="muted" style="margin-left:auto">${p.chars} chars</span></div>
+      <div class="text" id="post-${i}">${esc(p.text)}</div>
+      ${p.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('')}
+      <div class="why">${esc(p.why)}</div>
+      <div><button class="ghost" data-copy="${i}">Copy</button></div>
+    </div>`).join('') + '</div>';
+  if (res.followups?.length) html += `<div class="card follow" style="margin-top:16px"><h2>Suggested next briefs</h2>${res.followups.map(f => `<button class="ghost" data-brief="${esc(f)}">${esc(f)}</button>`).join('')}</div>`;
+  $('output').innerHTML = html;
+  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => {
+    navigator.clipboard.writeText(res.posts[+b.dataset.copy].text); b.textContent = 'Copied ✓'; setTimeout(() => b.textContent = 'Copy', 1500); });
+  document.querySelectorAll('[data-brief]').forEach(b => b.onclick = () => { $('brief').value = b.dataset.brief; $('brief').focus(); window.scrollTo({top:0, behavior:'smooth'}); });
+}
+
+async function loadHistory() {
+  const items = await api('/api/history');
+  if (!items.length) return;
+  $('history').innerHTML = items.map(g => `<div class="hist-item" data-id="${g.id}">${esc(g.brief.slice(0, 80))}<br><span class="muted">${esc(g.created_at)} · ${g.result.posts.length} posts</span></div>`).join('');
+  document.querySelectorAll('.hist-item').forEach(el => el.onclick = () => {
+    const g = items.find(x => x.id === +el.dataset.id); $('brief').value = g.brief; render(g.result); });
+}
+init();
+</script>
+</body>
+</html>
