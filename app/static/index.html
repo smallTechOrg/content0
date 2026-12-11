@@ -40,6 +40,9 @@
   .hist-item:hover { color:var(--acc); }
   .error { background:#fef3f2; color:#b42318; border-radius:8px; padding:10px 12px; }
   .spinner { display:inline-block; width:14px; height:14px; border:2px solid #fff; border-top-color:transparent; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-2px; margin-right:6px; }
+  .spinner.dark { border-color:var(--acc); border-top-color:transparent; }
+  .loading { border-color:var(--acc); background:var(--acc2); }
+  button:disabled { background:#6d67e8; }
   @keyframes spin { to { transform:rotate(360deg); } }
 </style>
 </head>
@@ -114,13 +117,22 @@ $('generate').onclick = async () => {
   const brief = $('brief').value.trim();
   if (brief.length < 3) { $('output').innerHTML = '<div class="error">Write a brief first.</div>'; return; }
   if (!platforms.length) { $('output').innerHTML = '<div class="error">Pick at least one platform.</div>'; return; }
-  // Save profile silently so the agent always uses what's on screen
-  await api('/api/profile', { method: 'PUT', body: JSON.stringify({ company: $('company').value, voice: $('voice').value, facts: $('facts').value }) });
   const btn = $('generate'); btn.disabled = true;
   const t0 = Date.now();
-  const timer = setInterval(() => btn.innerHTML = `<span class="spinner"></span>Writing… ${((Date.now()-t0)/1000).toFixed(0)}s`, 250);
-  $('output').innerHTML = '';
+  const hasUrls = $('urls').value.trim().length > 0;
+  const tick = () => {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    btn.innerHTML = `<span class="spinner"></span>Writing… ${s}s`;
+    const step = hasUrls && s < 4 ? 'Reading your source URLs…' : 'Writing posts in your brand voice…';
+    const el = $('progressStep'); if (el) el.textContent = `${step} (${s}s)`;
+  };
+  $('output').innerHTML = `<div class="card loading"><span class="spinner dark"></span><b id="progressStep"></b>
+    <p class="muted" style="margin:6px 0 0">This usually takes 10–40 seconds. You can keep this tab open.</p></div>`;
+  tick();
+  const timer = setInterval(tick, 250);
   try {
+    // Save profile silently so the agent always uses what's on screen
+    await api('/api/profile', { method: 'PUT', body: JSON.stringify({ company: $('company').value, voice: $('voice').value, facts: $('facts').value }) });
     const res = await api('/api/generate', { method: 'POST', body: JSON.stringify({
       brief, platforms, variants: +$('variants').value,
       urls: $('urls').value.split('\n').map(s => s.trim()).filter(Boolean) }) });
