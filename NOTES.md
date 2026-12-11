@@ -25,3 +25,12 @@
   unreviewed drafts, strict=False JSON parsing, and raw failures logged to data/llm_failures.log.
   Lesson: any "one batched call per artifact" rule needs an upper bound. Size batches so the reply fits the output cap,
   and live-test the maximum fan-out the UI allows, not just the default.
+
+## Phase 3 — images (2026-12-11)
+- Probed the gateway before designing: no /images/generations (404), gpt-5-image-mini not served, and gpt-5-image returns
+  finish_reason=error with no image in every request shape. Asked the user (a real product decision) and they chose
+  locally rendered branded graphics. Lesson: probe provider capabilities with one cheap call before building on them.
+- Pillow font discovery: .ttc collections need the face index looked up by style name. Avenir Next has no "→" glyph,
+  so the arrow is drawn. Curly quotes look wrong in Avenir Bold, so the quote mark uses Georgia.
+- I reviewed the rendered images visually; several layout bugs (a dot overlapping text, cramped landscape tips) were only visible that way.
+  Lesson: for generated visuals, the gate includes looking at a contact sheet, not just asserting PNG dimensions.

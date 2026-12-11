@@ -192,3 +192,29 @@ details summary { cursor:pointer; color:var(--acc); font-weight:600; font-size:1
 @keyframes pop { from { transform:translateY(8px); opacity:0; } }
 
 details.more summary { margin-top:4px; font-weight:500; }
+
+/* graphics */
+.gfx-wrap { position:relative; margin:12px 14px 0; }
+.gfx-img { display:block; border-radius:10px; overflow:hidden; border:1px solid var(--line); background:#f2f4f7; }
+.gfx-img img { display:block; width:100%; height:auto; }
+.gfx-img.is-busy { opacity:.45; }
+.gfx-busy { display:flex; gap:8px; align-items:center; justify-content:center; color:var(--acc); font-size:13px; font-weight:600; padding:30px 0; border:1px dashed var(--line2); border-radius:10px; }
+.gfx-busy.overlay { position:absolute; inset:0 0 auto 0; height:60%; border:0; padding:0; }
+.gfx-bar { display:flex; gap:6px; align-items:center; margin-top:6px; }
+a.btn.xs { padding:3px 8px; font-size:12px; }
+a.btn.ghost { background:var(--card); color:var(--ink2); border:1px solid var(--line2); }
+.gfx-editor { margin-top:8px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fcfcfd; }
+.gfx-editor label.f { margin-top:8px; }
+.gfx-editor input, .gfx-editor select, .gfx-editor textarea { padding:6px 9px; font-size:13px; }
+.gfx-row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+.preview-grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-top:12px; }
+.preview-grid img { width:100%; border-radius:8px; border:1px solid var(--line); display:block; background:#f2f4f7; aspect-ratio:1; object-fit:cover; }
+.preview-grid .cap { font-size:12px; color:var(--mute); margin-top:4px; text-align:center; }
+@media (max-width: 860px) { .preview-grid { grid-template-columns:repeat(2, 1fr); } .gfx-row { grid-template-columns:1fr; } }
+.colors { display:grid; grid-template-columns:repeat(4, 1fr); gap:12px; }
+@media (max-width: 860px) { .colors { grid-template-columns:repeat(2, 1fr); } }
+.color-in { display:flex; gap:8px; align-items:center; }
+.color-in input[type=color] { width:42px; height:38px; padding:2px; border:1px solid var(--line2); border-radius:8px; background:#fff; cursor:pointer; flex:none; }
+.color-in input[type=text] { font-family:ui-monospace, Menlo, monospace; font-size:13px; }
+.logo-box { display:flex; gap:12px; align-items:center; }
+.logo-box img { max-height:48px; max-width:180px; border:1px solid var(--line); border-radius:6px; padding:4px; background:repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 50% / 12px 12px; }

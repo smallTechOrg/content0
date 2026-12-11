@@ -7,7 +7,7 @@ const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const view = () => $('#view');
 
-const state = { config: null, brands: [], brandId: null, pollTimer: null, refining: new Set(), editing: new Set(), openRefine: new Set(), openVersions: new Set() };
+const state = { config: null, brands: [], brandId: null, pollTimer: null, refining: new Set(), editing: new Set(), openRefine: new Set(), openVersions: new Set(), openGraphic: new Set(), graphicBusy: new Set() };
 
 // ---------------------------------------------------------------- helpers
 async function api(path, opts = {}) {
@@ -192,6 +192,9 @@ async function renderCreate() {
         <input type="text" id="cName" value="${esc(draft.name || '')}" placeholder="Auto-named from the brief">
       </div>
       <div class="full">
+        <label class="chip ${draft.with_graphics === false ? '' : 'on'}" id="cGfxChip" style="border-radius:10px"><input type="checkbox" id="cGfx" ${draft.with_graphics === false ? '' : 'checked'}>🖼 Create a branded graphic for each post <span class="muted small">— rendered in ${esc(b.name)}'s colors, logo and font</span></label>
+      </div>
+      <div class="full">
         <label class="f" for="cUrls">Source URLs <span class="muted">— articles, announcements or competitor posts to draw on or react to (one per line, max 5)</span></label>
         <textarea id="cUrls" rows="2" placeholder="https://…">${esc(draft.urls || '')}</textarea>
       </div>
@@ -206,16 +209,20 @@ async function renderCreate() {
   const selected = () => $$('#cPlatforms input:checked').map(i => i.value);
   const updateCount = () => {
     const n = selected().length * +$('#cVariants').value;
-    $('#cCount').textContent = n ? `${n} post${n === 1 ? '' : 's'} · ~3 LLM calls · usually 20–60 seconds` : 'Pick at least one platform';
+    $('#cCount').textContent = n ? `${n} post${n === 1 ? '' : 's'}${$('#cGfx').checked ? ' + graphics' : ''} · usually 30–90 seconds` : 'Pick at least one platform';
   };
   const saveDraft = () => store.set('createDraft', JSON.stringify({
     brief: $('#cBrief').value, goal: $('#cGoal').value, audience: $('#cAudience').value, platforms: selected(),
-    variants: +$('#cVariants').value, name: $('#cName').value, urls: $('#cUrls').value }));
+    variants: +$('#cVariants').value, name: $('#cName').value, urls: $('#cUrls').value, with_graphics: $('#cGfx').checked }));
   $$('#cPlatforms .chip').forEach(ch => ch.addEventListener('click', e => {
     e.preventDefault();
     const inp = $('input', ch); inp.checked = !inp.checked; ch.classList.toggle('on', inp.checked);
     updateCount(); saveDraft();
   }));
+  $('#cGfxChip').addEventListener('click', e => {
+    e.preventDefault();
+    const inp = $('#cGfx'); inp.checked = !inp.checked; $('#cGfxChip').classList.toggle('on', inp.checked); saveDraft();
+  });
   form.addEventListener('input', () => { updateCount(); saveDraft(); });
   updateCount();
   $('#ideasBtn').addEventListener('click', e => loadIdeas(e.currentTarget));
@@ -228,7 +235,8 @@ async function renderCreate() {
       const res = await api('/api/campaigns', { method: 'POST', json: {
         brand_id: state.brandId, brief: $('#cBrief').value.trim(), goal: $('#cGoal').value,
         audience: $('#cAudience').value.trim() || b.audience || '', platforms: selected(), variants: +$('#cVariants').value,
-        name: $('#cName').value.trim(), urls: $('#cUrls').value.split('\n').map(s => s.trim()).filter(Boolean) } });
+        name: $('#cName').value.trim(), urls: $('#cUrls').value.split('\n').map(s => s.trim()).filter(Boolean),
+        with_graphics: $('#cGfx').checked } });
       store.set('createDraft', '{}');
       location.hash = `#/campaign/${res.campaign.id}`;
     });
@@ -361,7 +369,7 @@ function renderRun(run, startedLocal) {
     <div class="run" style="margin-top:8px">
       <ol class="steps">${steps.map((s, i) => `
         <li class="${s.status}">
-          <span class="dot">${s.status === 'done' ? '✓' : s.status === 'running' ? '<span class="spinner"></span>' : s.status === 'error' ? '!' : i + 1}</span>
+          <span class="dot">${s.status === 'done' ? '✓' : s.status === 'running' ? '<span class="spinner"></span>' : s.status === 'error' ? '!' : s.status === 'skipped' ? '–' : i + 1}</span>
           <div><div class="lbl">${esc(s.label)}</div><div class="det">${esc(s.detail || (s.status === 'pending' || s.status === 'running' ? s.hint : ''))}</div></div>
           <span class="secs">${s.seconds != null ? s.seconds + 's' : ''}</span>
         </li>`).join('')}</ol>
@@ -414,6 +422,43 @@ function postBody(p) {
 }
 
 const edited = p => (p.versions || []).some(v => (v.note || '').startsWith('first draft'));
+const gfxUrl = (g, dl) => `/api/graphics/${g.id}.png?v=${g.version}${dl ? '&download=1' : ''}`;
+
+function graphicBlock(p) {
+  const g = p.graphic;
+  const busy = state.graphicBusy.has(p.id);
+  if (!g) return busy ? `<div class="gfx-wrap"><div class="gfx-busy"><span class="spinner"></span>Designing graphic…</div></div>` : '';
+  const cfg = state.config.graphics;
+  const tpl = cfg.templates.find(t => t.key === g.template) || cfg.templates[0];
+  const open = state.openGraphic.has(p.id);
+  const field = f => {
+    const v = g.fields[f];
+    const lim = tpl.limits[f];
+    if (f === 'points') return `<label class="f small">Points <span class="muted">(one per line, 2–4)</span></label><textarea rows="4" data-gf="points">${esc((v || []).join('\n'))}</textarea>`;
+    return `<label class="f small">${esc(f[0].toUpperCase() + f.slice(1))} <span class="muted">(≤${lim})</span></label><input type="text" data-gf="${f}" value="${esc(v || '')}" maxlength="${lim + 40}">`;
+  };
+  return `<div class="gfx-wrap">
+    <a href="${gfxUrl(g)}" target="_blank" rel="noopener" class="gfx-img ${busy ? 'is-busy' : ''}" title="Open full size"><img src="${gfxUrl(g)}" alt="Graphic for this post" loading="lazy"></a>
+    ${busy ? `<div class="gfx-busy overlay"><span class="spinner"></span>Updating…</div>` : ''}
+    <div class="gfx-bar"><span class="muted small">${esc(tpl.label)} · ${esc(g.size)} · ${esc(g.style)}</span><span class="spacer"></span>
+      <button class="ghost xs" data-act="gfx-edit">${open ? 'Close editor' : 'Edit graphic'}</button>
+      <a class="btn ghost xs" href="${gfxUrl(g, true)}" download>Download</a></div>
+    ${open ? `<form class="gfx-editor" data-gfx-form>
+      <div class="gfx-row">
+        <div><label class="f small">Template</label><select data-gopt="template">${cfg.templates.map(t => `<option value="${t.key}" ${t.key === g.template ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></div>
+        <div><label class="f small">Size</label><select data-gopt="size">${cfg.sizes.map(z => `<option value="${z.key}" ${z.key === g.size ? 'selected' : ''}>${esc(z.label)}</option>`).join('')}</select></div>
+        <div><label class="f small">Style</label><select data-gopt="style">${cfg.styles.map(z => `<option value="${z}" ${z === g.style ? 'selected' : ''}>${esc(z[0].toUpperCase() + z.slice(1))}</option>`).join('')}</select></div>
+      </div>
+      ${tpl.fields.map(field).join('')}
+      <div class="row" style="margin-top:10px">
+        <button class="sm" data-act="gfx-apply">Update graphic</button>
+        <button class="soft sm" type="button" data-act="gfx-rewrite" title="Let the agent write new on-image text for the chosen template">✨ New text</button>
+        <span class="spacer"></span><button class="danger xs" type="button" data-act="gfx-remove">Remove</button>
+      </div>
+      <div class="hint">Changing the template? Click “✨ New text” so the agent fills in that template's fields.</div>
+    </form>` : ''}
+  </div>`;
+}
 
 function postCard(p, opts = {}) {
   const max = state.config.platforms.find(x => x.key === p.platform)?.max_chars;
@@ -430,6 +475,7 @@ function postCard(p, opts = {}) {
     </div>
     ${p.angle ? `<div class="angle" style="padding:6px 14px 0">${esc(p.angle)}</div>` : ''}
     ${opts.showCampaign && p.campaign_name ? `<div class="small" style="padding:4px 14px 0"><a href="#/campaign/${p.campaign_id}">${esc(p.campaign_name)}</a></div>` : ''}
+    ${graphicBlock(p)}
     <div class="post-body">${editing
       ? `<div class="post-edit"><textarea data-edit-text>${esc(p.text)}</textarea><div class="row" style="margin-top:8px"><span class="muted small" data-edit-count>${p.text.length} chars</span><span class="spacer"></span><button class="ghost sm" data-act="cancel-edit">Cancel</button><button class="sm" data-act="save-edit">Save</button></div></div>`
       : postBody(p)}</div>
@@ -442,6 +488,7 @@ function postCard(p, opts = {}) {
       <button class="soft sm" data-act="copy">Copy</button>
       <button class="ghost sm" data-act="edit" ${editing ? 'disabled' : ''}>Edit</button>
       <button class="ghost sm" data-act="refine-toggle">✨ Refine</button>
+      ${p.graphic ? '' : `<button class="ghost sm" data-act="gfx-new" ${state.graphicBusy.has(p.id) ? 'disabled' : ''}>🖼 Add graphic</button>`}
       <span class="spacer"></span>
       ${p.status !== 'approved' && p.status !== 'published' ? `<button class="ok sm" data-status="approved">✓ Approve</button>` : ''}
       ${p.status === 'approved' ? `<button class="ghost sm" data-status="published" title="Mark as posted on the platform">Mark published</button>` : ''}
@@ -479,12 +526,39 @@ function bindPosts(container, posts) {
     } catch (e) { state.refining.delete(p.id); redraw(p.id); toast(e.message, true); }
   };
 
+  const graphicCall = async (p, body, msg) => {
+    state.graphicBusy.add(p.id); redraw(p.id);
+    try {
+      const res = await api(`/api/posts/${p.id}/graphic`, { method: 'POST', json: body });
+      state.graphicBusy.delete(p.id); replace(res.post); toast(msg); if (res.usage?.llm_calls) refreshUsage();
+    } catch (err) { state.graphicBusy.delete(p.id); redraw(p.id); toast(err.message, true); }
+  };
+  const readGfxForm = form => {
+    const opts = Object.fromEntries($$('[data-gopt]', form).map(el => [el.dataset.gopt, el.value]));
+    const fields = Object.fromEntries($$('[data-gf]', form).map(el => [el.dataset.gf, el.dataset.gf === 'points' ? el.value.split('\n').map(x => x.trim()).filter(Boolean) : el.value]));
+    return { ...opts, fields };
+  };
+
   container.onclick = async e => {
     const card = e.target.closest('[data-pid]');
     if (!card) return;
     const p = byId(+card.dataset.pid);
     const t = e.target.closest('button, a');
     if (!t || !p) return;
+    if (t.dataset.act?.startsWith('gfx-')) {
+      if (t.dataset.act !== 'gfx-apply') e.preventDefault();
+      const form = t.closest('[data-gfx-form]');
+      switch (t.dataset.act) {
+        case 'gfx-new': return graphicCall(p, {}, 'Graphic created ✓');
+        case 'gfx-edit': state.openGraphic.has(p.id) ? state.openGraphic.delete(p.id) : state.openGraphic.add(p.id); return redraw(p.id);
+        case 'gfx-rewrite': { const f = readGfxForm(form); return graphicCall(p, { template: f.template, size: f.size, style: f.style }, 'New graphic text ✓'); }
+        case 'gfx-remove':
+          if (!(await confirmInline(t, 'Sure?'))) return;
+          try { replace(await api(`/api/posts/${p.id}/graphic`, { method: 'DELETE' })); state.openGraphic.delete(p.id); toast('Graphic removed'); } catch (err) { toast(err.message, true); }
+          return;
+      }
+      return;
+    }
     if (t.dataset.status) {
       e.preventDefault();
       try { replace(await api(`/api/posts/${p.id}`, { method: 'PATCH', json: { status: t.dataset.status } }));
@@ -521,6 +595,16 @@ function bindPosts(container, posts) {
     }
   };
   container.onsubmit = e => {
+    const gform = e.target.closest('[data-gfx-form]');
+    if (gform) {
+      e.preventDefault();
+      const p = byId(+gform.closest('[data-pid]').dataset.pid);
+      const f = readGfxForm(gform);
+      if (f.template !== p.graphic.template) {  // fields don't carry over between templates
+        return graphicCall(p, { template: f.template, size: f.size, style: f.style }, 'Graphic redesigned ✓');
+      }
+      return graphicCall(p, f, 'Graphic updated ✓');
+    }
     const form = e.target.closest('[data-refine-form]');
     if (!form) return;
     e.preventDefault();
@@ -584,6 +668,7 @@ async function renderBrand(isNew) {
     </div>
     <div class="row" style="margin-top:16px"><span class="spacer"></span>${isNew ? '<a href="#/create" class="btn ghost">Cancel</a>' : ''}<button id="saveBrand">${isNew ? 'Create brand' : 'Save voice'}</button></div>
   </form>
+  ${isNew ? '' : visualIdentityCard(b)}
   ${isNew ? '' : `
   <div class="card">
     <div class="row"><h2 style="margin:0">Knowledge base</h2><span class="muted small" id="kbCount"></span></div>
@@ -620,6 +705,7 @@ async function renderBrand(isNew) {
     });
   });
   if (isNew) return;
+  bindVisualIdentity(b);
 
   $('#delBrand')?.addEventListener('click', async e => {
     if (!(await confirmInline(e.currentTarget, 'Click again to delete everything'))) return;
@@ -659,6 +745,87 @@ async function renderBrand(isNew) {
       : `<div class="callout warn" style="margin-top:10px">Nothing found — the agent would have no facts for this topic. Add a doc that covers it.</div>`;
   });
   loadDocs();
+}
+
+// ---------------------------------------------------------------- visual identity (graphics)
+const COLOR_FIELDS = [['color_primary', 'Primary', 'Main brand color — backgrounds'], ['color_accent', 'Accent', 'Highlights, buttons, numbers'],
+  ['color_dark', 'Dark', 'Dark backgrounds & text'], ['color_light', 'Light', 'Light backgrounds & text']];
+
+function visualIdentityCard(b) {
+  const g = state.config.graphics;
+  const fonts = [...g.fonts, ...(b.font_path ? ['Custom'] : [])];
+  return `
+  <form class="card" id="visualForm">
+    <div class="row"><h2 style="margin:0">Visual identity</h2><span class="muted small">Used for every branded graphic</span></div>
+    <div class="colors" style="margin-top:14px">${COLOR_FIELDS.map(([k, label, hint]) => `
+      <div><label class="f" for="v_${k}">${label}</label>
+        <div class="color-in"><input type="color" id="v_${k}" value="${esc(b[k] || g.defaults[k])}"><input type="text" data-hex-for="v_${k}" value="${esc(b[k] || g.defaults[k])}" maxlength="7"></div>
+        <div class="hint">${hint}</div></div>`).join('')}
+    </div>
+    <div class="grid-form" style="margin-top:14px">
+      <div><label class="f" for="v_font_family">Font</label>
+        <select id="v_font_family">${fonts.map(f => `<option ${f === (b.font_family || g.defaults.font_family) ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
+        <div class="hint">${b.font_path ? 'Custom font uploaded. ' : ''}<a href="#" id="fontUploadLink">Upload your brand font (.ttf/.otf)</a>${b.font_path ? ' · <a href="#" id="fontRemoveLink">remove</a>' : ''}<input type="file" id="fontFile" accept=".ttf,.otf" hidden></div></div>
+      <div><label class="f" for="v_graphic_style">Default style</label>
+        <select id="v_graphic_style">${g.styles.map(st => `<option value="${st}" ${st === (b.graphic_style || 'bold') ? 'selected' : ''}>${esc(st[0].toUpperCase() + st.slice(1))}</option>`).join('')}</select></div>
+      <div><label class="f" for="v_footer_text">Footer text <span class="muted">— website or handle</span></label>
+        <input type="text" id="v_footer_text" maxlength="60" value="${esc(b.footer_text || '')}" placeholder="yourcompany.com"></div>
+      <div><label class="f">Logo <span class="muted">— PNG with transparent background works best</span></label>
+        <div class="logo-box">${b.logo_path ? `<img src="/api/brands/${b.id}/logo.png?t=${Date.now()}" alt="Logo"><button class="ghost xs" type="button" id="logoRemove">Remove</button>` : '<span class="muted small">No logo — the brand name is used instead.</span>'}
+          <label class="btn ghost xs" style="cursor:pointer">${b.logo_path ? 'Replace' : 'Upload logo'}<input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" hidden></label></div></div>
+    </div>
+    <h3 style="margin-top:18px">Live preview</h3>
+    <div class="preview-grid" id="previewGrid">${g.templates.map(t => `<div><img data-preview="${t.key}" alt="${esc(t.label)} preview"><div class="cap">${esc(t.label)}</div></div>`).join('')}</div>
+    <div class="row" style="margin-top:14px"><span class="muted small" id="visualDirty"></span><span class="spacer"></span><button id="saveVisual">Save visual identity</button></div>
+  </form>`;
+}
+
+function bindVisualIdentity(b) {
+  const form = $('#visualForm');
+  if (!form) return;
+  const values = () => ({
+    ...Object.fromEntries(COLOR_FIELDS.map(([k]) => [k, $(`#v_${k}`).value])),
+    font_family: $('#v_font_family').value, graphic_style: $('#v_graphic_style').value, footer_text: $('#v_footer_text').value,
+  });
+  let deb;
+  const refresh = () => {
+    clearTimeout(deb);
+    deb = setTimeout(() => {
+      const v = values();
+      const q = new URLSearchParams({ ...v, style: v.graphic_style, t: Date.now() });
+      q.delete('graphic_style');
+      $$('[data-preview]', form).forEach(img => { img.src = `/api/brands/${b.id}/preview.png?template=${img.dataset.preview}&${q}`; });
+    }, 250);
+  };
+  // keep color pickers and hex inputs in sync
+  $$('[data-hex-for]', form).forEach(txt => {
+    const picker = $('#' + txt.dataset.hexFor);
+    picker.addEventListener('input', () => { txt.value = picker.value.toUpperCase(); });
+    txt.addEventListener('input', () => { if (/^#[0-9a-fA-F]{6}$/.test(txt.value)) picker.value = txt.value; });
+  });
+  form.addEventListener('input', () => { $('#visualDirty').textContent = 'Unsaved changes'; refresh(); });
+  form.addEventListener('change', refresh);
+  refresh();
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const v = values();
+    const bad = COLOR_FIELDS.find(([k]) => !/^#[0-9a-fA-F]{6}$/.test(v[k]));
+    if (bad) return toast(`${bad[1]} color must look like #4F46E5`, true);
+    await withBusy($('#saveVisual'), 'Saving…', async () => {
+      await api(`/api/brands/${b.id}`, { method: 'PUT', json: v });
+      $('#visualDirty').textContent = ''; toast('Visual identity saved ✓ — new graphics will use it');
+    });
+  });
+  const upload = async (url, file, msg) => {
+    const fd = new FormData(); fd.append('file', file);
+    try { await api(url, { method: 'POST', body: fd }); toast(msg); renderBrand(false); } catch (err) { toast(err.message, true); }
+  };
+  $('#logoFile').addEventListener('change', e => e.target.files[0] && upload(`/api/brands/${b.id}/logo`, e.target.files[0], 'Logo uploaded ✓'));
+  $('#logoRemove')?.addEventListener('click', async () => { await api(`/api/brands/${b.id}/logo`, { method: 'DELETE' }); toast('Logo removed'); renderBrand(false); });
+  $('#fontUploadLink').addEventListener('click', e => { e.preventDefault(); $('#fontFile').click(); });
+  $('#fontFile').addEventListener('change', e => e.target.files[0] && upload(`/api/brands/${b.id}/font`, e.target.files[0], 'Font uploaded ✓'));
+  $('#fontRemoveLink')?.addEventListener('click', async e => { e.preventDefault(); await api(`/api/brands/${b.id}/font`, { method: 'DELETE' }); toast('Custom font removed'); renderBrand(false); });
 }
 
 async function loadDocs() {

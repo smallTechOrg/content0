@@ -15,6 +15,12 @@
 - **Deterministic guardrails:** platform validators (X 280 per tweet, thread structure, markdown leakage, max length) flag issues after generation and after every edit.
 - **Grounding rule:** the system prompt forbids inventing numbers, customers, quotes, dates or features. Unsupported claims surface as flags.
 
+## Graphics (Phase 3)
+- **Designer step** (after save, optional per campaign): batched LLM calls (4 posts per call) pick a template per post
+  and write short on-image text derived from the post. A stat card is used only with a real number, and no new facts may be added.
+- Rendering is deterministic and local (Pillow): contrast-checked colors, auto-fitting text with an ellipsis fallback, logo and footer.
+- Failures never fail the run. Posts without a graphic get an "Add graphic" button. Manual edits re-render with no LLM call.
+
 ## Observability
 Each run stores its step timeline (status, detail, seconds), plan, knowledge used and token usage. The UI polls and renders this live.
 A global token counter is shown in the header.

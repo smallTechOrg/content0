@@ -8,6 +8,10 @@ angles, drafts every post, then reviews them as an editor: it scores brand fit, 
 your docs and rewrites weak drafts. You refine, edit, approve and track posts in the content library.
 Approved posts teach the agent your taste.
 
+**Branded graphics:** set your colors, font, logo and footer under Brand & knowledge (with a live preview). The agent
+then designs an image for every post (announcement, quote, stat or tips card) sized for each platform. Graphics are
+rendered locally, with no image model and no cost. You can edit the text, template, size and style, then download the PNG.
+
 ## Setup
 1. `cp .env.example .env` and set `CONTENT0_LLM_BASE_URL` (OpenAI-compatible, e.g. `https://gw/v1`), `CONTENT0_LLM_API_KEY` and `CONTENT0_LLM_MODEL`.
 2. `uv sync`

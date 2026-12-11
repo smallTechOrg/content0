@@ -73,10 +73,10 @@ def test_full_agent_run(client, fake_llm):
     assert camp["platforms"] == ["linkedin", "x"]
     run = wait_run(client, run_id)
     assert run["status"] == "done", run
-    assert [s["status"] for s in run["steps"]] == ["done"] * 5
+    assert [s["status"] for s in run["steps"]] == ["done"] * 6
     assert run["plan"]["key_message"] == "Ops teams save time"
-    # plan + 2 draft batches + 2 review batches (4 posts, batches of 3)
-    assert run["usage"]["llm_calls"] == 5 and run["usage"]["total_tokens"] == 750
+    # plan + 2 draft batches + 2 review batches (4 posts, batches of 3) + 1 graphics batch (batches of 4)
+    assert run["usage"]["llm_calls"] == 6 and run["usage"]["total_tokens"] == 900
     assert sorted(sum(fake_llm.draft_batches, [])) == [0, 1, 2, 3]
 
     # prompts were grounded in brand voice + knowledge
@@ -113,7 +113,7 @@ def test_bad_json_repaired(client, fake_llm):
     fake_llm.bad_json_once = True
     r = client.post("/api/campaigns", json={"brand_id": b["id"], "brief": "A brief about widgets", "platforms": ["linkedin"], "variants": 1}).json()
     run = wait_run(client, r["run_id"])
-    assert run["status"] == "done" and run["usage"]["llm_calls"] == 4  # plan, plan-repair, draft, review
+    assert run["status"] == "done" and run["usage"]["llm_calls"] == 5  # plan, plan-repair, draft, review, graphics
 
 
 def test_run_error_surfaces(client, fake_llm, monkeypatch):
@@ -295,3 +295,115 @@ def test_max_tokens_fallback(monkeypatch):
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
     content, usage = asyncio.run(llm.chat([{"role": "user", "content": "hi"}]))
     assert content == "{}" and seen == [True, False] and usage["finish_reason"] == "stop"
+
+
+# ------------------------------------------------------------------ graphics
+def _png_size(data: bytes):
+    from PIL import Image
+    import io as _io
+    return Image.open(_io.BytesIO(data)).size
+
+
+def test_render_all_templates_sizes_styles():
+    from app import graphics as g
+    long = "word " * 80
+    for t in g.TEMPLATES:
+        for size, dims in g.SIZES.items():
+            for style in g.STYLES:
+                png = g.render(t, g.SAMPLE_FIELDS[t], size, style, {"footer_text": "acme.io"}, "Acme")
+                assert _png_size(png) == dims
+        # absurdly long text must still render (shrink + ellipsis), never crash
+        g.render(t, {k: long for k in g.TEMPLATES[t]["fields"]}, "landscape", "light", {}, "Acme")
+
+
+def test_theme_contrast_is_readable():
+    from app.graphics import Theme, contrast
+    for primary in ("#FFFFFF", "#000000", "#FACC15", "#4F46E5", "#10B981"):
+        for style in ("bold", "light", "dark", "gradient"):
+            th = Theme({"color_primary": primary}, style)
+            assert contrast(th.text, th.bg) >= 3.0, (primary, style)
+
+
+def test_campaign_creates_graphics(client, fake_llm):
+    b = make_brand(client)
+    r = client.post("/api/campaigns", json={"brand_id": b["id"], "brief": "A brief about widgets", "platforms": ["instagram", "x"], "variants": 2}).json()
+    run = wait_run(client, r["run_id"])
+    assert run["status"] == "done", run["error"]
+    gstep = next(s for s in run["steps"] if s["key"] == "graphics")
+    assert gstep["status"] == "done" and "4 graphics created" in gstep["detail"]
+    posts = client.get(f"/api/campaigns/{r['campaign']['id']}").json()["posts"]
+    assert all(p["graphic"] for p in posts)
+    ig = next(p for p in posts if p["platform"] == "instagram")
+    assert ig["graphic"]["size"] == "portrait" and "path" not in ig["graphic"]
+    img = client.get(f"/api/graphics/{ig['graphic']['id']}.png")
+    assert img.status_code == 200 and _png_size(img.content) == (1080, 1350)
+    dl = client.get(f"/api/graphics/{ig['graphic']['id']}.png?download=1")
+    assert "attachment" in dl.headers["content-disposition"]
+
+
+def test_campaign_without_graphics(client, fake_llm):
+    b = make_brand(client)
+    r = client.post("/api/campaigns", json={"brand_id": b["id"], "brief": "A brief about widgets", "platforms": ["x"],
+                                            "variants": 1, "with_graphics": False}).json()
+    run = wait_run(client, r["run_id"])
+    assert next(s for s in run["steps"] if s["key"] == "graphics")["status"] == "skipped"
+    assert client.get(f"/api/campaigns/{r['campaign']['id']}").json()["posts"][0]["graphic"] is None
+
+
+def test_graphic_edit_rerender_regenerate_remove(client, fake_llm):
+    b = make_brand(client)
+    r = client.post("/api/campaigns", json={"brand_id": b["id"], "brief": "A brief about widgets", "platforms": ["linkedin"],
+                                            "variants": 1, "with_graphics": False}).json()
+    wait_run(client, r["run_id"])
+    p = client.get(f"/api/brands/{b['id']}/posts").json()[0]
+    # agent-written graphic for a chosen template
+    res = client.post(f"/api/posts/{p['id']}/graphic", json={"template": "tips"}).json()
+    g = res["graphic"]
+    assert g["template"] == "tips" and g["fields"]["points"] == ["a", "b", "c"] and res["usage"]["llm_calls"] == 1
+    # manual edit: no LLM, version bumps, old file replaced
+    calls = len(fake_llm.calls)
+    res2 = client.post(f"/api/posts/{p['id']}/graphic", json={"fields": {"title": "My title", "points": "one\ntwo"},
+                                                              "size": "landscape", "style": "dark"}).json()
+    assert len(fake_llm.calls) == calls
+    g2 = res2["graphic"]
+    assert g2["version"] == 2 and g2["fields"] == {"title": "My title", "points": ["one", "two"]} and g2["size"] == "landscape"
+    assert client.get(f"/api/graphics/{g2['id']}.png").status_code == 200
+    # remove
+    assert client.delete(f"/api/posts/{p['id']}/graphic").json()["graphic"] is None
+    assert client.get(f"/api/graphics/{g2['id']}.png").status_code == 404
+
+
+def test_visual_identity_logo_font_preview(client, tmp_path):
+    from PIL import Image
+    import io as _io
+    b = make_brand(client)
+    assert client.put(f"/api/brands/{b['id']}", json={"color_primary": "red"}).status_code == 422
+    assert client.put(f"/api/brands/{b['id']}", json={"font_family": "Comic Sans Nope"}).status_code == 400
+    u = client.put(f"/api/brands/{b['id']}", json={"color_primary": "#0F766E", "graphic_style": "dark", "footer_text": "acme.io"}).json()
+    assert u["color_primary"] == "#0F766E" and u["graphic_style"] == "dark"
+    # logo: PNG with transparent padding gets trimmed
+    buf = _io.BytesIO()
+    im = Image.new("RGBA", (300, 200), (0, 0, 0, 0))
+    im.paste((255, 0, 0, 255), (100, 50, 200, 150))
+    im.save(buf, "PNG")
+    lb = client.post(f"/api/brands/{b['id']}/logo", files={"file": ("logo.png", buf.getvalue(), "image/png")})
+    assert lb.status_code == 200 and lb.json()["logo_path"]
+    assert _png_size(client.get(f"/api/brands/{b['id']}/logo.png").content) == (100, 100)
+    assert client.post(f"/api/brands/{b['id']}/logo", files={"file": ("x.svg", b"<svg/>", "image/svg+xml")}).status_code == 400
+    # preview honours unsaved overrides
+    pv = client.get(f"/api/brands/{b['id']}/preview.png", params={"template": "stat", "size": "portrait", "color_primary": "#000000"})
+    assert pv.status_code == 200 and _png_size(pv.content) == (1080, 1350)
+    # custom font upload (use a system font file if present)
+    from app.graphics import _resolve_family
+    res = _resolve_family("Georgia") or _resolve_family("Arial")
+    if res and res[0][0].endswith(".ttf"):
+        fb = client.post(f"/api/brands/{b['id']}/font", files={"file": ("brand.ttf", open(res[0][0], "rb").read(), "font/ttf")})
+        assert fb.status_code == 200 and fb.json()["font_family"] == "Custom"
+    assert client.post(f"/api/brands/{b['id']}/font", files={"file": ("x.woff2", b"zz", "font/woff2")}).status_code == 400
+    assert client.delete(f"/api/brands/{b['id']}/logo").json()["logo_path"] == ""
+
+
+def test_config_exposes_graphics(client):
+    g = client.get("/api/config").json()["graphics"]
+    assert {t["key"] for t in g["templates"]} == {"announcement", "quote", "stat", "tips"}
+    assert g["fonts"] and g["default_size"]["instagram"] == "portrait"

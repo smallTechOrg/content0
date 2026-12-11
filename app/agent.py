@@ -6,7 +6,7 @@ inspected afterwards (what context was used, what the plan was, token usage).
 import asyncio
 import time
 
-from app import db, llm, sources
+from app import db, graphics, llm, sources
 from app.platforms import PLATFORMS, validate
 
 _tasks: set[asyncio.Task] = set()
@@ -17,6 +17,7 @@ STEPS = [
     ("draft", "Drafting posts", "Writing every post in the brand voice"),
     ("review", "Editorial review", "Scoring voice fit, fact-checking, revising weak drafts"),
     ("save", "Final checks", "Platform limits and formatting, saving drafts"),
+    ("graphics", "Designing graphics", "A branded image for each post"),
 ]
 
 
@@ -45,6 +46,11 @@ class RunTracker:
         s = self._step(key)
         s["status"], s["detail"] = "done", detail
         s["seconds"] = round(time.monotonic() - self._t.get(key, time.monotonic()), 1)
+        self.flush()
+
+    def skip(self, key, detail=""):
+        s = self._step(key)
+        s["status"], s["detail"] = "skipped", detail
         self.flush()
 
     def fail(self, message):
@@ -350,6 +356,111 @@ async def review(brand, campaign, ctx, drafts, usage) -> list[dict]:
     return sorted(final, key=lambda p: p["slot"])
 
 
+# ---------------------------------------------------------------- graphics
+GRAPHIC_BATCH = 4
+
+
+def _template_spec() -> str:
+    lines = []
+    for key, t in graphics.TEMPLATES.items():
+        fields = ", ".join(f"{f} (≤{n} chars{', list of 2-4' if f == 'points' else ''})" for f, n in t["fields"].items())
+        lines.append(f"- {key}: {t['guide']} Fields: {fields}")
+    return "\n".join(lines)
+
+
+def _graphic_prompt(campaign, posts, ctx, forced_template=None) -> str:
+    listing = "\n\n".join(f"### Post {p['slot']} ({PLATFORMS[p['platform']]['label']})\n{p['text']}" for p in posts)
+    choose = (f"Use the '{forced_template}' template for every post." if forced_template else
+              "Pick the template that best fits each post. Across a campaign, vary templates when it makes sense.")
+    return f"""Design the social graphic for each post below: a branded image with a few words of on-image text.
+
+{campaign_block(campaign) if campaign else ''}
+
+FACTS (the only allowed facts):
+{facts_block(ctx)}
+
+TEMPLATES:
+{_template_spec()}
+
+POSTS:
+{listing}
+
+{choose}
+On-image text must be SHORT, punchy and readable at a glance. Derive it from the post; never add facts that aren't in
+the post or the facts above. Use the stat template only when there is a real number. Use the brand voice, no hashtags,
+no emojis, no quotation marks around quotes.
+
+Return JSON: {{"graphics": [{{"slot": {posts[0]['slot']}, "template": "announcement", "fields": {{"eyebrow": "...", "headline": "..."}}}}]}}"""
+
+
+def identity_of(brand: dict) -> dict:
+    return {k: brand.get(k) for k in db.VISUAL_FIELDS}
+
+
+def render_graphic(brand: dict, post: dict, template: str, fields: dict, size: str | None = None,
+                   style: str | None = None) -> dict:
+    template = template if template in graphics.TEMPLATES else "announcement"
+    fields = graphics.clean_fields(template, fields)
+    size = size if size in graphics.SIZES else graphics.DEFAULT_SIZE.get(post["platform"], "square")
+    style = style if style in graphics.STYLES else (brand.get("graphic_style") or "bold")
+    png = graphics.render(template, fields, size, style, identity_of(brand), brand["name"],
+                          brand.get("logo_path") or None, brand.get("font_path") or None)
+    return db.save_graphic(post["id"], brand["id"], template, size, style, fields, png)
+
+
+async def _graphic_copy_batch(brand, campaign, ctx, posts, usage, forced_template=None) -> list[dict]:
+    result = await llm.chat_json([system_msg(brand), {"role": "user", "content": _graphic_prompt(campaign, posts, ctx, forced_template)}],
+                                 usage, 0.7, label=f"designing graphic(s) for post(s) {', '.join(str(p['slot'] + 1) for p in posts)}")
+    items = result.get("graphics") if isinstance(result, dict) else result
+    if not isinstance(items, list):
+        raise llm.LLMError("The designer returned an unexpected structure")
+    by_slot = {str(i.get("slot")): i for i in items if isinstance(i, dict)}
+    out = []
+    for p in posts:
+        g = by_slot.get(str(p["slot"]))
+        if not g or not isinstance(g.get("fields"), dict):
+            raise llm.LLMError("The designer skipped some posts")
+        template = forced_template or (g.get("template") if g.get("template") in graphics.TEMPLATES else "announcement")
+        fields = graphics.clean_fields(template, g["fields"])
+        if not any(fields.values()):
+            raise llm.LLMError("The designer returned empty graphic text")
+        out.append({**p, "template": template, "fields": fields})
+    return out
+
+
+async def design_graphics(brand, campaign, ctx, saved_posts, usage) -> tuple[int, int]:
+    """Writes on-image copy (batched LLM) and renders locally. Returns (made, failed); never raises LLM errors."""
+    async def one(batch):
+        return await _with_split_retry(lambda items: _graphic_copy_batch(brand, campaign, ctx, items, usage), batch, "graphics")
+    outs = await _gather_limited([one(b) for b in _batches(saved_posts, GRAPHIC_BATCH)])
+    made = failed = 0
+    for out in outs:
+        if isinstance(out, Exception):
+            raise out
+        designed, bad = out
+        failed += len(bad)
+        for d in designed:
+            try:
+                render_graphic(brand, d, d["template"], d["fields"])
+                made += 1
+            except Exception:  # noqa: BLE001 — a render problem must not lose the posts
+                failed += 1
+    return made, failed
+
+
+async def suggest_graphic(post: dict, template: str | None = None, size: str | None = None, style: str | None = None):
+    """New on-image copy for one post (LLM), then render."""
+    brand = db.get_brand(post["brand_id"])
+    campaign = db.get_campaign(post["campaign_id"]) if post.get("campaign_id") else None
+    ctx = {"knowledge": db.search_chunks(brand["id"], post["text"], k=4), "sources": [], "examples": [], "recent_hooks": []}
+    usage = llm.Usage()
+    item = {**post, "slot": 0}
+    forced = template if template in graphics.TEMPLATES else None
+    designed = (await _graphic_copy_batch(brand, campaign, ctx, [item], usage, forced))[0]
+    g = render_graphic(brand, post, designed["template"], designed["fields"], size, style)
+    return g, usage.as_dict()
+
+
 async def run_campaign(run_id: int, campaign_id: int):
     tracker = RunTracker(run_id)
     try:
@@ -388,11 +499,21 @@ async def run_campaign(run_id: int, campaign_id: int):
 
         tracker.start("save")
         n_flags = 0
+        saved = []
         for p in reviewed:
             flags = p["flags"] + validate(p["platform"], p["text"])
             n_flags += len(flags)
-            db.add_post({**p, "flags": flags, "campaign_id": campaign_id, "run_id": run_id, "brand_id": brand["id"]})
+            row = db.add_post({**p, "flags": flags, "campaign_id": campaign_id, "run_id": run_id, "brand_id": brand["id"]})
+            saved.append({**row, "slot": p["slot"]})
         tracker.done("save", f"{len(reviewed)} drafts saved" + (f" · {n_flags} flag{'s' * (n_flags != 1)} to check" if n_flags else " · no issues found"))
+
+        if campaign.get("with_graphics", 1):
+            tracker.start("graphics")
+            made, failed = await design_graphics(brand, campaign, ctx, saved, tracker.usage)
+            tracker.done("graphics", f"{made} graphic{'s' * (made != 1)} created"
+                         + (f" · {failed} couldn't be made — use “Add graphic” on those posts" if failed else ""))
+        else:
+            tracker.skip("graphics", "Turned off for this campaign")
         tracker.flush(status="done")
     except llm.LLMError as e:
         tracker.fail(str(e))

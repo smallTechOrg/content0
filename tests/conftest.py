@@ -55,6 +55,18 @@ class FakeLLM:
                         "unsupported_claims": ["10x faster"] if i == 2 else [],
                         "revised": "Tighter post that fits." if i == 1 else None} for i in slots]
             return json.dumps({"reviews": reviews}), usage
+        if "Design the social graphic" in user:
+            slots = [int(x) for x in re.findall(r"^### Post (\d+)", user, re.M)]
+            forced = re.search(r"Use the '(\w+)' template", user)
+            items = []
+            for i in slots:
+                t = forced.group(1) if forced else ["announcement", "quote", "stat", "tips"][i % 4]
+                fields = {"announcement": {"eyebrow": "New", "headline": f"Headline {i}", "subline": "Sub", "cta": "Go"},
+                          "quote": {"quote": f"Quote {i}", "attribution": "Acme"},
+                          "stat": {"stat": "5 min", "label": "setup", "context": "ctx"},
+                          "tips": {"title": "Tips", "points": ["a", "b", "c"]}}[t]
+                items.append({"slot": i, "template": t, "fields": fields})
+            return json.dumps({"graphics": items}), usage
         if "REQUESTED CHANGE" in user:
             return json.dumps({"text": "Refined shorter post", "change_note": "made shorter", "score": 8}), usage
         if "Suggest 5 specific" in user:

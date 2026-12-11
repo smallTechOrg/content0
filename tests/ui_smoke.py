@@ -5,6 +5,7 @@ Starts its own server on a free port with a throwaway database, so it never touc
 Needs a configured LLM gateway in .env (it runs the real agent).
 """
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -59,6 +60,26 @@ try:
       page.fill("#b_donts", "No 'game-changer', 'revolutionize' or 'unlock'.\nMax one emoji.")
       page.click("#saveBrand")
       expect(page.get_by_text("Brand voice saved")).to_be_visible()
+
+      # visual identity: colors, footer, logo, live preview
+      page.fill("[data-hex-for=v_color_primary]", "#0F766E")
+      page.fill("[data-hex-for=v_color_accent]", "#FACC15")
+      page.fill("#v_footer_text", "northwind.io")
+      expect(page.locator("[data-preview=stat]")).to_have_attribute("src", re.compile("0f766e", re.I), timeout=5000)
+      page.wait_for_function("[...document.querySelectorAll('[data-preview]')].every(i => i.complete && i.naturalWidth > 0)")
+      page.click("#saveVisual")
+      expect(page.get_by_text("Visual identity saved")).to_be_visible()
+      from PIL import Image as _Im, ImageDraw as _Dr
+      import io as _io
+      logo = _Im.new("RGBA", (360, 90), (0, 0, 0, 0)); _Dr.Draw(logo).rounded_rectangle([0, 0, 359, 89], 20, fill=(255, 255, 255, 255))
+      _Dr.Draw(logo).text((40, 25), "NORTHWIND", fill=(15, 118, 110, 255), font_size=40)
+      buf = _io.BytesIO(); logo.save(buf, "PNG")
+      page.set_input_files("#logoFile", files=[{"name": "logo.png", "mimeType": "image/png", "buffer": buf.getvalue()}])
+      expect(page.get_by_text("Logo uploaded")).to_be_visible()
+      expect(page.locator(".logo-box img")).to_be_visible()
+      page.wait_for_function("[...document.querySelectorAll('[data-preview]')].every(i => i.complete && i.naturalWidth > 0)")
+      page.locator("#visualForm").scroll_into_view_if_needed()
+      page.locator("#visualForm").screenshot(path=str(OUT / "0-visual-identity.png"))
 
       page.fill("#kbTitle", "Product facts")
       page.fill("#kbContent", "Northwind Ops is an incident alerting tool. New in December 2026: a Slack integration that posts "

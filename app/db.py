@@ -52,6 +52,19 @@ CREATE TABLE IF NOT EXISTS runs (
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   finished_at TEXT
 );
+CREATE TABLE IF NOT EXISTS graphics (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id INTEGER NOT NULL UNIQUE REFERENCES posts(id) ON DELETE CASCADE,
+  brand_id INTEGER NOT NULL,
+  template TEXT NOT NULL,
+  size TEXT NOT NULL,
+  style TEXT NOT NULL,
+  fields TEXT NOT NULL DEFAULT '{}',
+  path TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS posts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   campaign_id INTEGER REFERENCES campaigns(id) ON DELETE CASCADE,
@@ -93,9 +106,24 @@ def conn():
         c.close()
 
 
+# columns added after v0.2 — applied to existing databases on startup
+MIGRATIONS = {
+    "brands": {"color_primary": "TEXT DEFAULT '#4F46E5'", "color_accent": "TEXT DEFAULT '#F59E0B'",
+               "color_dark": "TEXT DEFAULT '#111827'", "color_light": "TEXT DEFAULT '#F8FAFC'",
+               "font_family": "TEXT DEFAULT 'Avenir Next'", "graphic_style": "TEXT DEFAULT 'bold'",
+               "footer_text": "TEXT DEFAULT ''", "logo_path": "TEXT DEFAULT ''", "font_path": "TEXT DEFAULT ''"},
+    "campaigns": {"with_graphics": "INTEGER DEFAULT 1"},
+}
+
+
 def init():
     with conn() as c:
         c.executescript(SCHEMA)
+        for table, cols in MIGRATIONS.items():
+            have = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+            for col, decl in cols.items():
+                if col not in have:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
 
 def _row(r, json_fields=()):
@@ -110,6 +138,7 @@ def _row(r, json_fields=()):
 
 # ---------- brands ----------
 BRAND_FIELDS = ("name", "voice", "audience", "dos", "donts", "examples")
+VISUAL_FIELDS = ("color_primary", "color_accent", "color_dark", "color_light", "font_family", "graphic_style", "footer_text")
 
 
 def list_brands():
@@ -128,9 +157,10 @@ def get_brand(brand_id: int):
 
 def create_brand(data: dict) -> dict:
     vals = {k: data.get(k, "") or "" for k in BRAND_FIELDS}
+    vals.update({k: data[k] for k in VISUAL_FIELDS if data.get(k)})
     with conn() as c:
         cur = c.execute(
-            f"INSERT INTO brands ({','.join(BRAND_FIELDS)}) VALUES ({','.join('?' * len(BRAND_FIELDS))})",
+            f"INSERT INTO brands ({','.join(vals)}) VALUES ({','.join('?' * len(vals))})",
             tuple(vals.values()),
         )
         bid = cur.lastrowid
@@ -138,7 +168,8 @@ def create_brand(data: dict) -> dict:
 
 
 def update_brand(brand_id: int, data: dict):
-    vals = {k: data[k] for k in BRAND_FIELDS if k in data and data[k] is not None}
+    vals = {k: data[k] for k in BRAND_FIELDS + VISUAL_FIELDS + ("logo_path", "font_path")
+            if k in data and data[k] is not None}
     if vals:
         with conn() as c:
             c.execute(
@@ -251,10 +282,11 @@ def brand_kb_overview(brand_id: int, k: int = 3) -> list[dict]:
 def create_campaign(data: dict) -> dict:
     with conn() as c:
         cur = c.execute(
-            "INSERT INTO campaigns (brand_id, name, brief, goal, audience, platforms, variants, urls)"
-            " VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO campaigns (brand_id, name, brief, goal, audience, platforms, variants, urls, with_graphics)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
             (data["brand_id"], data["name"], data["brief"], data.get("goal", ""), data.get("audience", ""),
-             json.dumps(data["platforms"]), data.get("variants", 2), json.dumps(data.get("urls", []))),
+             json.dumps(data["platforms"]), data.get("variants", 2), json.dumps(data.get("urls", [])),
+             1 if data.get("with_graphics", True) else 0),
         )
         cid = cur.lastrowid
     return get_campaign(cid)
@@ -277,6 +309,10 @@ def list_campaigns(brand_id: int):
 
 
 def delete_campaign(cid: int):
+    with conn() as c:
+        pids = [r["id"] for r in c.execute("SELECT id FROM posts WHERE campaign_id=?", (cid,))]
+    for pid in pids:
+        delete_graphic(pid)
     with conn() as c:
         c.execute("DELETE FROM posts WHERE campaign_id=?", (cid,))
         c.execute("DELETE FROM campaigns WHERE id=?", (cid,))
@@ -345,13 +381,30 @@ def add_post(data: dict) -> dict:
     return get_post(pid)
 
 
+def _attach_graphics(posts: list[dict]) -> list[dict]:
+    ids = [p["id"] for p in posts if p]
+    if not ids:
+        return posts
+    with conn() as c:
+        rows = c.execute(f"SELECT * FROM graphics WHERE post_id IN ({','.join('?' * len(ids))})", ids).fetchall()
+    by_post = {r["post_id"]: _row(r, ("fields",)) for r in rows}
+    for p in posts:
+        if p:
+            g = by_post.get(p["id"])
+            if g:
+                g.pop("path", None)
+            p["graphic"] = g
+    return posts
+
+
 def get_post(pid: int):
     with conn() as c:
         r = c.execute(
             "SELECT p.*, c.name AS campaign_name FROM posts p LEFT JOIN campaigns c ON c.id=p.campaign_id WHERE p.id=?",
             (pid,),
         ).fetchone()
-    return _row(r, POST_JSON)
+    post = _row(r, POST_JSON)
+    return _attach_graphics([post])[0] if post else None
 
 
 def list_posts(brand_id: int, campaign_id: int | None = None, status: str | None = None,
@@ -374,7 +427,7 @@ def list_posts(brand_id: int, campaign_id: int | None = None, status: str | None
     sql += " ORDER BY p.id DESC"
     with conn() as c:
         rows = c.execute(sql, args).fetchall()
-    return [_row(r, POST_JSON) for r in rows]
+    return _attach_graphics([_row(r, POST_JSON) for r in rows])
 
 
 def update_post(pid: int, text: str | None = None, status: str | None = None, note: str = "",
@@ -403,6 +456,7 @@ def update_post(pid: int, text: str | None = None, status: str | None = None, no
 
 
 def delete_post(pid: int):
+    delete_graphic(pid)
     with conn() as c:
         c.execute("DELETE FROM posts WHERE id=?", (pid,))
 
@@ -428,3 +482,51 @@ def recent_hooks(brand_id: int, k: int = 12) -> list[str]:
             " ORDER BY id DESC LIMIT ?", (brand_id, k)
         ).fetchall()
     return [r["text"].strip().splitlines()[0][:140] for r in rows if r["text"].strip()]
+
+
+# ---------- graphics ----------
+def graphics_dir() -> Path:
+    d = db_path().parent / "graphics"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def assets_dir() -> Path:
+    d = db_path().parent / "brand_assets"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def get_graphic(gid: int):
+    with conn() as c:
+        return _row(c.execute("SELECT * FROM graphics WHERE id=?", (gid,)).fetchone(), ("fields",))
+
+
+def get_graphic_for_post(pid: int):
+    with conn() as c:
+        return _row(c.execute("SELECT * FROM graphics WHERE post_id=?", (pid,)).fetchone(), ("fields",))
+
+
+def save_graphic(post_id: int, brand_id: int, template: str, size: str, style: str, fields: dict, png: bytes) -> dict:
+    existing = get_graphic_for_post(post_id)
+    version = (existing["version"] + 1) if existing else 1
+    path = graphics_dir() / f"post{post_id}_v{version}.png"
+    path.write_bytes(png)
+    if existing and existing["path"] != str(path):
+        Path(existing["path"]).unlink(missing_ok=True)
+    with conn() as c:
+        c.execute(
+            "INSERT INTO graphics (post_id, brand_id, template, size, style, fields, path, version) VALUES (?,?,?,?,?,?,?,?)"
+            " ON CONFLICT(post_id) DO UPDATE SET template=excluded.template, size=excluded.size, style=excluded.style,"
+            " fields=excluded.fields, path=excluded.path, version=excluded.version, updated_at=CURRENT_TIMESTAMP",
+            (post_id, brand_id, template, size, style, json.dumps(fields), str(path), version),
+        )
+    return get_graphic_for_post(post_id)
+
+
+def delete_graphic(post_id: int):
+    g = get_graphic_for_post(post_id)
+    if g:
+        Path(g["path"]).unlink(missing_ok=True)
+        with conn() as c:
+            c.execute("DELETE FROM graphics WHERE post_id=?", (post_id,))

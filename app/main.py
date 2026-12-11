@@ -6,12 +6,15 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile  # noqa: E402
+import io  # noqa: E402
+import re  # noqa: E402
+
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
-from app import agent, db, llm, sources  # noqa: E402
+from app import agent, db, graphics, llm, sources  # noqa: E402
 from app.platforms import PLATFORMS  # noqa: E402
 
 QUICK_LABELS = {"shorter": "Shorter", "punchier": "Punchier", "proof": "Add proof", "cta": "Stronger CTA",
@@ -70,6 +73,15 @@ def get_config():
         "quick_refines": [{"key": k, "label": QUICK_LABELS.get(k, k)} for k in agent.QUICK_INSTRUCTIONS],
         "model": llm.config()["model"] or None,
         "llm_configured": llm.configured(),
+        "graphics": {
+            "templates": [{"key": k, "label": t["label"], "fields": list(t["fields"]), "limits": t["fields"]}
+                          for k, t in graphics.TEMPLATES.items()],
+            "sizes": [{"key": k, "label": f"{k.capitalize()} {w}×{h}"} for k, (w, h) in graphics.SIZES.items()],
+            "styles": graphics.STYLES,
+            "fonts": graphics.available_fonts(),
+            "default_size": graphics.DEFAULT_SIZE,
+            "defaults": graphics.DEFAULT_IDENTITY,
+        },
     }
 
 
@@ -79,6 +91,9 @@ def stats():
 
 
 # ---------------------------------------------------------------- brands
+HEX = r"^#[0-9a-fA-F]{6}$"
+
+
 class BrandIn(BaseModel):
     name: str | None = None
     voice: str | None = None
@@ -86,6 +101,13 @@ class BrandIn(BaseModel):
     dos: str | None = None
     donts: str | None = None
     examples: str | None = None
+    color_primary: str | None = Field(default=None, pattern=HEX)
+    color_accent: str | None = Field(default=None, pattern=HEX)
+    color_dark: str | None = Field(default=None, pattern=HEX)
+    color_light: str | None = Field(default=None, pattern=HEX)
+    font_family: str | None = None
+    graphic_style: str | None = None
+    footer_text: str | None = Field(default=None, max_length=60)
 
 
 @app.get("/api/brands")
@@ -110,7 +132,94 @@ def update_brand(brand_id: int, b: BrandIn):
     _404(db.get_brand(brand_id), "Brand not found")
     if b.name is not None and not b.name.strip():
         raise HTTPException(400, "Brand name can't be empty")
+    if b.font_family is not None and b.font_family not in graphics.available_fonts() and b.font_family != "Custom":
+        raise HTTPException(400, "That font isn't available on this machine")
+    if b.graphic_style is not None and b.graphic_style not in graphics.STYLES:
+        raise HTTPException(400, f"Style must be one of {', '.join(graphics.STYLES)}")
     return db.update_brand(brand_id, b.model_dump())
+
+
+# ---------------------------------------------------------------- visual identity assets
+@app.post("/api/brands/{brand_id}/logo")
+async def upload_logo(brand_id: int, file: UploadFile = File(...)):
+    _404(db.get_brand(brand_id), "Brand not found")
+    data = await file.read()
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(400, "Logo must be under 5 MB")
+    from PIL import Image, UnidentifiedImageError
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(400, "Upload a PNG, JPG or WebP logo (SVG isn't supported — export it as PNG)")
+    img = img.convert("RGBA")
+    img.thumbnail((1200, 1200))
+    bbox = img.getbbox()  # trim transparent padding so the logo sits tight
+    if bbox:
+        img = img.crop(bbox)
+    path = db.assets_dir() / f"brand{brand_id}_logo.png"
+    img.save(path, "PNG")
+    return db.update_brand(brand_id, {"logo_path": str(path)})
+
+
+@app.delete("/api/brands/{brand_id}/logo")
+def delete_logo(brand_id: int):
+    b = _404(db.get_brand(brand_id), "Brand not found")
+    if b.get("logo_path"):
+        Path(b["logo_path"]).unlink(missing_ok=True)
+    return db.update_brand(brand_id, {"logo_path": ""})
+
+
+@app.get("/api/brands/{brand_id}/logo.png")
+def get_logo(brand_id: int):
+    b = _404(db.get_brand(brand_id), "Brand not found")
+    if not b.get("logo_path") or not Path(b["logo_path"]).exists():
+        raise HTTPException(404, "No logo")
+    return FileResponse(b["logo_path"], media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/brands/{brand_id}/font")
+async def upload_font(brand_id: int, file: UploadFile = File(...)):
+    _404(db.get_brand(brand_id), "Brand not found")
+    name = (file.filename or "").lower()
+    if not name.endswith((".ttf", ".otf")):
+        raise HTTPException(400, "Upload a .ttf or .otf font file")
+    data = await file.read()
+    path = db.assets_dir() / f"brand{brand_id}_font{Path(name).suffix}"
+    path.write_bytes(data)
+    from PIL import ImageFont
+    try:
+        family = " ".join(ImageFont.truetype(str(path), 20).getname()).strip()
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise HTTPException(400, "That font file couldn't be read")
+    b = db.update_brand(brand_id, {"font_path": str(path), "font_family": "Custom"})
+    return {**b, "custom_font_name": family}
+
+
+@app.delete("/api/brands/{brand_id}/font")
+def delete_font(brand_id: int):
+    b = _404(db.get_brand(brand_id), "Brand not found")
+    if b.get("font_path"):
+        Path(b["font_path"]).unlink(missing_ok=True)
+    return db.update_brand(brand_id, {"font_path": "", "font_family": graphics.DEFAULT_IDENTITY["font_family"]})
+
+
+@app.get("/api/brands/{brand_id}/preview.png")
+def preview_graphic(brand_id: int, template: str = "announcement", size: str = "square", style: str | None = None,
+                    color_primary: str | None = None, color_accent: str | None = None, color_dark: str | None = None,
+                    color_light: str | None = None, font_family: str | None = None, footer_text: str | None = None):
+    """Live preview with unsaved overrides from the brand form."""
+    b = _404(db.get_brand(brand_id), "Brand not found")
+    identity = agent.identity_of(b)
+    for k, v in (("color_primary", color_primary), ("color_accent", color_accent), ("color_dark", color_dark),
+                 ("color_light", color_light), ("font_family", font_family), ("footer_text", footer_text)):
+        if v is not None and (not k.startswith("color") or re.fullmatch(r"#[0-9a-fA-F]{6}", v)):
+            identity[k] = v
+    font_path = b.get("font_path") if identity.get("font_family") == "Custom" else None
+    png = graphics.render(template, graphics.SAMPLE_FIELDS.get(template, {}), size, style or identity.get("graphic_style"),
+                          identity, b["name"], b.get("logo_path") or None, font_path)
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @app.delete("/api/brands/{brand_id}")
@@ -188,6 +297,7 @@ class CampaignIn(BaseModel):
     platforms: list[str] = ["linkedin", "x"]
     variants: int = Field(default=2, ge=1, le=4)
     urls: list[str] = []
+    with_graphics: bool = True
 
 
 @app.get("/api/brands/{brand_id}/campaigns")
@@ -299,6 +409,49 @@ def restore_version(pid: int, index: int):
     from app.platforms import validate
     text = post["versions"][index]["text"]
     return db.update_post(pid, text=text, note="before restoring an older version", flags=validate(post["platform"], text))
+
+
+class GraphicIn(BaseModel):
+    template: str | None = None
+    size: str | None = None
+    style: str | None = None
+    fields: dict | None = None  # when given, just re-render (no LLM); otherwise the agent writes new copy
+
+
+@app.post("/api/posts/{pid}/graphic")
+async def make_graphic(pid: int, g: GraphicIn):
+    post = _404(db.get_post(pid), "Post not found")
+    brand = db.get_brand(post["brand_id"])
+    if g.fields is not None:
+        template = g.template or (post.get("graphic") or {}).get("template") or "announcement"
+        graphic = agent.render_graphic(brand, post, template, g.fields, g.size, g.style)
+        return {"post": db.get_post(pid), "graphic": graphic, "usage": {}}
+    _check_llm()
+    try:
+        graphic, usage = await agent.suggest_graphic(post, g.template, g.size, g.style)
+    except llm.LLMError as e:
+        raise HTTPException(502, str(e))
+    return {"post": db.get_post(pid), "graphic": graphic, "usage": usage}
+
+
+@app.delete("/api/posts/{pid}/graphic")
+def remove_graphic(pid: int):
+    _404(db.get_post(pid), "Post not found")
+    db.delete_graphic(pid)
+    return db.get_post(pid)
+
+
+@app.get("/api/graphics/{gid}.png")
+def get_graphic_png(gid: int, download: int = 0):
+    g = _404(db.get_graphic(gid), "Graphic not found")
+    if not Path(g["path"]).exists():
+        raise HTTPException(404, "Graphic file missing")
+    post = db.get_post(g["post_id"]) or {}
+    name = f"{re.sub(r'[^a-z0-9]+', '-', (post.get('campaign_name') or 'post').lower()).strip('-')[:40]}-{post.get('platform', '')}-{g['post_id']}.png"
+    headers = {"Cache-Control": "public, max-age=31536000, immutable"}  # files are versioned
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="{name}"'
+    return FileResponse(g["path"], media_type="image/png", headers=headers)
 
 
 @app.delete("/api/posts/{pid}")
