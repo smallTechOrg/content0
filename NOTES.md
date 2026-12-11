@@ -10,3 +10,11 @@
 - UI script had a SyntaxError (`a ?? b || c` without parens) → whole page script dead, Generate did nothing.
   Backend tests + curl smoke were green, so the gate passed for the wrong reason. Lesson: the UI gate must
   include `node --check` on inline scripts (or a headless browser load); curl on `/` only proves the HTML is served.
+
+## Phase 2 — 2026-12-11 (user: "below average job — build to where it makes sense, don't ask questions")
+- Root cause of the poor v0.1: intake collapsed to one round under time pressure, and the gate never loaded the UI in a browser.
+  Lesson: time pressure may shrink Phase 1's scope but never its gate. A real-browser load is mandatory for any web UI.
+- The Chrome extension wasn't connected. Fell back to Playwright driving the installed Chrome (`channel="chrome"`), so no browser download was needed.
+  Lesson: the harness should ship a self-hosting UI smoke script pattern (free port, throwaway DB, zero console errors, mobile overflow check).
+- The first UI smoke failure was a stale reused DB. Fixed by having the script spawn its own server on a temp DB.
+- Model output review: editor scores initially described the pre-revision draft, which was misleading. Split into draft_score and final_score.

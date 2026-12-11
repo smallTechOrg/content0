@@ -1,18 +1,22 @@
 # Vision — content0
 
-A content generation agent for a small marketing team. A team member saves the company's
-**brand voice/style guide** and **company & product facts** once, then types a **topic brief**
-(optionally with **source URLs** to react to) and gets ready-to-edit **social posts**
-(LinkedIn + X) written in the brand voice, grounded in company facts and sources.
+An AI content agent for a small marketing team. Each **brand** has a voice guide, a target audience, do/don't rules,
+example posts and a searchable **knowledge base** (pasted text, uploaded PDFs/docs, imported web pages).
+A team member writes a **campaign brief** (goal, audience, optional source URLs) and the agent produces
+on-brand **social posts** — LinkedIn, X posts, X threads, Instagram captions — that are planned, drafted,
+self-reviewed and fact-checked against the knowledge base. The team refines, edits and approves posts;
+approved posts become the agent's style examples, so it learns the team's taste.
 
-## Phase 1 core path
-Brand profile saved → brief + optional URLs → N post variants per platform, each with a
-short "why this works" note and a brand-voice self-check → copy to clipboard → stored in history.
+## Core path (Phase 2 — shipped)
+Brand + knowledge → brief → live agent run (context → plan → draft → editorial review → checks) →
+post cards with score, flags and editor notes → refine / edit / approve → content library.
 
-## Assumptions (intake compressed for a 20-minute demo)
-- Assumed: shared single brand profile, no login (small team, internal demo).
-- Assumed: outputs are drafts; a human copies/edits before publishing (no auto-posting).
-- Assumed: platforms = LinkedIn and X; blogs/newsletters deferred.
-- Assumed: URLs fetched server-side and trimmed to ~6k chars each; failures flagged, not fatal.
-- Assumed: one LLM call per generation (cost-aware); token usage shown per generation.
-- Assumed: history persisted locally in SQLite.
+## Assumptions (the user asked for decisions without further questions — all recorded here)
+- Assumed: one shared workspace with no login (small internal team). Multi-user auth is a later phase.
+- Assumed: multiple brands per workspace (e.g. the company page and a founder's profile).
+- Assumed: posts are drafts with status draft → approved → published. "Published" is a manual mark; the app never posts to social networks.
+- Assumed: knowledge retrieval uses SQLite FTS5 (BM25), not embeddings: local, free and good enough for brand-sized corpora.
+- Assumed: 3 LLM calls per campaign run (plan, draft, review) plus 1 per refine: quality over minimal cost.
+- Assumed: best guess plus flags rather than clarifying questions; assumptions and missing facts are shown on the plan.
+- Assumed: source URLs are fetched server-side; JS-only pages and logins are unsupported and are shown as warnings.
+- Assumed: data stays local in SQLite (`data/content0.db`); only prompts go to the company's LLM gateway.
