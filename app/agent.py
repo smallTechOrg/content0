@@ -167,12 +167,50 @@ Return JSON:
     return result
 
 
-async def draft(brand, campaign, ctx, the_plan, usage) -> list[dict]:
-    used = sorted({s["platform"] for s in the_plan["slots"]})
+# Small batches keep every reply far below the model's output limit; they run in parallel (bounded).
+DRAFT_BATCH = 3
+REVIEW_BATCH = 3
+PARALLEL = 3
+
+
+def _batches(items, size):
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
+async def _gather_limited(coros):
+    sem = asyncio.Semaphore(PARALLEL)
+
+    async def run(c):
+        async with sem:
+            return await c
+    return await asyncio.gather(*(run(c) for c in coros), return_exceptions=True)
+
+
+async def _with_split_retry(fn, items, label):
+    """Run fn on a batch; if it fails, retry each item on its own. Returns (results, failed_items)."""
+    try:
+        return await fn(items), []
+    except llm.LLMError:
+        if len(items) == 1:
+            return [], items
+    results, failed = [], []
+    outs = await _gather_limited([fn([it]) for it in items])
+    for it, out in zip(items, outs):
+        if isinstance(out, Exception):
+            if not isinstance(out, llm.LLMError):
+                raise out
+            failed.append(it)
+        else:
+            results.extend(out)
+    return results, failed
+
+
+async def _draft_batch(brand, campaign, ctx, the_plan, slots, usage) -> list[dict]:
+    used = sorted({s["platform"] for s in slots})
     rules = "\n".join(f"- {PLATFORMS[p]['label']}: {PLATFORMS[p]['rules']}" for p in used)
     plan_lines = "\n".join(
         f"{s['slot']}. [{PLATFORMS[s['platform']]['label']}] angle: {s.get('angle')} | hook: {s.get('hook_idea')} | proof: {s.get('proof')}"
-        for s in the_plan["slots"])
+        for s in slots)
     user = f"""{campaign_block(campaign)}
 
 KEY MESSAGE: {the_plan.get('key_message', '')}
@@ -190,22 +228,40 @@ Write the final post for every slot in this plan:
 {plan_lines}
 
 Write in the brand voice. Use only facts from [K#]/[S#]. Do not include the [K#] markers in the post text.
-Return JSON: {{"posts": [{{"slot": 0, "text": "the complete post exactly as it should be published", "why": "one sentence: why this works for the audience"}}]}}"""
-    result = await llm.chat_json([system_msg(brand), {"role": "user", "content": user}], usage, 0.85)
+Return JSON: {{"posts": [{{"slot": {slots[0]['slot']}, "text": "the complete post exactly as it should be published", "why": "one sentence: why this works for the audience"}}]}}"""
+    result = await llm.chat_json([system_msg(brand), {"role": "user", "content": user}], usage, 0.85,
+                                 label=f"drafting post(s) {', '.join(str(s['slot'] + 1) for s in slots)}")
     posts = result.get("posts") if isinstance(result, dict) else result
     if not isinstance(posts, list):
         raise llm.LLMError("The writer returned an unexpected structure")
     out = []
-    for i, s in enumerate(the_plan["slots"]):
-        match = next((p for p in posts if isinstance(p, dict) and int(p.get("slot", -1)) == i), None)
+    for i, s in enumerate(slots):
+        match = next((p for p in posts if isinstance(p, dict) and str(p.get("slot")) == str(s["slot"])), None)
         if match is None and i < len(posts) and isinstance(posts[i], dict):
             match = posts[i]
-        if match and (match.get("text") or "").strip():
-            out.append({"slot": i, "platform": s["platform"], "angle": s.get("angle", ""),
+        if match and isinstance(match.get("text"), str) and match["text"].strip():
+            out.append({"slot": s["slot"], "platform": s["platform"], "angle": s.get("angle", ""),
                         "text": match["text"].strip(), "why": match.get("why", "")})
-    if not out:
-        raise llm.LLMError("The writer returned no posts")
+    if len(out) < len(slots):
+        raise llm.LLMError("The writer skipped some posts")
     return out
+
+
+async def draft(brand, campaign, ctx, the_plan, usage) -> tuple[list[dict], int]:
+    """Returns (drafts, number of slots that could not be written)."""
+    async def one(batch):
+        return await _with_split_retry(lambda items: _draft_batch(brand, campaign, ctx, the_plan, items, usage),
+                                       batch, "draft")
+    outs = await _gather_limited([one(b) for b in _batches(the_plan["slots"], DRAFT_BATCH)])
+    drafts, missing = [], 0
+    for out in outs:
+        if isinstance(out, Exception):
+            raise out
+        drafts.extend(out[0])
+        missing += len(out[1])
+    if not drafts:
+        raise llm.LLMError("The writer couldn't produce any posts — try again, or ask for fewer posts at once")
+    return sorted(drafts, key=lambda d: d["slot"]), missing
 
 
 def _score(v):
@@ -215,7 +271,7 @@ def _score(v):
         return None
 
 
-async def review(brand, campaign, ctx, drafts, usage) -> list[dict]:
+async def _review_batch(brand, campaign, ctx, drafts, usage) -> list[dict]:
     listing = "\n\n".join(
         f"### Post {d['slot']} ({PLATFORMS[d['platform']]['label']}, {len(d['text'])} chars)\n{d['text']}"
         for d in drafts)
@@ -242,18 +298,23 @@ For each post:
 4. final_score 1-10 for the version that will ship (your revision if you wrote one, else the draft).
 5. If you revised it, list claims still unsupported IN YOUR REVISION (should be none) in final_unsupported_claims.
 
-Return JSON: {{"reviews": [{{"slot": 0, "draft_score": 6, "final_score": 8,
+Return JSON: {{"reviews": [{{"slot": {drafts[0]['slot']}, "draft_score": 6, "final_score": 8,
   "notes": "one or two sentences: what was wrong and what you changed (or why it's ready)",
   "unsupported_claims": [], "revised": null, "final_unsupported_claims": []}}]}}"""
-    result = await llm.chat_json([system_msg(brand), {"role": "user", "content": user}], usage, 0.3)
+    result = await llm.chat_json([system_msg(brand), {"role": "user", "content": user}], usage, 0.3,
+                                 label=f"reviewing post(s) {', '.join(str(d['slot'] + 1) for d in drafts)}")
     reviews = result.get("reviews") if isinstance(result, dict) else result
-    reviews = {int(r.get("slot", -1)): r for r in (reviews or []) if isinstance(r, dict)}
+    if not isinstance(reviews, list):
+        raise llm.LLMError("The editor returned an unexpected structure")
+    by_slot = {str(r.get("slot")): r for r in reviews if isinstance(r, dict)}
     final = []
     for d in drafts:
-        r = reviews.get(d["slot"], {})
+        r = by_slot.get(str(d["slot"]))
+        if r is None:
+            raise llm.LLMError("The editor skipped some posts")
         post = dict(d)
         post["versions"] = []
-        revised = (r.get("revised") or "").strip() if isinstance(r.get("revised"), str) else ""
+        revised = r.get("revised").strip() if isinstance(r.get("revised"), str) else ""
         if revised and revised != d["text"]:
             post["versions"] = [{"text": d["text"], "note": "first draft (before editor review)"}]
             post["text"] = revised
@@ -266,6 +327,27 @@ Return JSON: {{"reviews": [{{"slot": 0, "draft_score": 6, "final_score": 8,
         post["revised_by_editor"] = bool(revised)
         final.append(post)
     return final
+
+
+def _unreviewed(d: dict) -> dict:
+    return {**d, "versions": [], "score": None, "draft_score": None, "revised_by_editor": False,
+            "review": "", "flags": ["The editor review didn't complete for this post — read it carefully before approving"]}
+
+
+async def review(brand, campaign, ctx, drafts, usage) -> list[dict]:
+    """Never fails the run: posts whose review can't complete are kept as unreviewed drafts with a flag."""
+    async def one(batch):
+        return await _with_split_retry(lambda items: _review_batch(brand, campaign, ctx, items, usage),
+                                       batch, "review")
+    outs = await _gather_limited([one(b) for b in _batches(drafts, REVIEW_BATCH)])
+    final = []
+    for out in outs:
+        if isinstance(out, Exception):
+            raise out
+        reviewed, failed = out
+        final.extend(reviewed)
+        final.extend(_unreviewed(d) for d in failed)
+    return sorted(final, key=lambda p: p["slot"])
 
 
 async def run_campaign(run_id: int, campaign_id: int):
@@ -287,12 +369,13 @@ async def run_campaign(run_id: int, campaign_id: int):
         tracker.flush(plan=the_plan)
 
         tracker.start("draft")
-        drafts = await draft(brand, campaign, ctx, the_plan, tracker.usage)
-        tracker.done("draft", f"{len(drafts)} posts written")
+        drafts, missing = await draft(brand, campaign, ctx, the_plan, tracker.usage)
+        tracker.done("draft", f"{len(drafts)} posts written" + (f" · {missing} couldn't be written — use Generate more" if missing else ""))
 
         tracker.start("review")
         reviewed = await review(brand, campaign, ctx, drafts, tracker.usage)
         n_rev = sum(p["revised_by_editor"] for p in reviewed)
+        n_skipped = sum(1 for p in reviewed if p["score"] is None and not p["review"])
         before = [p.get("draft_score") for p in reviewed if p.get("draft_score")]
         after = [p.get("score") for p in reviewed if p.get("score")]
         avg = ""
@@ -300,7 +383,8 @@ async def run_campaign(run_id: int, campaign_id: int):
             avg = f" · avg score {sum(after) / len(after):.1f}/10"
             if before and n_rev:
                 avg += f" (drafts were {sum(before) / len(before):.1f})"
-        tracker.done("review", f"{n_rev} of {len(reviewed)} revised by the editor{avg}")
+        tracker.done("review", f"{n_rev} of {len(reviewed)} revised by the editor{avg}"
+                     + (f" · {n_skipped} couldn't be reviewed (flagged)" if n_skipped else ""))
 
         tracker.start("save")
         n_flags = 0

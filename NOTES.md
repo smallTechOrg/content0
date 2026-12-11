@@ -18,3 +18,10 @@
   Lesson: the harness should ship a self-hosting UI smoke script pattern (free port, throwaway DB, zero console errors, mobile overflow check).
 - The first UI smoke failure was a stale reused DB. Fixed by having the script spawn its own server on a temp DB.
 - Model output review: editor scores initially described the pre-revision draft, which was misleading. Split into draft_score and final_score.
+- Live failure from the user: "The model did not return valid JSON after a retry" at Editorial review, on a run with 4 platforms × 2 variants = 8 posts.
+  The editor's single reply (rewrite all 8 posts) hit the gateway's default output cap (~4k tokens), so the JSON was truncated, and
+  the "repair" retry asked for the same oversized reply. Fix: explicit max_tokens (with fallback), detect finish_reason=length,
+  draft/review in batches of 3 run in parallel with split-and-retry, review failures degrade to flagged
+  unreviewed drafts, strict=False JSON parsing, and raw failures logged to data/llm_failures.log.
+  Lesson: any "one batched call per artifact" rule needs an upper bound. Size batches so the reply fits the output cap,
+  and live-test the maximum fan-out the UI allows, not just the default.

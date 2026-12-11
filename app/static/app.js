@@ -300,6 +300,10 @@ async function renderCampaign(id) {
     pollRun(id, run_id);
   });
 
+  $('#runBox').addEventListener('click', e => {
+    const b = e.target.closest('[data-retry-run]');
+    if (b) $('#rerunBtn').click();
+  });
   renderPosts(data.posts);
   if (data.run) {
     renderRun(data.run);
@@ -353,7 +357,7 @@ function renderRun(run, startedLocal) {
       <span class="spacer"></span>
       <span class="muted small">${running ? `${elapsed ?? ''}${elapsed !== null ? 's elapsed · ' : ''}` : ''}${fmtNum(u.total_tokens)} tokens · ${u.llm_calls || 0} LLM calls</span></div>
     <div class="progress"><div style="width:${Math.round((doneN / (steps.length || 1)) * 100)}%"></div></div>
-    ${run.status === 'error' ? `<div class="callout err" style="margin-top:12px"><div class="grow">${esc(run.error)}</div></div>` : ''}
+    ${run.status === 'error' ? `<div class="callout err" style="margin-top:12px"><div class="grow">${esc(run.error)}</div><button class="sm" data-retry-run>Try again</button></div>` : ''}
     <div class="run" style="margin-top:8px">
       <ol class="steps">${steps.map((s, i) => `
         <li class="${s.status}">

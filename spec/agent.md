@@ -9,7 +9,7 @@
 - **Retrieval (deterministic):** FTS5/BM25 over the brand's knowledge chunks for the brief (fallback: doc overviews),
   plus fetched source URLs, plus few-shot **approved posts** (learning from the team) and **recent hooks** (to avoid repeats).
 - **Plan → execute:** a planner call fixes the key message, audience insight, assumptions, knowledge gaps and one distinct angle per slot.
-  A writer call then drafts every post in **one batched call** (never one call per post).
+  Drafting and review run in **batches of 3 posts** in parallel (max 3 concurrent): never one call per post, and never one reply so large it hits the output-token cap.
 - **Critic / reflection:** an editor call scores each draft, lists claims not backed by [K#]/[S#], and rewrites weak or unsupported drafts.
   The first draft is kept as a version and the final score reflects the shipped text.
 - **Deterministic guardrails:** platform validators (X 280 per tweet, thread structure, markdown leakage, max length) flag issues after generation and after every edit.
@@ -20,7 +20,9 @@ Each run stores its step timeline (status, detail, seconds), plan, knowledge use
 A global token counter is shown in the header.
 
 ## Failure handling
-- Malformed JSON gets one repair retry; after that a clear error is shown on the run.
+- Malformed JSON gets one repair retry. A truncated reply (finish_reason=length) is not repaired: the batch is split into single posts and retried.
+- Review failures never fail the run: the affected posts are kept, flagged as unreviewed.
+- Raw failed replies are logged to `data/llm_failures.log`.
 - Gateway 401, 429 and timeouts get human-readable messages.
 - Server restarts mark orphaned runs as failed.
 - Source fetch failures become warnings and are never fatal.

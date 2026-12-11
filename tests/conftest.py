@@ -24,6 +24,9 @@ class FakeLLM:
     def __init__(self):
         self.calls = []
         self.bad_json_once = False
+        self.truncate_multi = False
+        self.review_broken = False
+        self.draft_batches = []
 
     async def chat(self, messages, temperature=0.7):
         user = messages[1]["content"]  # the original task prompt (repair turns append after it)
@@ -38,14 +41,19 @@ class FakeLLM:
                                "assumptions": ["launch is live"], "gaps": ["pricing"],
                                "slots": [{"slot": i, "angle": f"angle{i}", "hook_idea": "h", "proof": "K1"} for i in range(n)]}), usage
         if "Write the final post for every slot" in user:
-            n = len(re.findall(r"^\d+\. \[", user, re.M))
-            posts = [{"slot": i, "text": ("x" * 300) if i == 1 else f"Post number {i} about widgets #acme", "why": "w"} for i in range(n)]
+            slots = [int(x) for x in re.findall(r"^(\d+)\. \[", user, re.M)]
+            self.draft_batches.append(slots)
+            if self.truncate_multi and len(slots) > 1:
+                return '{"posts": [{"slot": 0, "text": "cut off mid-', {**usage, "finish_reason": "length"}
+            posts = [{"slot": i, "text": ("x" * 300) if i == 1 else f"Post number {i} about widgets #acme", "why": "w"} for i in slots]
             return "```json\n" + json.dumps({"posts": posts}) + "\n```", usage
         if "demanding editor" in user:
-            n = len(re.findall(r"^### Post", user, re.M))
+            slots = [int(x) for x in re.findall(r"^### Post (\d+)", user, re.M)]
+            if self.review_broken:
+                return "I think these posts are great overall!", usage
             reviews = [{"slot": i, "draft_score": 9 if i == 0 else 5, "final_score": 9 if i == 0 else 8, "notes": "ok",
                         "unsupported_claims": ["10x faster"] if i == 2 else [],
-                        "revised": "Tighter post that fits." if i == 1 else None} for i in range(n)]
+                        "revised": "Tighter post that fits." if i == 1 else None} for i in slots]
             return json.dumps({"reviews": reviews}), usage
         if "REQUESTED CHANGE" in user:
             return json.dumps({"text": "Refined shorter post", "change_note": "made shorter", "score": 8}), usage

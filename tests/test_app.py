@@ -75,7 +75,9 @@ def test_full_agent_run(client, fake_llm):
     assert run["status"] == "done", run
     assert [s["status"] for s in run["steps"]] == ["done"] * 5
     assert run["plan"]["key_message"] == "Ops teams save time"
-    assert run["usage"]["llm_calls"] == 3 and run["usage"]["total_tokens"] == 450
+    # plan + 2 draft batches + 2 review batches (4 posts, batches of 3)
+    assert run["usage"]["llm_calls"] == 5 and run["usage"]["total_tokens"] == 750
+    assert sorted(sum(fake_llm.draft_batches, [])) == [0, 1, 2, 3]
 
     # prompts were grounded in brand voice + knowledge
     plan_prompt = fake_llm.calls[0]
@@ -111,7 +113,7 @@ def test_bad_json_repaired(client, fake_llm):
     fake_llm.bad_json_once = True
     r = client.post("/api/campaigns", json={"brand_id": b["id"], "brief": "A brief about widgets", "platforms": ["linkedin"], "variants": 1}).json()
     run = wait_run(client, r["run_id"])
-    assert run["status"] == "done" and run["usage"]["llm_calls"] == 4
+    assert run["status"] == "done" and run["usage"]["llm_calls"] == 4  # plan, plan-repair, draft, review
 
 
 def test_run_error_surfaces(client, fake_llm, monkeypatch):
@@ -232,3 +234,64 @@ def test_auto_name():
     assert auto_name("Announce our new Slack integration: alerts land in the channel") == "Announce our new Slack integration"
     long = auto_name("We are announcing a very long thing that goes on and on without any punctuation at all here")
     assert long.endswith("…") and len(long) <= 61 and not long[:-1].endswith(" ")
+
+
+def test_truncated_batch_is_split_and_retried(client, fake_llm):
+    """Regression: 8 posts at once made the reply hit the output limit → 'did not return valid JSON'."""
+    b = make_brand(client)
+    fake_llm.truncate_multi = True
+    r = client.post("/api/campaigns", json={"brand_id": b["id"], "brief": "A brief about widgets",
+                                            "platforms": ["linkedin", "x", "x_thread", "instagram"], "variants": 2}).json()
+    run = wait_run(client, r["run_id"])
+    assert run["status"] == "done", run["error"]
+    posts = client.get(f"/api/campaigns/{r['campaign']['id']}").json()["posts"]
+    assert len(posts) == 8
+    assert max(len(b_) for b_ in fake_llm.draft_batches) == 3  # never asked for more than 3 at once
+
+
+def test_review_failure_keeps_drafts(client, fake_llm):
+    b = make_brand(client)
+    fake_llm.review_broken = True
+    r = client.post("/api/campaigns", json={"brand_id": b["id"], "brief": "A brief about widgets", "platforms": ["linkedin"], "variants": 2}).json()
+    run = wait_run(client, r["run_id"])
+    assert run["status"] == "done", run["error"]
+    review_step = next(s for s in run["steps"] if s["key"] == "review")
+    assert "couldn't be reviewed" in review_step["detail"]
+    posts = client.get(f"/api/campaigns/{r['campaign']['id']}").json()["posts"]
+    assert len(posts) == 2 and all(any("editor review didn't complete" in f for f in p["flags"]) for p in posts)
+
+
+def test_parse_json_tolerant():
+    from app.llm import parse_json
+    # raw newline inside a string, trailing prose with braces, code fence
+    assert parse_json('{"text": "line one\nline two"}') == {"text": "line one\nline two"}
+    raw = '{"text": "line one' + chr(10) + 'line two"}'  # a literal newline inside the JSON string
+    assert parse_json(raw)["text"] == "line one\nline two"
+    assert parse_json('Here you go: {"a": 1} hope that helps {x}') == {"a": 1}
+    assert parse_json('```json\n{"a": "uses ``` inside"}\n```') == {"a": "uses ``` inside"}
+    with pytest.raises(ValueError):
+        parse_json('{"posts": [{"text": "cut off')
+
+
+def test_max_tokens_fallback(monkeypatch):
+    import asyncio
+    import httpx
+    from app import llm
+    monkeypatch.setenv("CONTENT0_LLM_BASE_URL", "http://gw.test/v1")
+    monkeypatch.setenv("CONTENT0_LLM_API_KEY", "k")
+    monkeypatch.setenv("CONTENT0_LLM_MODEL", "m")
+    monkeypatch.setattr(llm, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(llm, "_max_tokens_unsupported", False)
+    seen = []
+
+    def handler(req):
+        body = __import__("json").loads(req.content)
+        seen.append("max_tokens" in body)
+        if "max_tokens" in body:
+            return httpx.Response(400, text='{"error": "max_tokens: too large for this model"}')
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}], "usage": {}})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    content, usage = asyncio.run(llm.chat([{"role": "user", "content": "hi"}]))
+    assert content == "{}" and seen == [True, False] and usage["finish_reason"] == "stop"

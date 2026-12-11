@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 import httpx
@@ -14,12 +15,31 @@ class LLMError(Exception):
     pass
 
 
+class LLMTruncated(LLMError):
+    """The model hit its output-token limit; the reply is incomplete."""
+
+
+DEFAULT_MAX_TOKENS = 8000
+FAIL_LOG = Path(__file__).resolve().parent.parent / "data" / "llm_failures.log"
+
+
+def log_failure(reason: str, content: str):
+    """Keep the raw reply of failed calls so problems can be diagnosed (never logs the key)."""
+    try:
+        FAIL_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with FAIL_LOG.open("a") as f:
+            f.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} · {reason} · {len(content)} chars\n{content[:20000]}\n")
+    except OSError:
+        pass
+
+
 def config() -> dict:
     load_dotenv(ENV_FILE, override=True)  # pick up .env edits without a restart
     return {
         "base_url": os.getenv("CONTENT0_LLM_BASE_URL", "").rstrip("/"),
         "api_key": os.getenv("CONTENT0_LLM_API_KEY", ""),
         "model": os.getenv("CONTENT0_LLM_MODEL", ""),
+        "max_tokens": int(os.getenv("CONTENT0_LLM_MAX_TOKENS") or DEFAULT_MAX_TOKENS),
     }
 
 
@@ -44,18 +64,29 @@ class Usage:
                 "total_tokens": self.total_tokens, "llm_calls": self.llm_calls}
 
 
+_max_tokens_unsupported = False
+
+
 async def chat(messages: list[dict], temperature: float = 0.7) -> tuple[str, dict]:
+    """Returns (content, usage). usage also carries 'finish_reason' when the gateway reports it."""
+    global _max_tokens_unsupported
     cfg = config()
     if not (cfg["base_url"] and cfg["api_key"] and cfg["model"]):
         raise LLMError("LLM gateway not configured — set CONTENT0_LLM_BASE_URL, CONTENT0_LLM_API_KEY and "
                        "CONTENT0_LLM_MODEL in .env")
+    body = {"model": cfg["model"], "messages": messages, "temperature": temperature}
+    if not _max_tokens_unsupported:
+        body["max_tokens"] = cfg["max_tokens"]
     try:
-        async with httpx.AsyncClient(timeout=180) as client:
-            r = await client.post(
-                f"{cfg['base_url']}/chat/completions",
-                headers={"Authorization": f"Bearer {cfg['api_key']}"},
-                json={"model": cfg["model"], "messages": messages, "temperature": temperature},
-            )
+        async with httpx.AsyncClient(timeout=240) as client:
+            r = await client.post(f"{cfg['base_url']}/chat/completions",
+                                  headers={"Authorization": f"Bearer {cfg['api_key']}"}, json=body)
+            if r.status_code == 400 and "max_tokens" in body and "max_tokens" in r.text:
+                # gateway/model rejects our max_tokens: fall back to its default from now on
+                _max_tokens_unsupported = True
+                body.pop("max_tokens")
+                r = await client.post(f"{cfg['base_url']}/chat/completions",
+                                      headers={"Authorization": f"Bearer {cfg['api_key']}"}, json=body)
     except httpx.TimeoutException as e:
         raise LLMError("The LLM gateway timed out — try again, or ask for fewer variants") from e
     except httpx.HTTPError as e:
@@ -68,37 +99,55 @@ async def chat(messages: list[dict], temperature: float = 0.7) -> tuple[str, dic
         raise LLMError(f"LLM gateway returned {r.status_code}: {r.text[:300]}")
     try:
         data = r.json()
-        content = data["choices"][0]["message"]["content"] or ""
+        choice = data["choices"][0]
+        content = choice["message"]["content"] or ""
     except (ValueError, KeyError, IndexError, TypeError) as e:
         raise LLMError("Unexpected response shape from the LLM gateway") from e
-    return content, data.get("usage") or {}
+    usage = dict(data.get("usage") or {})
+    usage["finish_reason"] = choice.get("finish_reason") or ""
+    return content, usage
+
+
+_decoder = json.JSONDecoder(strict=False)  # tolerate raw newlines/tabs inside strings (common in multi-line posts)
 
 
 def parse_json(text: str):
     text = text.strip()
-    m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+    m = re.match(r"^```(?:json)?\s*\n(.*)\n```\s*$", text, re.S)
     if m:
         text = m.group(1).strip()
-    start = min((i for i in (text.find("{"), text.find("[")) if i != -1), default=-1)
-    if start == -1:
+    starts = [i for i in (text.find("{"), text.find("[")) if i != -1]
+    if not starts:
         raise ValueError("no JSON in response")
-    end = max(text.rfind("}"), text.rfind("]"))
-    return json.loads(text[start:end + 1])
+    try:
+        obj, _ = _decoder.raw_decode(text, min(starts))  # stops at the end of the first JSON value
+        return obj
+    except json.JSONDecodeError as e:
+        raise ValueError(str(e)) from e
 
 
-async def chat_json(messages: list[dict], usage: Usage, temperature: float = 0.7):
+async def chat_json(messages: list[dict], usage: Usage, temperature: float = 0.7, label: str = "call"):
     content, u = await chat(messages, temperature)
     usage.add(u)
     try:
         return parse_json(content)
-    except ValueError:
-        repair = messages + [
-            {"role": "assistant", "content": content},
-            {"role": "user", "content": "That was not valid JSON. Reply with ONLY the JSON, no prose, no code fences."},
-        ]
-        content, u = await chat(repair, 0.2)
-        usage.add(u)
-        try:
-            return parse_json(content)
-        except ValueError as e:
-            raise LLMError("The model did not return valid JSON after a retry") from e
+    except ValueError as e:
+        if u.get("finish_reason") == "length":
+            # asking again for the same oversized reply can't help; the caller should split the work
+            log_failure(f"{label}: truncated at output limit", content)
+            raise LLMTruncated(f"The model's reply for {label} was cut off at its output limit") from e
+        log_failure(f"{label}: invalid JSON ({e})", content)
+    repair = messages + [
+        {"role": "assistant", "content": content},
+        {"role": "user", "content": "That was not valid JSON. Reply again with ONLY the JSON object — no prose, "
+                                    "no code fences, and escape line breaks inside strings as \\n."},
+    ]
+    content, u = await chat(repair, 0.2)
+    usage.add(u)
+    try:
+        return parse_json(content)
+    except ValueError as e:
+        log_failure(f"{label}: invalid JSON after repair ({e})", content)
+        if u.get("finish_reason") == "length":
+            raise LLMTruncated(f"The model's reply for {label} was cut off at its output limit") from e
+        raise LLMError(f"The model did not return valid JSON for {label} after a retry") from e
