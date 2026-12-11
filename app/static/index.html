@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>content0 — Content Agent</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="logo" href="#/create">content<span>0</span></a>
+  <div class="brand-switch">
+    <label for="brandSelect" class="sr">Brand</label>
+    <select id="brandSelect" title="Switch brand"></select>
+    <button class="ghost sm" id="newBrandBtn" title="Add another brand">+ Brand</button>
+  </div>
+  <div class="top-right">
+    <span id="usageBadge" class="badge muted-badge" title="Total tokens used across all runs"></span>
+    <span id="llmBadge" class="badge">checking…</span>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="sidenav" id="sidenav">
+    <a href="#/create" data-nav="create"><span class="ico">✦</span>Create</a>
+    <a href="#/campaigns" data-nav="campaigns"><span class="ico">▤</span>Campaigns</a>
+    <a href="#/library" data-nav="library"><span class="ico">☰</span>Content library</a>
+    <a href="#/brand" data-nav="brand"><span class="ico">◎</span>Brand &amp; knowledge</a>
+  </nav>
+  <main id="view" aria-live="polite"></main>
+</div>
+
+<div id="toasts" aria-live="assertive"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
