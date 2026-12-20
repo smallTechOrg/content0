@@ -1,0 +1,201 @@
+# Web app: content0
+
+Screens and interactions. Phase 1 screens are specified in full, with the `data-testid` values the end-to-end
+run relies on. Later screens are listed with their phase; in Phase 1 they exist as labelled stubs.
+
+## Rules for every screen
+
+- Works from 360 px wide with no horizontal scroll; the shell's navigation collapses to a menu button below
+  768 px.
+- No blocking browser dialogs (`alert`, `confirm`, `prompt`). Confirmations use the in-app `ConfirmDialog`;
+  messages use toasts (`data-testid="toast"`).
+- All model and user text is shown as text. Nothing is injected as HTML.
+- Every action that starts background work shows feedback at once (button spinner) and then live step progress.
+- Errors show the API's `message` and `hint`, with a way to retry. No raw error codes or stack traces.
+- A stub is never mistaken for a bug: stub pages use `StubPage` with the title, one sentence on what will be
+  there, and "Coming in phase N" (`data-testid="stub-page"`).
+- Plain words: "brand", "post", "image", "carousel", "video", "check", "approve".
+
+## Shell
+
+Left navigation (top bar menu on phones), `data-testid="nav-<key>"`:
+
+| Item | Route | Phase 1 |
+|---|---|---|
+| Create | `/create` | real |
+| Library | `/library` | real |
+| Brand | `/brands/:id` (the current brand) | real |
+| Calendar | `/calendar` | stub: "Themes, cadence, slots and the weekly batch. Coming in phase 2." |
+| Review | `/review` | stub: "The review queue for the content head. Coming in phase 2." |
+| Properties | `/properties` | stub: "Your website, blog and social accounts: what was said, what to repurpose. Coming in phase 2." |
+| Performance | `/performance` | stub: "Results per post and channel. Coming in phase 4." |
+| Connections | `/connections` | stub listing Google Drive and Figma, each "Not connected" with the reason from `GET /api/session`, "Connections come through Zer0 in phase 3."; and one fixed line "Publisher: none connected. Post from the ready-to-post pack on any approved post." There is no entry per network. |
+
+Header: brand switcher (`data-testid="brand-switcher"`; "New brand" opens the wizard), and the identity line.
+In developer mode it reads "Developer mode · tenant `<slug>`" (`data-testid="dev-mode-badge"`).
+
+When `llm_configured` is false a banner says "The LLM gateway is not configured. Set CONTENT0_LLM_BASE_URL,
+CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL in .env and restart." (`data-testid="llm-banner"`).
+
+`/` goes to `/setup` when the tenant has no brand, to `/setup/:brandId` when its only brand has no saved
+version, else to `/library`.
+
+## Setup wizard (`/setup`, `/setup/:brandId`)
+
+A stepper (`data-testid="wizard-step-<n>"`, current step marked). Leaving and returning resumes at the first
+incomplete step. Steps:
+
+1. **Name** — field `brand-name`, button `brand-create`. Creates the brand.
+2. **Sources** — "Add what describes your brand: guidelines, strategy, your website."
+   - Tabs: Paste (`source-paste-title`, `source-paste-text`, `source-paste-add`), Upload
+     (`source-upload-input`; PDF, TXT, MD), Link (`source-url-input`, a choice "one page" or "whole website",
+     `source-url-add`), Google Doc (`source-gdoc-input`, `source-gdoc-add`), Figma (`source-figma-input`,
+     `source-figma-add`).
+   - The list (`source-item`) shows title, kind, status and size. A Google Doc or Figma source without a
+     connection shows the badge "Needs a Zer0 connection" (`source-needs-connection`) and the alternative
+     ("Download it as PDF and upload it, or paste the text"). It is not an error and does not block the wizard.
+   - `sources-next` is enabled when at least one source is `ready` or `pending`.
+3. **Extract** — button `extract-start`. Live progress (`step-progress`, one row per step:
+   `step-gather`, `step-profile`, `step-tokens`, `step-rules`, `step-validate`, each with its status and
+   detail). On failure: the message, the hint and `extract-retry`. Skipped sources are listed with the reason.
+4. **Review the profile** — a form over `BrandProfile`, grouped: Summary and tagline, Voice, Audience,
+   Offerings, Pillars, Series, Channels, Examples, Hashtags, Goals. Each group has a provenance chip
+   (`provenance-chip`): "From source" (opens the quote and the source title), "Inferred", "Default", "Edited".
+   Fields are plain inputs and lists with add and remove.
+5. **Review the design system** — sections, each editable, each with provenance chips:
+   - Colours: swatch, name, hex input, usage (`palette-row`); add and remove.
+   - Modes: per mode, a role → colour picker limited to the palette; live contrast figures for text and
+     highlight on the ground.
+   - Type: allowed families; per text role family, weight, tracking, case, size range, line limit.
+   - Sizes: label, channel, width, height, flow, default per channel.
+   - Margins and shapes.
+   - Anatomy: the ordered regions with slot, alignment, required, and part options (headline line limit and
+     highlight count; footer template and missing text).
+   - Visuals: allowed types with their `when` sentence and options.
+   - Copy rules and Checks (each preflight rule: on or off, fail or warn).
+   - "Could not be expressed" (`unmapped-list`): sentences from the sources the schema does not cover.
+   - Issues panel (`design-issues`): errors block saving; warnings do not.
+   - Preview panel (`design-preview`): choose visual type, mode and size; `preview-render` renders a sample with
+     the unsaved values and shows the image (`preview-image`) and its check list (`preflight-list`).
+6. **Fonts and logos**
+   - Fonts: each family the design system names, with its state: "Bundled font attached", "Uploaded", or
+     "Missing" with two actions: pick a bundled font by name (`font-bundled-select`, `font-bundled-add`) or
+     upload a file (`font-upload-input`). The bundled list shows the licence.
+   - Logos: two slots, "For light grounds" (`logo-light-input`) and "For dark grounds" (`logo-dark-input`); SVG
+     or PNG; each shows the uploaded logo on the matching ground colour of the design system.
+7. **Save** — the readiness checklist (`readiness-list`: version, fonts, logos, issues), an optional note, and
+   `brand-save`. On success: toast "Brand saved", then `/brands/:id`.
+
+Steps 4 to 7 work without step 3 too ("Set up by hand" on step 3, `extract-skip`): the forms start from the
+neutral defaults, every group marked "Default".
+
+## Brand page (`/brands/:id`)
+
+Tabs (`data-testid="brand-tab-<key>"`): Profile, Design system, Sources, Fonts and logos, Versions.
+
+- Profile and Design system: the same editors as the wizard, read-only for viewers and editors, with "Edit" and
+  "Save as new version" for admins (`brand-save`).
+- Sources: the list with add, refresh, delete; "Refresh from sources" (`extract-start`) runs extraction again and
+  opens the proposal as a diff (`proposal-changes`): per changed group, before and after, with "Keep mine" /
+  "Take new" where the current value was edited by hand; then "Save as new version".
+- Knowledge search box (`kb-search-input`, `kb-search-results`).
+- Versions: number, note, who, when; "View" and (admin) "Restore" with confirmation.
+- Header shows the version number (`brand-version`) and the readiness state.
+
+## Create (`/create`)
+
+One form (`data-testid="create-form"`):
+
+- Brand (preselected), **Topic** (`create-topic`, multi-line: "What is this post about? Paste facts and numbers
+  you want used.").
+- **Channels** (`channel-linkedin`, `channel-x`, `channel-instagram`; at least one).
+- **Format** (`format-auto`, `format-image`, `format-carousel`, `format-video`). Video is disabled with the
+  reason when `capabilities.video.available` is false.
+- **Creative direction** (open by default, `direction-panel`): Angle (`direction-angle`), Notes
+  (`direction-notes`: "Anything you want the agent to follow"), Visual (`direction-visual`: Auto or one of the
+  brand's allowed visuals), Mode (`direction-mode-<key>`; a choice is required when the brand's design system
+  says to ask), Size per chosen channel (`direction-size-<channel>`), Slides (carousel), Length in seconds
+  (video), Series label, Source and Data basis for the footer.
+- **References** (`reference-add-text`, `reference-add-url`, `reference-upload-input`): listed with a note on
+  image files: "Shown to reviewers; not read by the agent."
+- `create-submit` ("Create post"). If the brand is not ready the button is replaced by the readiness checklist
+  with links to fix each item.
+
+On submit the app goes to `/posts/:id` with the run in progress.
+
+## Post (`/posts/:id`)
+
+- **Header:** title (editable), status badge (`post-status`), brand and version, channels, format, revision
+  number, and the allowed status actions: `post-submit` ("Submit for review"), `post-back-to-draft`,
+  `post-approve` (admin). Approving with a failed check opens a dialog that lists the failed rules and asks for a
+  reason (`approve-override-reason`); the reason is then shown on the post (`approval-override`).
+- **Run progress** (`step-progress`) while a job is running: `step-context`, `step-plan`, `step-draft`,
+  `step-review`, `step-design`, `step-render`, `step-motion` (video), `step-preflight`, `step-save`, each with
+  status, detail and seconds; a Cancel button. Editing is disabled until it ends. A failed run shows the
+  message, the hint and `run-retry`.
+- **Plan** (collapsible, `post-plan`): key message, angle, why this format, facts used with their source
+  titles, assumptions, gaps, source warnings, and direction conflicts when present.
+- **Direction** (`post-direction`): the creative direction given, with "Change direction and regenerate"
+  (`post-regenerate`): the direction form of the create screen, prefilled; submitting runs production again for
+  this post and keeps the earlier content in the history.
+- **Captions** (`caption-<channel>`): the text, character count against the limit, editor score and notes,
+  flags (`caption-flag`). Actions: Edit (`caption-edit`, textarea `caption-text`, `caption-save`), Refine
+  (`caption-refine`: quick buttons `refine-quick-<key>` and a free instruction `refine-instruction`,
+  `refine-submit`), Copy.
+- **Visual** (`asset-panel`):
+  - Image: the options side by side (`asset-option-<i>`), the selected one marked; `asset-select` picks one.
+    Size tabs (`rendition-<size_key>`) with the channels each size serves; the image (`asset-image`);
+    Download.
+  - Carousel: a slide strip (`slide-<i>`) and the selected slide large; Download PNGs and PDF.
+  - Video: a player (`asset-video`, the MP4 with its poster), duration, "Default motion was used" when so,
+    Download MP4 and GIF, and the scene frames below (`scene-<i>`).
+  - **Checks** (`preflight-list`) for the shown slide: one row per rule (`preflight-rule-<rule>`) with pass,
+    fail, warning or skipped, the message, and details on expand. Failures are red and listed first. A summary
+    chip (`preflight-summary`) reads "All checks passed" or "N checks failed".
+  - Design note (`design-note`).
+  - **Edit** (`asset-edit`): a form generated from the spec (series label, headline, highlight phrase, the
+    visual's fields, footer source and basis), plus Mode, Size per channel and Visual type; `asset-save`
+    re-renders. Brand rules the edit would break are listed inline as warnings (`asset-edit-violations`) before
+    saving; the person may save anyway and the render is then checked and flagged. Structural errors block.
+  - **Refine** (`asset-refine`): an instruction ("Make it a ranked chart", "Lead with the 68%").
+- **Ready-to-post pack** (`pack-panel`, real in Phase 1; shown to every role):
+  - Not approved: the panel shows one line, "Approve this post to get its ready-to-post pack."
+    (`pack-locked`), and does not call the pack route.
+  - Approved: loaded from `GET /api/posts/{id}/pack` and reloaded whenever the post's revision or status
+    changes. One block per chosen channel (`pack-channel-<channel>`), in the post's channel order:
+    - the caption as plain text with its character count against the limit; `pack-copy-caption` ("Copy
+      caption") copies `caption` exactly; toast "Caption copied";
+    - the hashtags as chips; `pack-copy-hashtags` ("Copy hashtags") copies them on one line separated by
+      spaces; toast "Hashtags copied". With no hashtags the row reads "No hashtags in this caption" and has no
+      button;
+    - the files in posting order (`pack-file`): name, kind, size in pixels, and a Download link
+      (`file.url` + `?download=1`); images and slides show a thumbnail;
+    - the notes (`pack-note`), when any;
+    - `pack-download-zip` ("Download <channel label> pack"): a plain link to the channel's `zip_url`.
+  - `pack-download-all` ("Download the whole pack") links to the pack's `zip_url`.
+  - Copying uses `navigator.clipboard.writeText` from the click handler; if the browser refuses, the text is
+    shown selected in a read-only field with the toast "Press Ctrl or Cmd + C to copy". No blocking dialog.
+  - A pack that cannot be built (409) shows the API's message in the panel.
+  - A disabled button "Mark as published" (`pack-mark-published-stub`) with the label "Coming in phase 4" sits
+    at the foot of the panel (A59): a labelled stub, not a control.
+- **History** (`revision-list`): number, what happened, who, when; "View" shows that revision's captions and
+  specs; "Restore" with confirmation.
+
+## Library (`/library`)
+
+A grid of post cards (`post-card`): thumbnail, title, brand, channels, format, status, check summary, flags
+count, a "working" indicator. Filters: brand, status (`filter-status`), channel, format, search
+(`library-search`). Empty state with a "Create your first post" button. Pagination: "Load more".
+
+## Later phases (stubs in Phase 1)
+
+| Screen | Phase | Contents |
+|---|---|---|
+| Calendar | 2 | Month and week views; themes as bands; cadence editor; slots with status; drag a backlog idea onto a slot; the idea backlog as a side panel; "Propose next week" and the curation view (accept, swap, edit, direct, skip), then "Produce accepted". |
+| Review | 2 | Queue of posts in review, filters by brand, channel, author; open a post with comment threads anchored to a caption or a slide; "Request changes" and "Approve"; bulk approve for posts with all checks passed. |
+| Properties | 2 | List of properties with last read time; items with "already used in" links; "Repurpose" (candidates to pick); coverage matrix and suggested gaps. |
+| Brand › Learned notes | 2 | The notes the agent has learned, each with its evidence and an on/off switch. |
+| Sign-in | 3 | "Sign in with Google" through Zer0; no other login. |
+| Connections | 3-4 | Phase 3: Google Drive and Figma: state, what it is used for, a link to the Zer0 page where an admin connects it. Phase 4 adds two rows that are not Zer0 connections: Publisher and Performance source, each with its state and reason ("No publisher is connected. Post from the ready-to-post pack and mark the post as published."), and the channel accounts per brand (handle, page address, posting mode "by hand" or "through the publisher"; the second is selectable only while a publisher is connected). No entry per network. |
+| Post › Publish | 4 | On the pack panel of an approved post: schedule per channel; per channel a publication row with its status (scheduled, ready to post, publishing, published, failed); "Mark as published" (replaces the Phase 1 stub) asks for the live link and the time and is the normal path; where a publisher is connected and the channel is set to it, the row shows the hand-off instead, with "Retry" and "Post by hand instead" on failure. |
+| Performance | 4 | Per post and per channel; top and bottom posts; totals by pillar, format and visual type; manual entry per publication and CSV import, each number showing its origin; "Refresh" only while a performance source is connected. |

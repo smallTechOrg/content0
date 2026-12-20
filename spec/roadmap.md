@@ -1,22 +1,491 @@
-# Roadmap
+# Roadmap: content0
 
-## Phase 1 — On-brand social posts (shipped, superseded)
-Single profile and a single LLM call.
+What is built, in which order, by which parallel slices, and how each step is proven. The product is described
+in `vision.md`; the binding input is `brief.md`.
 
-## Phase 2 — Real content agent (this PR)
-- Goal: brands + knowledge base → multi-step agent with live progress → post workflow (refine/edit/approve/library).
-- Slices: (a) data and knowledge base, (b) agent pipeline, (c) API, (d) UI.
-- Gate: `uv run pytest -q` (incl. live gateway) and `uv run python tests/ui_smoke.py` (real browser, whole flow, zero JS errors, no mobile overflow).
-- User test: open the URL, set up a brand and knowledge, create a campaign, watch the run, refine and approve, check the library.
+## History
 
-## Phase 3 — Branded graphics (this PR)
-Visual identity per brand (colors, font, logo, footer, live preview), a graphics step in the agent, a per-post graphic editor and download.
-Gate: `uv run pytest -q` (28 tests) and `uv run python tests/ui_smoke.py` (incl. visual identity, logo upload, graphic edit).
+The repo held a single-tenant prototype before this plan. It is the source of reusable parts, not the structure.
 
-## Phase 4 — More formats
-Blog articles, newsletters, landing-page copy; repurpose one post across formats.
+| Earlier phase | What it shipped | What is carried over |
+|---|---|---|
+| Phase 1: text generation | one profile, one LLM call per request | the OpenAI-compatible gateway settings `CONTENT0_LLM_*` |
+| Phase 2: brands, knowledge, multi-step agent, refine and approve | brands with a knowledge base, the pipeline context → plan → draft → review → save with live progress, refine, edit, approve, library | batches of 3-4 with split-and-retry and "review never fails the run" (`app/agent.py`); tolerant JSON parsing and truncation handling (`app/llm.py`); chunking and search (`app/db.py`, `app/sources.py`); the fake-LLM tests; the self-hosting real-browser smoke test |
+| Phase 3: branded graphics | four Pillow templates, colours, font, logo, footer | the text-fitting rule and the contrast logic (`app/graphics.py`) |
 
-Also: LinkedIn carousel (multi-slide PDF), AI image backgrounds once an image model is available on the gateway.
+The numbering below starts again at Phase 1 for the multi-tenant product.
 
-## Phase 5 — Team and calendar
-Logins and roles, comments and assignees, content calendar, scheduled batch generation, export to a scheduling tool.
+## Success criteria (MVP = Phases 1 to 5)
+
+- A new tenant can set up a brand from its own documents and website in one sitting and get posts whose images
+  pass every check derived from its own guidelines.
+- A content head can plan a week, direct, review and approve posts for a team in one place, with no spreadsheet.
+- No request, job or file access can reach another tenant's data (proven by tests with two tenants).
+- Everything works without Zer0 connections by upload and paste; with them, setup and refresh are faster. "Not
+  connected" is always a clean state.
+- Every approved post can be posted by hand from its ready-to-post pack and marked as published with its live
+  link. "No publisher connected" is a clean state; a publisher tool can be connected later behind one interface
+  without changing the product.
+- content0 meets the Zer0 agent standard and is in the registry.
+
+## Out of scope for the MVP
+
+- Channels other than the LinkedIn company page, X and Instagram; personal LinkedIn profiles.
+- Any integration with a network's API (LinkedIn, X, Instagram or other) for posting, reading posts or reading
+  numbers, and any network connection lent by Zer0 (A52, A60). The channels are content targets: sizes, caption
+  rules and the pack.
+- The browser-automation publisher itself (Linear SMA-187, local browser automation in scraper0). This plan
+  builds the interface it will implement and a stand-in for tests, nothing more.
+- Paid advertising, comment moderation, social inbox, influencer tools.
+- AI-generated photos or illustrations, stock imagery, video with footage or audio, voice-over.
+- Long-form writing (blog articles, newsletters) as outputs. Long content is an input to repurpose.
+- X threads (A15), captions in several languages per post (A24), A/B variants beyond the two image options.
+- Billing, per-tenant plans and quotas. The usage ledger records what a future quota would need.
+- A design tool: content0 renders from a design system; it does not replace Figma.
+
+## Phases of Development
+
+Order as in the brief. Every phase ends with its gate green, the tree committed, the README updated, and a
+person testing the hand-off before the next phase starts.
+
+Run and test commands are given from the repo root. Node commands carry `ASDF_NODEJS_VERSION=22.16.0`.
+The app's run command is `uv run content0 serve` (http://127.0.0.1:8010/).
+
+---
+
+### Scaffold: runnable skeleton with every shared contract
+
+**Goal.** The new tree boots, migrates, serves the built SPA shell and answers `/health`; every contract that
+Phase 1 slices share is in place so they only fill in their own modules.
+
+**One slice (serial, before anything else). It owns:**
+
+- Root: `pyproject.toml`, `uv.lock`, `.python-version`, `.tool-versions`, `alembic.ini`, `.env.example`,
+  `.gitignore`, `README.md`.
+- `migrations/**` with `0001_baseline.py` creating every Phase 1 table of `data.md`.
+- `src/content0/`: `__init__.py`, `__main__.py`, `cli.py`, `config.py`, `logging.py`, `ids.py`, `clock.py`,
+  `errors.py`, `deps.py`, `channels.py`, `contracts/**`, `tenancy/**`, `db/**`, `storage/files.py`, `llm/**`, `jobs/**`,
+  `providers/base.py` (with the `Publisher` and `PerformanceSource` protocols and their models),
+  `providers/registry.py`, `providers/not_connected.py` (with `NoPublisher` and `NoPerformanceSource`, selected
+  by `CONTENT0_PUBLISHER=none` and `CONTENT0_PERFORMANCE_SOURCE=none`), `fonts/**` (catalogue, the six
+  bundled families as variable TTF files, each with its `OFL.txt`, and `manifest.json`), `design/**`,
+  `posts/revisions.py`, `api/app.py`, `api/envelope.py`, `api/errors.py`, `api/spa.py`, and the complete routes
+  `api/routes/health.py`, `session.py`, `jobs.py`, `files.py`, `usage.py`.
+- The bundled font files are downloaded once from each family's official open-source repository and committed
+  with their licence files; nothing is fetched at run time.
+- Stubs that Phase 1 slices take over (created here with the signatures of `architecture.md`, bodies raising
+  `NotImplementedError`, routers empty but mounted): `brands/*.py`, `providers/standalone.py`, `render/*.py`,
+  `preflight/runner.py`, `preflight/spec_check.py`, `agent/*.py`, `posts/service.py`, `posts/status.py`, `posts/library.py`,
+  `posts/pack.py`,
+  `api/routes/brands.py`, `sources.py`, `brand_assets.py`, `extraction.py`, `posts.py`, `references.py`.
+- `frontend/`: `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `eslint.config.js`,
+  `index.html`, `src/main.tsx`, `src/app/**`, `src/api/**` (client, every type of `api.md`, job polling),
+  `src/ui/**`, `src/styles/**`, `src/features/stubs/**` (the labelled stub pages), and one placeholder entry
+  component per Phase 1 feature (`features/setup/index.tsx`, `brands/index.tsx`, `create/index.tsx`,
+  `posts/index.tsx`, `library/index.tsx`) that the router already imports.
+- `tests/conftest.py`, `tests/fakes/fake_llm.py`, `tests/unit/core/**` (settings, ids, contracts round-trips,
+  design-system validation, colour maths, JSON tools, job runner, the "no brand values in code" scan, the
+  session-import guard, the registry returning `NoPublisher` and `NoPerformanceSource` in state `not_connected`
+  and start-up refusing an unknown `CONTENT0_PUBLISHER`), `tests/integration/core/**` (health, session, files, jobs, tenant isolation at the
+  session, file and job layers with tenants `alpha` and `beta`), `tests/live/test_llm_live.py`.
+- `scripts/boot_check.py`.
+- The move of `app/`, `tests/test_app.py`, `tests/ui_smoke.py` and the old `tests/conftest.py` to `legacy/` (A31).
+
+**Gate (all must pass):**
+
+```
+uv sync
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend ci
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run typecheck
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run lint
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run build
+uv run ruff check src tests scripts
+uv run alembic upgrade head && uv run alembic current
+uv run python -m content0.llm.check
+uv run pytest -q
+uv run pytest -q -m live
+uv run python scripts/boot_check.py
+```
+
+- `uv run alembic current` prints `0001 (head)`.
+- `content0.llm.check` makes one minimal real call per configured model and prints
+  `LLM OK model=<slug> latency_ms=<n>`; it never prints the key.
+- `scripts/boot_check.py` starts the documented command (`uv run content0 serve`) as a subprocess on a free
+  port with a throwaway database and file directory, waits for `GET /health` to answer
+  `{"status": "ok", "version": "dev"}`, checks that `/` returns the built page and that its linked JS and CSS
+  return 200 and are not empty, checks that a log line `http_request` was written, checks that
+  `data/content0.db` (when present) has the same size and modification time as before, then stops the server.
+
+**How a person tests it.** Run `uv run content0 serve`, open http://127.0.0.1:8010/ : the shell with the
+navigation, "Developer mode · tenant local", and placeholder pages. Nothing else works yet.
+
+---
+
+### Phase 1: Brand setup and great posts (local developer mode)
+
+**Goal.** In developer mode, a person sets up a brand by import, reviews and saves its profile and design
+system, and produces posts for LinkedIn, X and Instagram as a single image, a carousel or a short motion video,
+with every check shown per asset, and with edit, refine, history and the first statuses. An approved post
+offers its ready-to-post pack: copy the caption and hashtags, download the files.
+
+**Delivers exactly:**
+
+1. Brand setup by import (`capabilities/brand-setup.md`): create a brand; add sources by paste, upload (PDF, TXT,
+   MD), URL and website; Google Doc and Figma source kinds exist with a clean "Needs a Zer0 connection" state;
+   run the extraction; review and edit the proposed profile and design system; save. Fonts: uploads plus the
+   bundled open-licence set by name (Montserrat included, with its licence). Logos: uploads per brand for light
+   and dark grounds (SVG and PNG).
+2. Production (`capabilities/production.md`): topic, optional creative direction and references → a caption per
+   chosen channel → single image, carousel or motion video, chosen or requested. Renderer and preflight driven
+   only by the brand's design system data.
+3. Preflight (`capabilities/preflight.md`) per asset with pass or fail per rule; failures flagged, never hidden.
+4. Review basics (`capabilities/review-workflow.md`, Phase 1 part): edit, refine by instruction, version
+   history, statuses `draft → in_review → approved`, creative-direction overrides (layout, mode, size, angle).
+   With it, the ready-to-post pack of an approved post (`capabilities/publishing-performance.md`, Phase 1 part;
+   `api.md` › Ready-to-post pack): per channel the caption, hashtags and files, one-click copy, download of each
+   file and of the pack as one archive. "Mark as published" is a labelled stub until Phase 4 (A59).
+5. Web app (`ui.md`): setup wizard, brand page, create flow with live step progress, post page with assets
+   (image, carousel slides, video player) and the pack panel, library. Phone width without horizontal scroll,
+   no blocking dialogs, all model and user text escaped. Calendar, Review, Properties, Performance and
+   Connections are labelled stubs.
+6. Demo input, not a seed: the smallTech guidelines and logo files are test fixtures. A test and the live gate
+   import them through the normal path and assert that the produced graphics pass the checks derived from that
+   document.
+
+**Independent slices.** Disjoint paths. All start from the scaffold's contracts; "depends on" names the
+contracts a slice consumes from another slice (stubbed by the scaffold, faked in the slice's own tests), so A
+to H build concurrently. Slice I integrates and runs last.
+
+| Slice | Owns (only these paths) | Builds | Depends on |
+|---|---|---|---|
+| **P1-A Brands, sources, knowledge, assets** | `src/content0/brands/service.py`, `sources.py`, `website.py`, `textio.py`, `knowledge.py`, `assets.py`; `src/content0/providers/standalone.py`; `src/content0/api/routes/brands.py`, `sources.py`, `brand_assets.py`; `tests/unit/brands/**`; `tests/integration/brands/**` | Brand CRUD, versions (save, list, restore), readiness, `load_bundle`; source creation and ingestion (paste, upload, URL, website crawl with colour and font harvest, the needs-connection kinds); chunking and BM25 search; font upload and bundled attach; logo upload with SVG sanitising; the validate and preview routes | Renderer and preflight contracts for the preview route (C, D) |
+| **P1-B Brand extraction** | `src/content0/brands/extract.py`, `provenance.py`, `jobs.py`; `src/content0/prompts/brand/**`; `src/content0/api/routes/extraction.py`; `tests/fakes/replies_brand.py`; `tests/unit/extraction/**`; `tests/integration/extraction/**`; `tests/fixtures/extraction/**` | The `brand_extract` job (`agent.md` › Brand import): digest, profile, tokens, rules, validate and repair, evidence verification, font resolution, proposals, refresh diff with manual edits kept | `brands.sources.ingest_pending` (A) |
+| **P1-C Renderer** | `src/content0/render/**`; `tests/unit/render/**`; `tests/integration/render/**`; `tests/fixtures/render/**` | Document builder and templates for the anatomy and the six visual types in both flows; in-page fitting and DOM report; offline request routing for fonts and logos; image and carousel rendering; video timeline, frame stepping, motion CSS validation, preset motion, render check; MP4, GIF and PDF export | — |
+| **P1-D Preflight** | `src/content0/preflight/**`; `tests/unit/preflight/**`; `tests/fixtures/preflight/**` | `run_preflight` and every rule of `capabilities/preflight.md` over `DomReport` and PNG; `fixable_failures`; `check_spec` (brand rules a spec breaks, before rendering) | — (tests use recorded `DomReport`s) |
+| **P1-E Agent pipeline** | `src/content0/agent/**`; `src/content0/prompts/production/**`; `tests/fakes/replies_production.py`, `tests/fakes/fake_renderer.py`; `tests/unit/agent/**`; `tests/integration/agent/**` | `run_production`, `run_refine`, `rerender`, the three job handlers, batching with split-and-retry, the design-fix and motion loops, persistence of captions, assets, renditions, exports | `load_bundle`, `knowledge.search` (A); renderer (C); preflight (D) |
+| **P1-F Posts service and API** | `src/content0/posts/service.py`, `status.py`, `library.py`, `pack.py`; `src/content0/api/routes/posts.py`, `references.py`; `tests/unit/posts/**`; `tests/integration/posts/**` | Create (row and job), detail assembly, caption edit, spec edit, option select, refine and restore submission, status rules with roles and the approval override, references, library filters; the ready-to-post pack: `GET /api/posts/{id}/pack` and `GET /api/posts/{id}/pack.zip` (`build_pack`, `build_pack_zip`, `extract_hashtags`), tested over posts whose captions, assets, renditions and exports are inserted as rows and files by F's own fixtures | `check_spec` (D); job kinds handled by E (submitted, not executed, in F's tests) |
+| **P1-G Web: setup wizard and brand page** | `frontend/src/features/setup/**`, `frontend/src/features/brands/**` | The wizard's seven steps, the profile and design-system editors with provenance chips and live validation, the preview panel, fonts and logos, the brand page tabs, proposal diff | API contract only (`api.md`) |
+| **P1-H Web: create, post, library** | `frontend/src/features/create/**`, `frontend/src/features/posts/**`, `frontend/src/features/library/**` | The create form with creative direction and references, live run progress, plan, captions with edit and refine, the asset panel for image options, carousel and video, the checks list, spec editor, history, status actions, the pack panel (`frontend/src/features/posts/pack/**`: copy caption, copy hashtags, file downloads, archive links, the labelled "Mark as published" stub), library | API contract only (`api.md`) |
+| **P1-I Demo, end-to-end, contact sheet, clean-up** (after A to H) | `tests/fixtures/smalltech/**`; `tests/support/oracle.py`; `tests/integration/demo/**`; `tests/integration/test_isolation_http.py`; `tests/live/test_brand_live.py`, `tests/live/test_production_live.py`; `tests/e2e/ui_smoke.py`; `scripts/contact_sheet.py`; `README.md`; deletion of `legacy/` | The fixture copies (guidelines, both logos, recorded extraction replies, sample specs); the independent oracle; the demo tests; the two-tenant HTTP walk over every route; live tests; the browser journey; the contact sheet; README for Phase 1; removing the old structure | everything above |
+
+Rules for the slices:
+
+- A slice edits only its paths. A needed change to a scaffold contract is raised to the orchestrator, made in
+  the spec first, then in the contract, and the affected slices are re-run.
+- Shared front-end code (`src/api`, `src/ui`, `src/app`) is scaffold-owned. A component only one feature needs
+  lives in that feature's directory.
+- Each slice ships tests for its own module against fakes; no slice's tests need another slice's code.
+
+**What the demo tests assert (slice I).** `tests/support/oracle.py` reads
+`tests/fixtures/smalltech/guidelines.md` itself (the colour table, the mode lines, the sizes line, the margin)
+and checks renders without using content0's preflight, so the two can disagree:
+
+- every text layer's family is the guideline's font and that font really loaded;
+- every colour in the DOM report, and every dominant colour of the PNG outside the logo box, is one of the
+  listed hex values;
+- every text, shape and logo box is at least 48 px inside the canvas;
+- the anatomy is in order: logo, series label, headline, one hero visual, source footer; logo and footer centred,
+  headline left; the footer starts with "Source:";
+- no "?" on the image; at most 35 words in headline plus visual; headline at most 3 lines;
+- the PNG is exactly one of the listed platform sizes;
+- and content0's own preflight report passes for the same asset.
+
+`tests/integration/demo/` does this with the fake LLM replaying recorded replies (import through the HTTP API:
+create brand, upload the guidelines file, upload both logos, extract, save; then produce one image per visual
+type in both modes, one carousel, one video). `tests/live/` does it with the real LLM: it also asserts the
+extracted design system itself (the listed hex values present, exactly one font family, weights 800, 600 and
+400 on headline, label and body, safe margin 48, the six sizes with exact dimensions and flows, the six visual
+types, `max_words` 35, question marks forbidden, a footer template starting "Source:"), then produces one image
+for LinkedIn and X and one carousel and checks them with the oracle.
+
+**Gate (all must pass, in this order):**
+
+```
+uv sync
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend ci
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run typecheck
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run lint
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run build
+uv run ruff check src tests scripts
+uv run alembic upgrade head && uv run alembic current
+uv run pytest -q
+uv run pytest -q -m live
+uv run python tests/e2e/ui_smoke.py
+uv run python scripts/contact_sheet.py --out data/contact-sheet
+uv run python scripts/boot_check.py
+test ! -e app && test ! -e legacy
+```
+
+What each proves:
+
+- `uv run pytest -q`: unit and integration tests with the fake LLM, real database, real Chromium and ffmpeg;
+  includes tenant isolation with two tenants at the session, file, job and HTTP layers, the demo import, the
+  ported failure cases (bad JSON once, truncated multi-item replies, broken review), XSS payloads in every text
+  field, the "no brand values in code" scan, the ready-to-post pack (contents, archive layout, refusal before
+  approval and after an edit), and the check that `data/content0.db` is untouched.
+- `uv run pytest -q -m live`: the real LLM through `.env`; fails, not skips, when `CONTENT0_LLM_*` are missing.
+- `tests/e2e/ui_smoke.py`: starts its own server (`uv run content0 serve`) on a free port with a throwaway
+  database and file directory, drives the installed Chrome through the whole journey below with the real LLM,
+  and exits non-zero on any JS console error, page error, `dialog` event, failed step, or horizontal overflow at
+  390 px on any visited page. It saves screenshots to the directory given as its first argument (a temporary
+  one by default). Journey: wizard (name; upload the guidelines; add a pasted source; add a Google Doc link and
+  see "Needs a Zer0 connection"; extract with live steps; edit one profile field; see the palette and render a
+  preview; attach the bundled font; upload both logos; save) → brand page shows version 1 → create an image post
+  for LinkedIn and X with a topic that contains numbers and an `<img onerror>` payload, mode chosen, an angle
+  given → live steps to the end → captions for both channels, two image options, a size tab per size, the check
+  list with every rule passed → edit a caption → refine it ("shorter") → change the mode in the spec editor and
+  re-render → history shows the revisions → the pack panel says "Approve this post to get its ready-to-post
+  pack." → submit for review → approve → the pack panel shows a block for LinkedIn and for X, each caption
+  equal to the caption shown above it; "Copy caption" raises the toast "Caption copied" and the clipboard
+  (read through the browser's granted clipboard permission) equals that caption; each listed file answers 200
+  with a non-empty body; the "whole pack" archive answers 200, opens as a zip and contains
+  `linkedin/caption.txt`, `x/caption.txt` and one PNG in each folder; "Mark as published" is disabled and
+  labelled "Coming in phase 4" → library shows the post as approved and the status filter works → create a
+  carousel (slides visible, PDF link) → create a video (the player's duration is greater than zero, GIF link)
+  → the five stub pages show their labels, and the Connections stub lists no network.
+- `scripts/contact_sheet.py`: imports the fixture through the normal path with the real LLM, then renders, with
+  the imported design system and the sample specs in `tests/fixtures/smalltech/specs/`, every allowed visual
+  type in light and in dark, one carousel, and six evenly spaced frames of one motion video; runs preflight and
+  the oracle on each; writes each file and `contact-sheet.png` to the output directory; prints a pass/fail
+  table; exits non-zero on any failure. A person looks at the sheet before the phase is declared done.
+- `scripts/boot_check.py`: the documented run command boots and serves the built app (as in the scaffold).
+- The last line proves the old structure is gone.
+
+**How a person tests it.** `uv run content0 serve`, open http://127.0.0.1:8010/.
+
+1. The wizard opens. Name a brand, add your guidelines (upload or paste) and your website, press Extract and
+   watch the steps.
+2. Review the profile and the design system; change something; render a preview; attach fonts; upload the two
+   logos; save.
+3. Create: give a topic with a number or two, pick LinkedIn and X, leave format on Auto, add an angle. Watch the
+   steps. On the post: read the plan, the captions, the two image options, the checks.
+4. Edit a caption, refine it, change the mode, re-render, restore an older revision.
+5. Submit for review, approve. Find the post in the library.
+6. On the approved post, open "Ready-to-post pack": copy the LinkedIn caption and paste it somewhere, copy the
+   hashtags, download one image, download the whole pack and open the archive.
+7. Create a carousel and a video for the same brand.
+8. Resize the window to phone width on each page.
+
+Real: everything above. Labelled stubs: Calendar, Review, Properties, Performance, Connections, and the "Mark
+as published" button on the pack ("Coming in phase 4"). Google Doc and Figma sources say "Needs a Zer0
+connection". Nothing is posted to any network by content0: you post from the pack.
+
+---
+
+### Phase 2: Calendar, backlog, weekly batch, review and approval, properties
+
+**Goal.** The content head runs the week inside content0: themes and cadence on a calendar, a backlog of ideas,
+a weekly batch the agent proposes and the content head curates, a review queue with comments and final
+approval, and properties that feed repurposing and show gaps.
+
+**Capabilities:** `calendar-planning.md`, `review-workflow.md` (full), `properties.md`, and learning from
+approvals and edits (`agent.md` › Learning).
+
+> **Assumed (A46):** every phase after the first starts with a small contracts slice that runs alone: the
+> migration, the models, the contract and API types, empty routers and placeholders. The other slices then run
+> concurrently on disjoint paths, and an integration slice runs last.
+
+**Slices.** `P2-0` runs first and alone; the others run concurrently after it; `P2-I` runs last.
+
+| Slice | Owns | Builds | Depends on |
+|---|---|---|---|
+| **P2-0 Contracts** | `migrations/versions/0002_*.py`; additions to `src/content0/db/models.py`, `contracts/**`, `jobs/registry.py`; `frontend/src/api/types.ts`; empty routers and feature placeholders for this phase; `spec/api.md` Phase 2 shapes | Tables of `data.md` › Phase 2, status additions, job kinds `weekly_batch`, `repurpose_item`, `property_refresh`, `learn_notes`, API types | — |
+| **P2-A Calendar and backlog** | `src/content0/calendar/**`; `api/routes/calendar.py`, `ideas.py`; tests | Themes, cadence rules, slot generation, idea backlog with priority and pinning, slot ↔ post links, time zone per tenant | P2-0 |
+| **P2-B Planning agent** | `src/content0/agent/planning/**`; `prompts/planning/**`; `api/routes/weekly_batches.py`; tests | `weekly_batch` (collect, coverage, candidates, rank, assign), curation state, produce through `run_production`; gap suggestions | P2-0; calendar and properties read through their models |
+| **P2-C Review workflow** | `src/content0/review/**`; `src/content0/posts/status.py` (taken over from Phase 1); `api/routes/review.py`, `notifications.py`; tests | `changes_requested`, comments with anchors, the queue, bulk approve of fully passing posts, in-app notifications, audit | P2-0 |
+| **P2-D Properties and repurposing** | `src/content0/properties/**`; `prompts/repurpose/**`; `api/routes/properties.py`; tests | Property registry, ingestion (sitemap, RSS, URL, pasted or CSV post history), item index in the knowledge search, `repurpose_item`, "already said" links | P2-0 |
+| **P2-E Learning** | `src/content0/agent/learning/**`; `prompts/learning/**`; `api/routes/memory.py`; tests | `learn_notes` job, `brand_memory` with evidence and switches, notes and approved examples in the direction block | P2-0 |
+| **P2-F Web: calendar and backlog** | `frontend/src/features/calendar/**` | Month and week views, themes, cadence editor, backlog panel, weekly batch curation | API contract |
+| **P2-G Web: review** | `frontend/src/features/review/**`; additions inside `features/posts/review/**` | Queue, comment threads, request changes, approve, notifications | API contract |
+| **P2-H Web: properties and learned notes** | `frontend/src/features/properties/**`, `features/brands/memory/**` | Properties, items, repurpose picker, coverage matrix, learned notes | API contract |
+| **P2-I End-to-end and live** | `tests/e2e/ui_smoke.py` (journey `phase2`), `tests/live/test_planning_live.py`, `tests/integration/test_isolation_http.py`, `README.md` | The Phase 2 journey, live planning test, isolation walk over the new routes | all |
+
+**Gate:**
+
+```
+uv sync
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend ci
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run typecheck
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run lint
+ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run build
+uv run ruff check src tests scripts
+uv run alembic upgrade head && uv run alembic current
+uv run pytest -q
+uv run pytest -q -m live
+uv run python tests/e2e/ui_smoke.py --journey all
+uv run python scripts/boot_check.py
+```
+
+`alembic current` prints `0002 (head)`. The live planning test uses a fixture brand with 40 past posts, 12
+ideas (2 pinned) and 3 property items, and asserts computed values: both pinned ideas are in the batch, no slot
+is left open, no two accepted topics share a pillar-and-topic pair, and the coverage matrix equals the value
+computed in the test from the fixture.
+
+**How a person tests it.** Set the cadence (for example LinkedIn Tuesday and Thursday, X daily), add a theme
+and a few ideas, add the website and blog as properties, press "Propose next week", swap one topic, add
+direction to another, produce, then review from the queue: comment, request changes on one, approve the rest.
+Open a blog item and repurpose it into a carousel. Stubs left: Performance, Connections, scheduling and "Mark
+as published" (the pack itself is real since Phase 1).
+
+---
+
+### Phase 3: Zer0 wiring
+
+**Goal.** content0 is a Zer0 agent: sign-in only through Zer0, tenant and role from the verified identity, MCP
+tools for Slack and Claude, Drive and Figma borrowed through token exchange, company activity in planning.
+
+**Capability:** `zer0-integration.md`.
+
+| Slice | Owns | Builds | Depends on |
+|---|---|---|---|
+| **P3-0 Contracts** | `migrations/versions/0003_*.py`; model and contract additions; MCP tool schemas in `contracts/mcp.py`; `tests/fakes/fake_issuer.py` (keys, discovery, JWKS, code and token-exchange grants, revocation) | Tables of `data.md` › Phase 3 | — |
+| **P3-A Sign-in and sessions** | `src/content0/auth/**`; `api/routes/auth.py`; `tenancy/deps.py` Zer0 branch; tests | OIDC code + PKCE, ID-token verification, own session cookie, logout, delegation exchange at sign-in, the start-up rule, tenant allow-list | P3-0 |
+| **P3-B MCP server** | `src/content0/mcp/**`; `api/routes/mcp.py`; tests | `POST /mcp` (streamable HTTP), bearer and identity verification, role checks, the tools of `zer0-integration.md` with the standard's list, date and `url` conventions | P3-0 |
+| **P3-C Borrowed connections and Drive** | `src/content0/providers/zer0/exchange.py`, `connections.py`, `drive.py`; tests | Token exchange client (person and background subjects), `ConnectionProvider`, Google Doc and Drive file sources, refresh on demand and on schedule | P3-0 |
+| **P3-D Figma text and company activity** | `src/content0/providers/zer0/agents.py`, `figma.py`, `activity.py`; tests | Delegated identity for another agent, MCP client calls, Figma frames' text as a source through tools0, `ActivityProvider` feeding the weekly batch | P3-0 |
+| **P3-E Web: sign-in and connections** | `frontend/src/features/auth/**`, `features/connections/**` | Sign-in page, session expiry handling, connections page with real states | API contract |
+| **P3-F Postgres, end-to-end, live** | `tests/integration/zer0/**`, `tests/e2e/ui_smoke.py` (journey `phase3` against the fake issuer), `README.md` | The identity test matrix of `identity.md` ("Testing without Zer0", v1 and v1.1), the Postgres run, isolation with two tenants coming from two identities | all |
+
+**Gate:** the Phase 2 gate commands, plus
+
+```
+uv run pytest -q --require-postgres
+```
+
+which fails unless `CONTENT0_TEST_DATABASE_URL` points at a Postgres server and the whole suite passes on it
+(A30). `alembic current` prints `0003 (head)`.
+
+**How a person tests it.** Against a local Zer0 (or the staging one): open content0, get sent to "Sign in with
+Google", land in your tenant with your role; a viewer cannot edit, an editor cannot approve. Add a Google Doc as
+a brand source and refresh from it. In Slack or Claude through Zer0: list posts in review, add an idea, start a
+post, approve as admin with the confirm card.
+
+---
+
+### Phase 4: Publishing and performance
+
+**Goal.** Approved posts get scheduled, become "ready to post" at their time, and are marked as published with
+the live link by the person who posted them from the pack. One `Publisher` interface is in place for a
+browser-automation tool to post the same pack later; until then "no publisher connected" is the clean, normal
+state. Results are typed in or imported per post, behind one `PerformanceSource` interface, and feed planning.
+No network API is called and none is planned (A52).
+
+**Capabilities (`publishing-performance.md`, Phase 4 part):** scheduling and the publication record with "mark
+as published"; the publisher hand-off through the single interface; performance (manual entry, CSV import,
+aggregates); learning from performance (`agent.md` › Learning).
+
+| Slice | Owns | Builds | Depends on |
+|---|---|---|---|
+| **P4-0 Contracts** | `migrations/versions/0004_*.py`; additions to `src/content0/db/models.py`, `contracts/**`, `jobs/registry.py`; `frontend/src/api/types.ts`; empty routers and feature placeholders for this phase; `spec/api.md` Phase 4 shapes; `tests/fakes/fake_publisher.py` (`FakePublisher`, `FakePerformanceSource`: in-process, scripted, recording; `architecture.md` › Publishing and performance) | Tables of `data.md` › Phase 4; statuses `scheduled`, `published`; `Session.publisher` and `Session.performance_source`; job kinds `publish_due`, `performance_refresh` | — |
+| **P4-A Publishing core** | `src/content0/publishing/**`; `api/routes/publications.py`, `channel_accounts.py`; tests | Channel accounts (handle, page address, mode); schedule and cancel; the due-publication tick; "ready to post"; mark as published with the live link; hand-off of the channel's pack to `deps.providers.publisher` when it is connected and the channel's mode is `publisher`, with the idempotency key, retries, "retry" and "post by hand instead"; limits reported before scheduling; audit | P4-0; `posts.pack.build_pack` (Phase 1) |
+| **P4-B Performance** | `src/content0/performance/**`; `api/routes/performance.py`; tests | Manual entry and CSV import with origins; refresh through `deps.providers.performance` when connected; snapshots; aggregates by pillar, format, visual type and channel; best and weakest posts; totals per property | P4-0 |
+| **P4-C Learning from performance** | `src/content0/agent/learning/performance.py`; `prompts/learning/what_works.md`; tests | `what_works` notes; ranking weight in the weekly batch | P4-0 (reads `metric_snapshot` through the models) |
+| **P4-D MCP tools** | `src/content0/mcp/tools_publishing.py`; tests | `schedule_post`, `mark_published`, `get_performance` (`zer0-integration.md`) | P4-0 |
+| **P4-E Web: publish and performance** | `frontend/src/features/publish/**`, `features/performance/**`; `features/posts/pack/**` (taken over from Phase 1, to mount the publish controls); the Phase 4 rows in `features/connections/**` | Schedule, publication rows and "Mark as published" on the pack panel (replacing the Phase 1 stub), channel accounts, publisher and performance-source state, performance views with manual entry and CSV import | API contract |
+| **P4-F End-to-end** | `tests/e2e/ui_smoke.py` (journey `phase4`), `tests/integration/publishing_e2e/**`, `tests/unit/test_no_network_api.py`, `README.md` | By hand end to end (schedule → ready to post → mark as published with a link → numbers → Performance); the hand-off end to end with `FakePublisher` installed through `reset_deps`; the source scan that fails on any network API host name | all |
+
+**Gate:** the Phase 3 gate commands, with the smoke run as `uv run python tests/e2e/ui_smoke.py --journey all`
+(now including `phase4`). `alembic current` prints `0004 (head)`. What the suite proves here:
+
+- with `CONTENT0_PUBLISHER=none` (the only value), a scheduled publication becomes `ready_to_post` at its time
+  and the post becomes `published` only after every channel was marked with a live link;
+- with `FakePublisher` installed, a channel in mode `publisher` is handed its `ChannelPack` exactly once per
+  publication (same idempotency key across a scripted retryable failure), the returned link is stored, a
+  permanent failure ends in `failed` and can be switched to `ready_to_post`;
+- performance totals per pillar, format and channel equal values computed in the test from a fixture of at
+  least 40 publications with typed and imported numbers (asserting the values, not the shape);
+- `tests/unit/test_no_network_api.py` finds no network API host in `src/`.
+
+The automatic path is proven only against the in-process stand-in. The real publisher is the browser-automation
+tool of Linear SMA-187 (scraper0), which is separate work and adds its own module, registry value and tests
+when it exists.
+
+**How a person tests it.** Approve a post and schedule it for LinkedIn and X a minute ahead: at the time both
+rows read "Ready to post". Open the pack, copy the caption, post it yourself, come back and press "Mark as
+published" with the live link; do the same for the second channel and see the post become "Published" in the
+library and the calendar. Enter its numbers by hand, import a CSV for older posts, open Performance. On
+Connections, "Publisher" reads "No publisher is connected" with what to do: that is the expected state.
+
+---
+
+### Phase 5: Cross-repo: registry, Figma as a lendable connection, infrastructure, deploy
+
+**Goal.** content0 runs in production as a registered Zer0 agent, and Figma is a connection Zer0 lends. Written
+so another session can execute it. The owner approved work in these repos.
+
+> **Assumed (A60):** Zer0 lends no social-network connections. The owner's decision of 2026-12-20 overrides the
+> brief's build-order line 5: the work in zer0 is only the registry entry and Figma as a lendable connection.
+> The browser-automation publisher (Linear SMA-187, scraper0) is separate work and is not part of this phase.
+
+> **Assumed (A54):** production is one Cloud Run service (API, web app and MCP on one origin) with Cloud SQL
+> Postgres, a private GCS bucket for files, Cloud Tasks for jobs and a scheduler tick, in the project and region
+> the other agents use; staging first, then `content0.smalltech.in`.
+
+**In `/Users/sai/workspace/code/zer0`**
+
+1. `src/main/resources/agents.json`: add
+   ```json
+   {
+     "name": "content0",
+     "title": "content0: content operations",
+     "url": "https://content0.smalltech.in",
+     "mcp": "https://content0.smalltech.in/mcp",
+     "redirect_uris": ["https://content0.smalltech.in/auth/zer0/callback", "<staging URL>/auth/zer0/callback"]
+   }
+   ```
+2. `spec/agent-standard.md`: add the content0 row to "Agents against this page".
+3. Figma as a lendable connection (the only new one), following contract C.5 (GitHub) and E (Google) in
+   `spec/identity.md`: update the spec first (a new section for Figma), then `com.zer0.connections` and the
+   page `/admin/t/<tenant>/connections`.
+
+   | Audience | Scopes (role needed on the calling agent) | Held by Zer0 | Token-exchange answer |
+   |---|---|---|---|
+   | `figma` | `figma:read` (viewer) | Figma OAuth app tokens per tenant, encrypted like Google connections | `{access_token, token_type: "Bearer", expires_in, scope, figma_account}` |
+
+   Same rules as GitHub: `requested_token_type` = access token; issued only when the subject is valid, the
+   person has the role, the tenant admin enabled the link `content0 → figma` with the requested scope, and the
+   tenant connected Figma; errors `invalid_target` ("Figma is not connected for <tenant>…"), `invalid_scope`,
+   `temporarily_unavailable`. Background subject (E.4 style) for refresh.
+4. `ZER0_AGENT_LINK_SCOPES`: add `figma:read`, and for company activity the scopes the target agents offer
+   (`offers_scopes` in their registry entries, e.g. `tools0:knowledge.read`); enable links per tenant on the
+   agent-links page.
+5. Gate in that repo: `./mvnw -q test`.
+
+**In `/Users/sai/workspace/code/infra/gcp/ai-agent-boilerplate0`**
+
+1. `platform_runtime_accounts.tf`: add `"content0"` to `zer0_agents` and `zer0_mcp_agents` (creates
+   `zer0-oidc-secret-content0` and `zer0-mcp-token-content0`); add `runtime_secrets.content0` with
+   `content0-zer0-client-secret`, `content0-mcp-token`, `content0-secret-key`, `content0-internal-token`,
+   `content0-router0-api-key`, `content0-db-url`.
+2. New `product_content0.tf`, modelled on `product_scraper0.tf`: runtime service account, database and user on
+   the shared Cloud SQL instance, a private GCS bucket for files, a Cloud Tasks queue, a scheduler tick to
+   `/internal/tick`, the domain mapping `content0.smalltech.in`.
+3. `platform_deployers.tf` and `monitoring_alerts.tf`: deployer rights and an uptime check on `/health`.
+4. Gate in that repo: `terraform -chdir=gcp/ai-agent-boilerplate0 validate` and a reviewed `plan`.
+
+**Here**
+
+| Slice | Owns | Builds |
+|---|---|---|
+| **P5-A Production runtime** | `src/content0/storage/gcs.py`, `jobs/cloud_tasks.py`, `api/routes/internal.py`; tests | GCS `FileStore`, Cloud Tasks dispatch, `/internal/jobs/{id}/run`, `/internal/tick` |
+| **P5-B Figma styles** | `src/content0/providers/zer0/figma_styles.py`; tests | The `figma` target of `ConnectionProvider`; Figma styles and variables into the `tokens` step as stated values |
+| **P5-C Deploy** | `Dockerfile`, `deploy/deploy.sh`, `deploy/README.md`, `README.md`, the `selfcheck` command in `src/content0/cli.py` | Image: Node build stage for `frontend/dist`, Python runtime with Playwright Chromium, ffmpeg and the bundled fonts, non-root user, `CONTENT0_BROWSER_CHANNEL=chromium`; deploy script in the shape of scraper0's (one Cloud Run service, secrets mounted, `CONTENT0_VERSION` = short commit) |
+
+**Gate:**
+
+```
+uv run pytest -q --require-postgres
+docker build -t content0:gate .
+docker run --rm -e CONTENT0_ENV=test content0:gate content0 selfcheck
+STAGE=staging ./deploy/deploy.sh
+curl -fsS "$(gcloud run services describe content0-staging --region us-central1 --format 'value(status.url)')/health"
+```
+
+`content0 selfcheck` (added by P5-C) renders one neutral sample
+image and a two-second video inside the container and exits non-zero unless Chromium, ffmpeg and the fonts work.
+The health answer carries the deployed commit as `version`.
+
+**How a person tests it.** Open the staging URL, sign in through Zer0, see content0 on Zer0's registry page with
+status and version, run the Phase 1 journey there, connect Figma on Zer0's connections page and see it turn
+"Connected" in content0; refresh a brand from a Figma file and see its colours and text styles proposed.
+Publishing on staging works as in Phase 4: from the pack, by hand, with "No publisher is connected" shown.
