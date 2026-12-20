@@ -61,7 +61,8 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
 
     def run_preflight(bundle: BrandBundle, spec: Any, still: RenderedStill,
                       context: PreflightContext) -> PreflightReport:
-        assert context.kind == "image" and context.source_texts == []
+        # the sample's own placeholder copy is what its numbers are checked against
+        assert context.kind == "image" and context.source_texts == [bundle.brand_name, spec["visual_type"]]
         result = RuleResult(rule="text_fits", label="Text fits", status="pass", severity="fail",
                             message=f"checked {still.dom.width}x{still.dom.height}")
         return PreflightReport(passed=True, results=[result], checked_at=utc_now())

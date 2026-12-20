@@ -1,0 +1,102 @@
+{
+  "kind": "carousel",
+  "topic": "State of AI 2026 in four slides: 68% of enterprises moved at least one AI pilot into production. Teams use AI for code review (62%), testing (41%) and incident response (19%). What works: pick one workflow, measure the baseline, ship to a small group. The hard part is the workflow, not the model. The survey covered 420 enterprises.",
+  "series_label": "State of AI 2026",
+  "source": "State of AI 2026 survey",
+  "basis": "420 enterprises",
+  "spec": {
+    "slides": [
+      {
+        "series_label": "State of AI 2026",
+        "headline": "Most AI pilots now reach production",
+        "highlight": [
+          "reach production"
+        ],
+        "visual": {
+          "type": "hero_number",
+          "value": "68%",
+          "caption": "of enterprises shipped an AI pilot"
+        },
+        "footer": {
+          "source": "State of AI 2026 survey",
+          "basis": "420 enterprises"
+        }
+      },
+      {
+        "series_label": "State of AI 2026",
+        "headline": "Where engineering teams use AI today",
+        "highlight": [
+          "use AI today"
+        ],
+        "visual": {
+          "type": "stat_rows",
+          "rows": [
+            {
+              "value": "62%",
+              "percent": 62,
+              "caption": "use it for code review"
+            },
+            {
+              "value": "41%",
+              "percent": 41,
+              "caption": "use it for testing"
+            },
+            {
+              "value": "19%",
+              "percent": 19,
+              "caption": "use it for incident response"
+            }
+          ]
+        },
+        "footer": {
+          "source": "State of AI 2026 survey",
+          "basis": "420 enterprises"
+        }
+      },
+      {
+        "series_label": "State of AI 2026",
+        "headline": "What the teams that shipped did",
+        "highlight": [
+          "teams that shipped"
+        ],
+        "visual": {
+          "type": "steps",
+          "steps": [
+            {
+              "title": "Pick one workflow",
+              "detail": null
+            },
+            {
+              "title": "Measure the baseline",
+              "detail": null
+            },
+            {
+              "title": "Ship to a small group",
+              "detail": null
+            }
+          ]
+        },
+        "footer": {
+          "source": "State of AI 2026 survey",
+          "basis": "420 enterprises"
+        }
+      },
+      {
+        "series_label": "State of AI 2026",
+        "headline": "Start with the workflow",
+        "highlight": [
+          "the workflow"
+        ],
+        "visual": {
+          "type": "quote",
+          "text": "The hard part of AI is not the model. It is the workflow around it.",
+          "attribution": "Field note"
+        },
+        "footer": {
+          "source": "State of AI 2026 survey",
+          "basis": "420 enterprises"
+        }
+      }
+    ]
+  }
+}

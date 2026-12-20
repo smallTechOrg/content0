@@ -67,3 +67,44 @@
 - A role file told the worker never to open `.env`; a habitual "which variables are set" grep (values
   redacted, names only) still read the file once at the start. No value was printed. Lesson: presence checks
   should go through the application (`settings.llm_configured`), never through a shell command on the file.
+
+## Phase 1, slice I: demo, end-to-end, contact sheet, clean-up — 2026-12-21
+
+- Renderer and preflight were built by two authors against one contract and disagreed on a detail the
+  contract did not fix: the renderer draws an empty data mark as a ring (a border, no fill), the preflight
+  counted every mark whose fill was not the empty colour as filled. Each slice's own tests passed; the first
+  real stat-rows render through both failed `numbers_match` ("5 of 5 marks are filled"). Lesson: a contract
+  that carries measured shapes has to say how "empty" looks, and the integration slice needs one real render
+  of every visual type through both sides before anything else (the demo tests now are that).
+- An independent oracle is only worth its name if it can fail. `tests/integration/demo/test_oracle.py` breaks
+  one real render in one way at a time (font, colour in the page, colour in the pixels, margin, order,
+  alignment, footer, question mark, word count, lines, size) and asserts the oracle names each. Writing those
+  took less time than the oracle and caught a wrong condition in its own left-alignment check.
+- The oracle reads the guidelines fixture with regular expressions and refuses to start when the colour table,
+  the two mode lines or the six sizes are not found, so a reworded fixture fails loudly instead of checking
+  nothing.
+- "Every mounted route" cannot be read from `app.routes` on the current FastAPI (included routers are nested
+  objects). The isolation walk takes the union of a recursive walk and the OpenAPI document and requires the
+  probe table to equal it in both directions: a new route without a probe fails, and so does a probe for a
+  route that no longer exists.
+- A reported bug ("an extracted brand says every mode has its logo with no logo uploaded") did not reproduce
+  on the server: validation and save both refuse. The wrong sentence came from the readiness of a brand with
+  no saved version, which cannot know which grounds are needed. The test that now pins the server behaviour
+  (`test_a_brand_whose_anatomy_has_a_logo_cannot_be_saved_or_used_without_one`) is the answer to the report.
+  Lesson: reproduce a cross-slice report at the API before changing code.
+- "Take new" on a refresh was saved as a hand edit because the save compared with the proposed document only.
+  The fix keeps, beside the proposal's provenance, the entry of the value the sources now give for each
+  hand-edited group (under a key that is not a JSON pointer and is never sent out), and the save uses it when
+  the saved value equals that value.
+- The provenance chip's text is "Edited ▾" (it is a button), not "Edited": the first browser run stopped
+  there. Asserting on `data-status` is the stable check; exact text belongs to labels that are only text.
+- A pipeline (`... | tail`) hides the exit code of a gate command. Gate runs here write to a log file and
+  append the exit code.
+- The browser journey found two bugs no slice test could: the wizard's "Render preview" ran preflight with
+  no copy at all, so the sample's own placeholder number failed `numbers_match`; and the sample's changed bar
+  (the long one) covered 5.7% of the canvas in a colour the brand limits to 5%. A slice test had even pinned
+  the first one (`source_texts == []`). The renderer now caps bar thickness from the brand's own
+  `max_area_share` rule. Lesson: sample content shown to a person must pass the same checks as real content,
+  and that needs one test with the real renderer, the real preflight and a real imported brand.
+- Dumping a failing test's full output into the terminal once cost a large amount of reading for three
+  identical tracebacks. Failures are read through `grep -E "^E  |FAILED" | cut -c1-300` first.

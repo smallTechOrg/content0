@@ -298,7 +298,7 @@ type Revision = { number: number; kind: string; summary: string; created_by: str
 
 | Route | Role | Request | Response |
 |---|---|---|---|
-| `POST /api/posts` | editor | `PostCreate` | 202 `{post_id, job_id}`; 409 `brand_not_ready` (`details.readiness`); 409 `llm_not_configured`; 409 `video_unavailable`; 422 when `direction` names a visual type, mode or size the brand does not have |
+| `POST /api/posts` | editor | `PostCreate` | 202 `{post_id, job_id}`; 409 `brand_not_ready` (`details` is the `Readiness` object itself: its fields sit directly in `details`, not under a `readiness` key); 409 `llm_not_configured`; 409 `video_unavailable`; 422 when `direction` names a visual type, mode or size the brand does not have |
 | `GET /api/posts` | viewer | query: `brand_id?`, `status?`, `channel?`, `format?`, `q?` (searches title, topic and captions), `limit`, `offset` | `{items: PostSummary[], total}` newest first |
 | `GET /api/posts/{id}` | viewer | | `PostDetail` |
 | `PATCH /api/posts/{id}` | editor | `{title?: string}` | `PostDetail` |

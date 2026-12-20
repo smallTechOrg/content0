@@ -63,7 +63,7 @@ body.video .slide{position:absolute;left:0;top:0}
 .cgrid{--val-gap:calc(var(--s)*.028);display:grid;grid-template-columns:minmax(0,1fr) max-content;row-gap:calc(var(--s)*.026)}
 .cgrid .group{display:grid;grid-template-columns:subgrid;grid-column:1/-1;row-gap:calc(var(--s)*.012);align-items:center}
 .cgrid .label{grid-column:1/-1}
-.cgrid .track{height:min(calc(var(--s)*.1),15cqh)}
+.cgrid .track{height:min(calc(var(--s)*.1),15cqh,var(--track-cap,100vh))}
 .arrowrow{display:grid;grid-template-columns:subgrid;grid-column:1/-1;height:calc(var(--s)*.022);align-items:center}
 .arrow{position:relative;height:0;border-top:max(var(--rule-w),2px) dashed var(--c-muted_text)}
 .arrow i{position:absolute;right:0;top:calc(max(var(--rule-w),2px)/-2);width:calc(var(--s)*.016);height:calc(var(--s)*.016);border-top:max(var(--rule-w),2px) solid var(--c-muted_text);border-right:max(var(--rule-w),2px) solid var(--c-muted_text);transform:translate(0,-50%) rotate(45deg);transform-origin:center}

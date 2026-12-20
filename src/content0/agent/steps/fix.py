@@ -76,7 +76,7 @@ async def design_fix(run: Run, post: PostState, kind: str, current: str, violati
     """One call. Returns (the corrected spec as the model wrote it, its note). Raises ``LLMError``."""
     numbered = "\n".join(f"{number}. {line}" for number, line in enumerate(violations[:MAX_VIOLATIONS], start=1))
     reply: _FixReply = await blocks.ask(run, post.bundle, "design_fix", {
-        "facts": blocks.facts_block(post.facts),
+        "facts": blocks.known_facts(post),
         "visuals": blocks.visuals_block(post.bundle),
         "rules": blocks.design_rules(post),
         "copy": blocks.captions_copy(post),

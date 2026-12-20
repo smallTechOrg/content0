@@ -148,7 +148,7 @@ One row per stored file. The bytes live in the `FileStore` under `<tenant>/<kind
 | `weight_min`, `weight_max` | int | equal for a static font; the `wght` axis range for a variable font |
 | `source` | text | `bundled` or `upload` |
 | `bundled_key` | text, null | key in `fonts/bundled/manifest.json` |
-| `file_id` | text, null | → `asset_file` for uploads |
+| `file_id` | text, null | → `asset_file`; set for uploads and for bundled fonts too (a bundled family's files are copied into the tenant's file store when it is attached, so the renderer reads every font the same way) |
 
 Unique: (`tenant`, `brand_id`, `family`, `style`, `weight_min`, `weight_max`).
 
@@ -168,6 +168,7 @@ Unique: (`tenant`, `brand_id`, `family`, `style`, `weight_min`, `weight_max`).
 | `title` | text | short label; from the plan, editable |
 | `topic` | text | what the person asked for |
 | `format` | text | `image`, `carousel`, `video` (the resolved format; the request may say `auto`) |
+| `requested_format` | text, default `auto` | what the request asked for: `auto`, `image`, `carousel` or `video`; kept so a regenerate without a format repeats the request |
 | `channels` | JSON | list of `linkedin`, `x`, `instagram` |
 | `direction` | JSON | `Direction` (below) |
 | `plan` | JSON, null | `Plan`: key message, angle, assumptions, gaps, facts used, attribution |

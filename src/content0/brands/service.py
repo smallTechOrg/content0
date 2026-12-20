@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -39,6 +40,9 @@ if TYPE_CHECKING:
 _PER_ITEM_FIELDS = frozenset({"palette", "color_rules", "sizes", "preflight", "modes", "text_roles"})
 _NESTED_FIELDS = frozenset({"anatomy", "visuals"})
 _MISSING = object()
+# A refresh proposal keeps, beside its provenance, the entry of the value the sources now give for every
+# hand-edited group, under this prefix plus the pointer. Never a JSON pointer, never sent out.
+TAKEN_PREFIX = "@new"
 
 
 # --- readiness -------------------------------------------------------------------------------------------
@@ -263,13 +267,18 @@ def resolve_pointer(document: Any, pointer: str) -> Any:
 
 
 def merge_provenance(new: dict[str, Any], base: dict[str, Any], shown: dict[str, Any], *,
-                     base_is_default: bool) -> dict[str, Any]:
+                     base_is_default: bool, taken: dict[str, tuple[Any, dict[str, Any]]] | None = None,
+                     ) -> dict[str, Any]:
     """Provenance for a version about to be saved.
 
     Every group whose value differs from ``base`` (what the person started from) is marked ``manual``;
     unchanged groups keep the entry they were shown with. Entries for groups that no longer exist are
-    dropped. With ``base_is_default`` unchanged groups with no entry are marked ``default``."""
+    dropped. With ``base_is_default`` unchanged groups with no entry are marked ``default``.
+
+    ``taken`` maps a pointer to (value, entry): a group whose new value is exactly that value was not typed
+    by the person but taken from a refresh ("Take new"), and gets that entry instead of ``manual``."""
     now = utc_now()
+    taken = taken or {}
     result: dict[str, Any] = {}
     pointers = list(dict.fromkeys([*group_pointers(new), *shown]))
     for pointer in pointers:
@@ -278,7 +287,9 @@ def merge_provenance(new: dict[str, Any], base: dict[str, Any], shown: dict[str,
             continue
         before = resolve_pointer(base, pointer)
         entry = shown.get(pointer)
-        if before is _MISSING or before != value:
+        if pointer in taken and before != value and taken[pointer][0] == value:
+            result[pointer] = taken[pointer][1]
+        elif before is _MISSING or before != value:
             result[pointer] = ProvenanceEntry(status="manual", updated_at=now).model_dump(mode="json")
         elif entry is not None:
             result[pointer] = entry
@@ -298,6 +309,49 @@ def _normalised(profile: Any, design: Any) -> dict[str, Any]:
     except ValidationError:
         design = design if isinstance(design, dict) else {}
     return {"profile": profile, "design_system": design}
+
+
+def _set_pointer(document: Any, pointer: str, value: Any) -> bool:
+    tokens = [raw.replace("~1", "/").replace("~0", "~") for raw in pointer.split("/")[1:]]
+    current = document
+    for token in tokens[:-1]:
+        if isinstance(current, dict) and token in current:
+            current = current[token]
+        elif isinstance(current, list) and token.isdigit() and int(token) < len(current):
+            current = current[int(token)]
+        else:
+            return False
+    last = tokens[-1] if tokens else ""
+    if isinstance(current, dict):
+        current[last] = value
+        return True
+    if isinstance(current, list) and last.isdigit() and int(last) < len(current):
+        current[int(last)] = value
+        return True
+    return False
+
+
+def _taken_new(proposal: models.BrandProposal, base: dict[str, Any]) -> dict[str, tuple[Any, dict[str, Any]]]:
+    """Per hand-edited group of a refresh proposal: the value the sources now give (as it compares once
+    saved) and the provenance entry it was read with."""
+    stored = {key[len(TAKEN_PREFIX):]: value for key, value in (proposal.provenance or {}).items()
+              if key.startswith(TAKEN_PREFIX)}
+    found: dict[str, tuple[Any, dict[str, Any]]] = {}
+    for change in proposal.changes or []:
+        if not isinstance(change, dict) or not change.get("kept_manual") or change.get("after") is None:
+            continue
+        pointer = str(change.get("path") or "")
+        trial = copy.deepcopy(base)
+        if not _set_pointer(trial, pointer, copy.deepcopy(change["after"])):
+            continue
+        value = resolve_pointer(_normalised(trial["profile"], trial["design_system"]), pointer)
+        if value is _MISSING:
+            continue
+        entry = stored.get(pointer) or ProvenanceEntry(
+            status="inferred", note="Taken from the sources at the last refresh.",
+            updated_at=utc_now()).model_dump(mode="json")
+        found[pointer] = (value, entry)
+    return found
 
 
 # --- versions ----------------------------------------------------------------------------------------------
@@ -346,9 +400,12 @@ def save_version(ctx: TenantContext, brand_id: str, body: SaveVersionRequest) ->
             proposal = session.get(models.BrandProposal, body.proposal_id)
             if proposal is None or proposal.brand_id != brand.id:
                 raise NotFound("This proposal does not exist.")
+        taken: dict[str, tuple[Any, dict[str, Any]]] = {}
         if proposal is not None:
-            base, base_provenance, default_base = (_normalised(proposal.profile, proposal.design_system),
-                                                   dict(proposal.provenance or {}), False)
+            base, default_base = _normalised(proposal.profile, proposal.design_system), False
+            base_provenance = {pointer: entry for pointer, entry in (proposal.provenance or {}).items()
+                               if not pointer.startswith(TAKEN_PREFIX)}
+            taken = _taken_new(proposal, base)
         elif current is not None:
             base, base_provenance, default_base = (_normalised(current.profile, current.design_system),
                                                    dict(current.provenance or {}), False)
@@ -361,7 +418,7 @@ def save_version(ctx: TenantContext, brand_id: str, body: SaveVersionRequest) ->
             .where(models.BrandSource.brand_id == brand.id, models.BrandSource.status == "ready")) or 0
     shown = ({pointer: entry.model_dump(mode="json") for pointer, entry in body.provenance.items()}
              if body.provenance is not None else base_provenance)
-    provenance = merge_provenance(new, base, shown, base_is_default=default_base)
+    provenance = merge_provenance(new, base, shown, base_is_default=default_base, taken=taken)
     note = (body.note or "").strip()[:2000]
     if not note and body.proposal_id:
         note = f"Imported from {source_count} source{'' if source_count == 1 else 's'}"

@@ -24,8 +24,12 @@ STUBS = {
     "performance": ("Performance", "Results per post and channel.", "Coming in phase 4"),
     "connections": ("Connections", "Connections come through Zer0 in phase 3.", "Coming in phase 3"),
 }
-PLACEHOLDERS = {"/setup": "setup", "/create": "create", "/library": "library", "/posts/po_x": "posts",
-                "/brands/br_x": "brands"}
+# With no brand yet, every real screen has a state of its own (deep links are served by the API process).
+SCREENS = {"/setup": "setup-wizard", "/create": "empty-state", "/library": "library-empty"}
+# An id that does not exist: the screen says so. The API's 404 for exactly that id is what Chrome reports.
+UNKNOWN = {"/posts/po_x": ("post-not-found", "/api/posts/po_x"), "/brands/br_x": ("brand-error", "/api/brands/br_x")}
+REAL_SCREEN = ", ".join(f"[data-testid={name}]" for name in ("stub-page", "setup-wizard", "empty-state",
+                                                             "library-empty"))
 
 
 @pytest.fixture(scope="module")
@@ -41,6 +45,7 @@ class Watch:
 
     def __init__(self, page) -> None:  # type: ignore[no-untyped-def]
         self.problems: list[str] = []
+        self.expected_404: set[str] = set()      # API paths asked for on purpose with an id that does not exist
         page.on("console", self._console)
         page.on("pageerror", lambda error: self.problems.append(f"page error: {error}"))
         page.on("dialog", self._dialog)
@@ -48,10 +53,8 @@ class Watch:
     def _console(self, message) -> None:  # type: ignore[no-untyped-def]
         if message.type != "error":
             return
-        # Until slice P1-A adds GET /api/brands the brand list answers 404, which Chrome reports as a console
-        # error; the shell treats it as "no brand yet". Nothing else is excused.
         url = (message.location or {}).get("url", "")
-        if "/api/brands?" in url and "404" in message.text:
+        if "404" in message.text and any(url.endswith(path) for path in self.expected_404):
             return
         self.problems.append(f"console error: {message.text} ({url})")
 
@@ -76,7 +79,9 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
             page.goto(server.base_url + "/")
             expect(page.get_by_test_id("dev-mode-badge")).to_have_text("Developer mode · tenant local")
             page.wait_for_url("**/setup")                       # no brand yet: "/" goes to the wizard
-            expect(page.get_by_test_id("feature-placeholder")).to_have_attribute("data-feature", "setup")
+            expect(page.get_by_test_id("setup-wizard")).to_have_attribute("data-step", "1")
+            expect(page.get_by_test_id("brand-name")).to_be_visible()
+            expect(page.get_by_test_id("feature-placeholder")).to_have_count(0)
             expect(page.get_by_test_id("sidebar")).to_be_visible()
             expect(page.get_by_test_id("nav-menu-button")).to_be_hidden()
             expect(page.get_by_test_id("brand-switcher")).to_be_visible()
@@ -98,9 +103,15 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
             listed = page.get_by_test_id("connections-list").inner_text().lower()
             assert not any(network in listed for network in ("linkedin", "instagram", "twitter"))
 
-            for path, feature in PLACEHOLDERS.items():           # deep links are served by the API process
+            for path, screen in SCREENS.items():                 # deep links are served by the API process
                 page.goto(server.base_url + path)
-                expect(page.get_by_test_id("feature-placeholder")).to_have_attribute("data-feature", feature)
+                expect(page.get_by_test_id(screen)).to_be_visible()
+                expect(page.get_by_test_id("feature-placeholder")).to_have_count(0)
+            for path, (screen, api_path) in UNKNOWN.items():
+                watch.expected_404 = {api_path}
+                page.goto(server.base_url + path)
+                expect(page.get_by_test_id(screen)).to_be_visible()
+            watch.expected_404 = set()
             page.goto(server.base_url + "/no/such/page")
             expect(page.get_by_test_id("not-found")).to_be_visible()
             assert overflow(page) <= 0
@@ -121,7 +132,7 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
                 assert overflow(phone) <= 0, "horizontal overflow with the menu open at 390 px"
                 menu.get_by_test_id(f"nav-{key}").click()
                 expect(menu).to_be_hidden()                       # the menu closes after navigating
-                expect(phone.locator("[data-testid=stub-page], [data-testid=feature-placeholder]")).to_be_visible()
+                expect(phone.locator(REAL_SCREEN).first).to_be_visible()
                 assert overflow(phone) <= 0, f"horizontal overflow on {key} at 390 px"
             phone.set_viewport_size({"width": 360, "height": 740})
             phone.goto(server.base_url + "/connections")

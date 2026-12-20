@@ -7,6 +7,8 @@ are missing.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -77,3 +79,35 @@ def test_an_image_post_is_produced_by_the_real_model_and_checked_by_the_real_pre
     sources = " ".join([KNOWLEDGE, TOPIC, *(caption["text"] for caption in detail["captions"])])
     for digits in [token for token in first["spec"]["headline"].split() if any(ch.isdigit() for ch in token)]:
         assert digits.strip(".,:;!()") in sources
+
+
+GIVEN_TOPIC = "68% of support teams answer customers faster after moving to a shared inbox"
+UNRELATED = ("The office is open from Monday to Friday. New colleagues get a laptop on their first day and a "
+             "mentor for their first month.")
+
+
+def test_a_figure_the_person_gave_in_the_topic_survives_the_editor_review(
+        client: TestClient, ctx: TenantContext, settings: Settings) -> None:
+    """The knowledge says nothing about the figure: it is still a given fact, kept by the writer and the
+    editor and never reported as unsupported."""
+    assert settings.llm_configured, "CONTENT0_LLM_* are missing in .env"
+    brand_id = make_real_brand(ctx, get_deps())
+    add_knowledge(ctx, brand_id, UNRELATED, "Office handbook")
+
+    created = client.post("/api/posts", json={
+        "brand_id": brand_id, "topic": GIVEN_TOPIC, "channels": CHANNEL_KEYS, "format": "image",
+        "direction": {"angle": "Lead with the number."}})
+    assert created.status_code == 202, created.text
+    job = client.get(f"/api/jobs/{created.json()['data']['job_id']}").json()["data"]
+    assert job["status"] == "succeeded", job.get("error")
+
+    detail = client.get(f"/api/posts/{created.json()['data']['post_id']}").json()["data"]
+    assert "68%" not in " ".join(fact["text"] for fact in detail["plan"]["facts"])      # not in the knowledge
+    assert [caption["channel"] for caption in detail["captions"]] == CHANNEL_KEYS
+    for caption in detail["captions"]:
+        assert caption["score"] is not None, caption                       # the editor reviewed it
+        percentages = re.findall(r"\d+(?:[.,]\d+)?\s?%", caption["text"])
+        assert percentages, caption["text"]                                # the given figure was not dropped
+        assert all(found.replace(" ", "") == "68%" for found in percentages), caption["text"]
+        unverified = [flag for flag in caption["flags"] if flag.startswith("Unverified claim")]
+        assert not [flag for flag in unverified if "68" in flag], caption["flags"]

@@ -240,7 +240,8 @@ def _slide_view(bundle: BrandBundle, slide: SlideSpec, size: Size, mode: str, ty
                                                   max_lines=lines, segments=segments))
         elif region.part == "hero_visual":
             view = {"part": "hero_visual", "align": region.align,
-                    "visual": build_visual(design, typo, slide, flow=size.flow, align=region.align)}
+                    "visual": build_visual(design, typo, slide, flow=size.flow, align=region.align,
+                                           canvas=(size.width, size.height))}
         elif region.part == "footer":
             text = footer_text(region.template, region.missing_text, slide.footer)
             if text:

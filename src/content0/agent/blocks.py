@@ -26,8 +26,11 @@ FACT_CHARS = 1800                 # of one fact in a prompt
 EXAMPLE_CHARS = 900
 MAX_EXAMPLES = 4
 HEADLINE_CHARS_PER_LINE = 20      # a planning figure for the designer; the renderer measures the real fit
-NO_FACTS = ("(none: state no specific facts, numbers, customers or features; keep every claim general and "
-            "put no number on any image)")
+NO_FACTS = ("(none in the brand's knowledge or the attached references: state no specific facts, numbers, customers "
+            "or features beyond those stated under GIVEN FACTS; keep every other claim general and put no number "
+            "on any image that GIVEN FACTS does not state)")
+GIVEN_HEADING = ("GIVEN FACTS (the team's own words for this post: every figure, name, date and claim stated here "
+                 "is given, and is as valid a fact as anything under FACTS)")
 
 
 OUTPUT_TOKENS = 24000             # the model may spend many output tokens before its JSON begins
@@ -141,8 +144,23 @@ def platform_rules(bundle: BrandBundle, channels: list[str]) -> str:
 def facts_block(facts: list[Fact]) -> str:
     if not facts:
         return f"FACTS\n{NO_FACTS}"
-    return "FACTS (the only allowed facts)\n" + "\n\n".join(
+    return "FACTS (from the brand's knowledge [K] and the attached references [R])\n" + "\n\n".join(
         f"[{fact.ref}] (from \"{clip(fact.title, 120)}\")\n{clip(fact.text, FACT_CHARS)}" for fact in facts)
+
+
+def given_block(post: PostState) -> str:
+    """What the person stated for this post (topic, angle, notes, source, basis): first-class facts, on a
+    par with the brand's knowledge. The fact check measures a claim against this block and FACTS together."""
+    direction, request = post.request.direction, post.request
+    stated = [("Topic", request.topic), ("Angle", direction.angle), ("Notes", direction.notes),
+              ("Source of the data", direction.source), ("Basis of the data", direction.basis)]
+    lines = [f"{label}: \"{text.strip()}\"" for label, text in stated if text and text.strip()]
+    return GIVEN_HEADING + "\n" + ("\n".join(lines) if lines else "(nothing stated)")
+
+
+def known_facts(post: PostState) -> str:
+    """Everything a post may state: what the team gave, then the knowledge hits and references."""
+    return f"{given_block(post)}\n\n{facts_block(post.facts)}"
 
 
 def fixed_lines(post: PostState) -> list[str]:
@@ -201,9 +219,9 @@ def plan_lines(post: PostState) -> str:
 
 
 def writing_context(post: PostState) -> str:
-    """The shared context of the caption prompts of one post: topic, plan, direction, facts."""
+    """The shared context of the caption prompts of one post: topic, plan, direction, given facts, facts."""
     parts = [f"TOPIC\n{post.request.topic.strip()}", f"PLAN\n{plan_lines(post)}" if post.plan else "",
-             direction_block(post), facts_block(post.facts)]
+             direction_block(post), known_facts(post)]
     if post.used_hooks:
         parts.append(_lines("OPENINGS ALREADY USED (do not repeat)", post.used_hooks))
     return "\n\n".join(part for part in parts if part)
@@ -310,7 +328,7 @@ def rules_block(bundle: BrandBundle) -> str:
     if rules.forbid_question_marks or design.rule("question_marks") is not None:
         out.append("- No question mark anywhere on the image: write statements, not questions.")
     if rules.numbers_verbatim or design.visuals.rules.only_numbers_from_copy:
-        out.append("- Numbers: every number on the image must appear in the captions, the topic or FACTS, "
+        out.append("- Numbers: every number on the image must appear in the captions, GIVEN FACTS or FACTS, "
                    "written the same way with the same unit (\"68%\" stays \"68%\", never \"68 percent\", "
                    "\"two thirds\" or a rounded value). Never calculate, combine, convert or estimate a number. "
                    "This includes numbers in headlines, captions, labels and step titles.")

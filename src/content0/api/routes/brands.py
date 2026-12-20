@@ -97,6 +97,19 @@ def validate_design_system(body: ValidateRequest, ctx: TenantContext = Depends(r
     return ok(service.validate_design(ctx, body.brand_id, body.design_system))
 
 
+def _texts_of(value: object) -> list[str]:
+    """Every string in a spec, in order."""
+    if hasattr(value, "model_dump"):
+        value = value.model_dump(mode="json")
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _texts_of(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in _texts_of(item)]
+    return []
+
+
 @router.post("/brands/{brand_id}/preview", response_model=Envelope[PreviewResponse])
 async def preview(brand_id: str, body: PreviewRequest,
                   ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
@@ -111,7 +124,9 @@ async def preview(brand_id: str, body: PreviewRequest,
     spec = visuals.sample_spec(bundle, body.visual_type)
     async with deps.engine.open(ctx) as session:
         still = await session.render_image(bundle, spec, body.size_key)
-    report = preflight_runner.run_preflight(bundle, spec, still, PreflightContext(source_texts=[], kind="image"))
+    # the sample's own placeholder copy is "the copy" its numbers are checked against
+    report = preflight_runner.run_preflight(
+        bundle, spec, still, PreflightContext(source_texts=_texts_of(spec), kind="image"))
 
     def store():  # type: ignore[no-untyped-def]
         return deps.files.put(ctx, kind="preview", data=still.png, ext="png", mime="image/png",

@@ -408,6 +408,22 @@ def test_numbers_match_counts_the_filled_marks_that_were_really_drawn() -> None:
     failed("numbers_match", dots_dom([4, 3]), spec=half, ctx=fifty)
 
 
+def test_numbers_match_counts_an_outlined_mark_with_no_fill_as_empty() -> None:
+    """The renderer draws an empty mark as a ring (a border, no fill): that is not a filled mark."""
+    sources = context(source_texts=["68% ship faster. 3 of 5 deploy daily."])
+    rings = dots_dom([3, 3])
+    for mark in rings.shapes:
+        if mark.role == "empty_mark":
+            mark.fill, mark.stroke, mark.stroke_width = None, MIST, 2
+    found = passed("numbers_match", rings, spec=stat_spec(68), ctx=sources)
+    assert [row["filled"] for row in found.details["stat_rows"]] == [3, 3]
+    wrong = dots_dom([5, 3])
+    for mark in wrong.shapes:
+        if mark.role == "empty_mark":
+            mark.fill = None
+    assert "5 of 5 marks are filled" in failed("numbers_match", wrong, spec=stat_spec(68), ctx=sources).message
+
+
 # --- source_footer ---------------------------------------------------------------------------------------------
 
 def test_source_footer_fails_when_missing_or_off_template() -> None:

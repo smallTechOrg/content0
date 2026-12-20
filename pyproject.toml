@@ -59,7 +59,7 @@ markers = [
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = ["legacy", "frontend", "migrations/versions"]
+extend-exclude = ["frontend", "migrations/versions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "T20"]
@@ -69,3 +69,4 @@ ignore = ["B008"]
 "src/content0/cli.py" = ["T20"]
 "src/content0/llm/check.py" = ["T20"]
 "scripts/*" = ["T20"]
+"tests/e2e/*" = ["T20"]

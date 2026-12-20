@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from content0.brands.service import group_pointers, resolve_pointer
+from content0.brands.service import TAKEN_PREFIX, group_pointers, resolve_pointer
 from content0.contracts.api import ProposalChange
 from content0.contracts.brand import ProvenanceEntry
 
@@ -159,6 +159,25 @@ class Merged:
     document: dict[str, Any]
     provenance: dict[str, dict[str, Any]]
     changes: list[ProposalChange] = field(default_factory=list)
+    # the provenance of ``after`` for every hand-edited group the sources now say something else about, so
+    # that taking the new value on save is recorded as what the sources say, not as another hand edit
+    taken: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def stored_entries(merged: Merged) -> dict[str, Any]:
+    """What a proposal row keeps: the provenance of the proposed document plus the ``taken`` entries."""
+    return {**merged.provenance, **{f"{TAKEN_PREFIX}{pointer}": entry for pointer, entry in merged.taken.items()}}
+
+
+def split_stored(stored: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(provenance by pointer, ``taken`` entries by pointer) of a proposal row."""
+    entries, taken = {}, {}
+    for key, value in (stored or {}).items():
+        if key.startswith(TAKEN_PREFIX):
+            taken[key[len(TAKEN_PREFIX):]] = value
+        else:
+            entries[key] = value
+    return entries, taken
 
 
 def _is_manual(entry: Any) -> bool:
@@ -230,6 +249,7 @@ def _merge_list(pointer: str, key: str, new: list[Any], base: list[Any], new_pro
         elif manual:
             out.changes.append(ProposalChange(path=target, before=item, after=proposed, kept_manual=True))
             out.provenance[target] = base_provenance[f"{pointer}/{base_index}"]
+            _taken(out, target, new_provenance.get(f"{pointer}/{new_index}"))
             result.append(item)
         else:
             out.changes.append(ProposalChange(path=target, before=item, after=proposed, kept_manual=False))
@@ -250,6 +270,11 @@ def _carry(out: Merged, pointer: str, new_entry: Any, base_entry: Any, manual: b
     entry = base_entry if manual and base_entry is not None else new_entry
     if entry is not None:
         out.provenance[pointer] = entry
+
+
+def _taken(out: Merged, pointer: str, new_entry: Any) -> None:
+    if isinstance(new_entry, dict):
+        out.taken[pointer] = new_entry
 
 
 def merge_with_base(new: dict[str, Any], new_provenance: dict[str, Any], base: dict[str, Any],
@@ -293,6 +318,7 @@ def merge_with_base(new: dict[str, Any], new_provenance: dict[str, Any], base: d
             _set(out.document, pointer, copy.deepcopy(before))
             out.provenance[pointer] = base_provenance[pointer]
             out.changes.append(ProposalChange(path=pointer, before=before, after=after, kept_manual=True))
+            _taken(out, pointer, new_provenance.get(pointer))
         else:
             out.changes.append(ProposalChange(path=pointer, before=before, after=after, kept_manual=False))
             _carry(out, pointer, new_provenance.get(pointer), None, False)

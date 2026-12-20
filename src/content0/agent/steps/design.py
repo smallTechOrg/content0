@@ -320,7 +320,7 @@ def _post_entry(item_id: str, post: PostState, heading: bool = True) -> str:
     lines += [f"TOPIC\n{post.request.topic.strip()}", f"PLAN\n{blocks.plan_lines(post)}",
               blocks.direction_block(post), f"CAPTIONS\n{blocks.captions_copy(post)}"]
     if heading:
-        lines += [blocks.facts_block(post.facts), "FIXED FOR THIS POST\n" + blocks.post_rules(post)]
+        lines += [blocks.known_facts(post), "FIXED FOR THIS POST\n" + blocks.post_rules(post)]
     return "\n\n".join(lines)
 
 
@@ -347,7 +347,7 @@ async def design_single(run: Run, posts: list[PostState]) -> None:
     """A carousel or a video storyboard: one post per call."""
     post = posts[0]
     direction = post.request.direction
-    values = {"facts": blocks.facts_block(post.facts), "visuals": blocks.visuals_block(post.bundle),
+    values = {"facts": blocks.known_facts(post), "visuals": blocks.visuals_block(post.bundle),
               "rules": blocks.design_rules(post), "post": _post_entry("p1", post, heading=False)}
     if post.format == "carousel":
         values["slide_count"] = (f"Write exactly {direction.slide_count} slides (fixed by the request)."

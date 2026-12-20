@@ -292,7 +292,7 @@ async def _refine_asset(run: Run, post_id: str, request: RefineRequest) -> Refin
 
     report.start("design")
     reply: _RefineDesignReply = await blocks.ask(run, state.bundle, "refine_design", {
-        "facts": blocks.facts_block(state.facts), "visuals": blocks.visuals_block(state.bundle),
+        "facts": blocks.known_facts(state), "visuals": blocks.visuals_block(state.bundle),
         "rules": blocks.design_rules(state), "copy": blocks.captions_copy(state), "kind": kind, "spec": shown,
         "instruction": instruction, "shape": blocks.spec_shape(kind),
     }, schema=_RefineDesignReply, temperature=0.6)

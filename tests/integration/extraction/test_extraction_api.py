@@ -395,6 +395,12 @@ def test_a_refresh_proposes_the_sources_value_as_a_change_and_keeps_the_edited_v
     assert again.status_code == 201, again.text
     marks = again.json()["data"]["provenance"]
     assert marks["/design_system/margins"]["status"] == "manual" and again.json()["data"]["version"] == 2
+    taken = marks["/design_system/palette/2"]                                 # "Take new" is not a hand edit:
+    assert (taken["status"], taken["source_id"], taken["quote"]) == (         # it is what the sources say
+        "source", source, "Flame #E4572E is the accent.")
+    assert marks["/profile/summary"]["status"] == "manual"                    # kept as mine
+    assert not [pointer for pointer in marks if not pointer.startswith("/")]
+    assert not [pointer for pointer in second["provenance"] if not pointer.startswith("/")]
 
     llm.replies["brand_tokens"] = LLMUnavailable("down")                      # a refresh that cannot read tokens
     third = proposal_of(client, brand, run(client, brand))

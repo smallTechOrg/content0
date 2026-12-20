@@ -425,6 +425,41 @@ def test_without_any_fact_the_prompts_forbid_specific_claims(studio: Studio, wir
     assert "state no specific facts, numbers, customers or features" in studio.llm.prompts("draft")[0]
 
 
+def test_what_the_person_stated_reaches_the_editor_as_given_facts(studio: Studio, wiring, alpha) -> None:
+    """A figure in the topic or the direction is a given fact: the review prompt lists it in its GIVEN FACTS
+    block, apart from the knowledge, so the fact check cannot call it unsupported."""
+    studio.brand_id = make_brand(alpha, wiring, name="Bare Co", design=fake_design())      # no knowledge at all
+    topic = "68% of support teams answer faster with a shared inbox"
+
+    _detail, job = studio.produce(topic=topic, direction={
+        "angle": "Lead with the number", "notes": "The median first reply fell from 9 hours to 3 hours.",
+        "source": "Shared inbox survey", "basis": "310 support teams, 2026"})
+
+    assert job["status"] == "succeeded", job
+    for step in ("plan", "draft", "review", "design_image"):
+        prompt = studio.llm.prompts(step)[0]
+        assert "GIVEN FACTS (the team's own words for this post" in prompt, step
+        given = prompt.split("GIVEN FACTS (", 1)[1].split("\n\nFACTS", 1)[0]
+        assert f'Topic: "{topic}"' in given, step
+        assert 'Angle: "Lead with the number"' in given
+        assert 'Notes: "The median first reply fell from 9 hours to 3 hours."' in given
+        assert 'Source of the data: "Shared inbox survey"' in given
+        assert 'Basis of the data: "310 support teams, 2026"' in given
+        # with no knowledge, the facts block still allows what the person stated
+        assert "beyond those stated under GIVEN FACTS" in prompt.split("\n\nFACTS", 1)[1], step
+    review = studio.llm.calls_for("review")[0].text
+    assert "appears in\n  NEITHER GIVEN FACTS NOR FACTS" in review
+    assert "equally valid" in review                                       # the system prompt says so too
+
+
+def test_a_post_with_nothing_but_a_topic_still_has_a_given_facts_block(studio: Studio) -> None:
+    studio.produce(direction={})
+
+    given = studio.llm.prompts("review")[0].split("GIVEN FACTS (", 1)[1].split("\n\nFACTS", 1)[0]
+    assert given.splitlines()[1:] == [f'Topic: "{TOPIC}"']
+    assert "[K1]" in studio.llm.prompts("review")[0].split("\n\nFACTS", 1)[1]
+
+
 def test_text_shaped_like_markup_passes_through_as_data(studio: Studio) -> None:
     xss = '<script>alert(1)</script> 42% of teams "onerror=x'
     studio.llm.replies["design_image"] = replies.design_image_reply(

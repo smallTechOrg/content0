@@ -217,9 +217,34 @@ def _percent(value: float, top: float) -> float:
     return round(max(0.0, min(100.0, value / top * 100.0)), 3)
 
 
+# The share of the content width a bar can take at most: the whole width when stacked, the visual's column
+# when the canvas is split in two.
+_BAR_ROOM = {"stack": 1.0, "split": 0.55}
+_SHARE_HEADROOM = 0.8        # aim below the limit: the measured share includes anti-aliased edges
+
+
+def _track_cap(design: DesignSystem, bars: list[dict[str, Any]], flow: str,
+               canvas: tuple[int, int] | None) -> float | None:
+    """The tallest a bar may be (px) so that marks in a colour with an area limit (a ``max_area_share``
+    colour rule) stay inside it at this canvas size; None when no bar uses such a colour."""
+    if canvas is None:
+        return None
+    width, height = canvas
+    room = max(1.0, (width - 2 * design.margins.safe_px) * _BAR_ROOM.get(flow, 1.0))
+    caps = []
+    for rule in design.color_rules:
+        if rule.kind != "max_area_share":
+            continue
+        length = sum(bar["percent"] for bar in bars if bar["role"] in rule.roles) / 100 * room
+        if length > 0:
+            caps.append(_SHARE_HEADROOM * rule.max_share * width * height / length)
+    return round(min(caps), 1) if caps else None
+
+
 def build_visual(design: DesignSystem, typo: Typography, slide: SlideSpec, *, flow: str,
-                 align: str) -> dict[str, Any]:
-    """The view model of a slide's hero visual for the template ``visuals/<type>.html.j2``."""
+                 align: str, canvas: tuple[int, int] | None = None) -> dict[str, Any]:
+    """The view model of a slide's hero visual for the template ``visuals/<type>.html.j2``. ``canvas`` is
+    the size in pixels; with it, bars in a colour that has an area limit are kept inside that limit."""
     visual = slide.visual
     options = visual_options(design, visual.type)
     view: dict[str, Any] = {"type": visual.type, "align": align, "options": options}
@@ -263,6 +288,7 @@ def build_visual(design: DesignSystem, typo: Typography, slide: SlideSpec, *, fl
                                    item=index, nowrap=True, max_lines=1, scale=0.62),
             })
         view["bars"] = bars
+        view["track_cap"] = _track_cap(design, bars, flow, canvas)
         view["card"] = bool(options.get("card", True))
         view["labels"] = str(options.get("labels", "above"))
         low, high = sorted(bar["percent"] for bar in bars)

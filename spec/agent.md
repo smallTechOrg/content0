@@ -330,7 +330,7 @@ channels, format (or `auto`), creative direction and references. The pipeline ta
 ```python
 class PostState:                      # one per request, in memory for the run
     request: PostRequest; post_id: str; bundle: BrandBundle
-    facts: list[Fact]                 # [K1..] knowledge hits, [R1..] references; the only allowed facts
+    facts: list[Fact]                 # [K1..] knowledge hits, [R1..] references. Allowed facts = these plus what the person stated (topic, angle, notes, source, basis)
     examples: list[Example]; used_hooks: list[str]; warnings: list[str]
     plan: Plan | None
     captions: dict[Channel, CaptionDraft]
@@ -381,7 +381,9 @@ job; renders are sequential within a job.
   included per channel. Fact ids are not printed in the text.
 - **`review.md`** → per caption: `draft_score`, `unsupported_claims`, `revised` (when the score is below 8, a
   claim is unsupported or a platform rule is broken), `final_score`, `final_unsupported_claims`, `notes`.
-  Remaining unsupported claims become flags "Unverified claim: …".
+  Remaining unsupported claims become flags "Unverified claim: …". A claim is unsupported only when it appears in neither
+  the GIVEN FACTS block (the person's topic, angle, notes, source and basis: first-class facts) nor FACTS
+  (knowledge hits and references); every production prompt carries both blocks (`blocks.known_facts`).
 - **`design_image.md`** → per post: `options` (as many as allowed, see below), each `{spec: ImageSpec, note}`.
   Inputs: the plan, the final captions, the facts, the brand's allowed visuals with their `when` sentences and
   options, the anatomy's text regions with limits, the copy rules. Instructions: use the supplied text, trim or

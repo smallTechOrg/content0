@@ -1166,7 +1166,7 @@ async def extract_brand(ctx: TenantContext, brand_id: str, *, llm: LLMClient, pr
         try:
             _model, issues = _validated(merged.document["design_system"], state.fonts)
             BrandProfile.model_validate(merged.document["profile"])
-            document, entries, changes = merged.document, merged.provenance, merged.changes
+            document, entries, changes = merged.document, provenance.stored_entries(merged), merged.changes
             resolution = resolve_fonts(copy.deepcopy(document["design_system"]), state.fonts)
         except ValidationError:
             assembly.issues.append(DesignIssue(
@@ -1253,7 +1253,7 @@ async def _design_step(asker: Asker, report: StepReporter, key: str, step: str, 
 
 def _proposal_view(row: models.BrandProposal) -> Proposal:
     entries: dict[str, ProvenanceEntry] = {}
-    for pointer, value in (row.provenance or {}).items():
+    for pointer, value in provenance.split_stored(row.provenance)[0].items():
         try:
             entries[pointer] = ProvenanceEntry.model_validate(value)
         except ValidationError:

@@ -81,7 +81,8 @@ def _filled_per_row(check: Check, row_count: int, dots: int) -> list[int] | None
             rows.append([mark])
     if len(rows) != row_count or any(len(row) != dots for row in rows):
         return None
-    return [sum(1 for mark in row if hex_or_none(mark.fill) != empty) for row in rows]
+    # an empty mark is drawn in the empty colour, or as an outline with no fill at all
+    return [sum(1 for mark in row if hex_or_none(mark.fill) not in (None, empty)) for row in rows]
 
 
 def footer_patterns(template: str) -> list[re.Pattern[str]]:

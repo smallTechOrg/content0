@@ -48,7 +48,7 @@ def _post_entry(item_id: str, post: PostState) -> str:
         f"Format: {fixed}",
         f"TOPIC\n{request.topic.strip()}",
         blocks.direction_block(post),
-        blocks.facts_block(post.facts),
+        blocks.known_facts(post),
     ])
 
 

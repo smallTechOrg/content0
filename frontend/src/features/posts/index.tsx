@@ -23,12 +23,12 @@ const REASON_MIN = 10;
 const REASON_MAX = 500;
 const JOB_WORDS: Record<string, string> = {
   produce_post: "The agent is producing this post",
-  refine: "The agent is refining this post",
+  refine_post: "The agent is refining this post",
   render_post: "The visual is being rendered",
 };
 const JOB_FAILED_WORDS: Record<string, string> = {
   produce_post: "The post could not be produced.",
-  refine: "The refinement did not finish.",
+  refine_post: "The refinement did not finish.",
   render_post: "The visual could not be rendered.",
 };
 
@@ -423,7 +423,7 @@ export default function PostPage() {
       await api.post<JobStarted>(`/posts/${post.id}/regenerate`, body);
       await onJobStarted();
     };
-  } else if (lastKind === "refine" && lastRefine && lastRefine.jobId === lastId) {
+  } else if (lastKind === "refine_post" && lastRefine && lastRefine.jobId === lastId) {
     retry = () => refine(lastRefine.body);
   } else if (lastKind === "render_post" && selected) {
     retry = async () => {

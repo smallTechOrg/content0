@@ -1,0 +1,44 @@
+{
+  "kind": "image",
+  "topic": "The top blockers to AI adoption in 2026: data quality 54%, skills 47%, unclear returns 38%, security review 31%. The survey covered 420 enterprises.",
+  "series_label": "State of AI 2026",
+  "source": "State of AI 2026 survey",
+  "basis": "420 enterprises",
+  "spec": {
+    "series_label": "State of AI 2026",
+    "headline": "Data quality is the top blocker",
+    "highlight": [
+      "top blocker"
+    ],
+    "visual": {
+      "type": "ranked_bars",
+      "bars": [
+        {
+          "label": "Data quality",
+          "value_text": "54%",
+          "value": 54
+        },
+        {
+          "label": "Skills",
+          "value_text": "47%",
+          "value": 47
+        },
+        {
+          "label": "Unclear returns",
+          "value_text": "38%",
+          "value": 38
+        },
+        {
+          "label": "Security review",
+          "value_text": "31%",
+          "value": 31
+        }
+      ],
+      "key_index": 0
+    },
+    "footer": {
+      "source": "State of AI 2026 survey",
+      "basis": "420 enterprises"
+    }
+  }
+}
