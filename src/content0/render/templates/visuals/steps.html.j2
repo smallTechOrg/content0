@@ -1,0 +1,5 @@
+{% from "macros.html.j2" import text %}
+<div class="v v-steps"><div class="sgrid{% if not v.steps[0].number %} plain{% endif %}" style="grid-template-rows:{% for step in v.steps %}{% if not loop.first and v.rule_between %} auto{% endif %} minmax(min-content,var(--row-max)){% endfor %}">
+{% for step in v.steps %}{% if not loop.first and v.rule_between %}<div class="rule" data-part="rule" data-item="{{ loop.index0 }}" data-kind="rule" data-shape="rule" data-color-role="line"></div>
+{% endif %}{% if step.number %}{{ text(step.number, "number") }}{% endif %}<div class="stext">{{ text(step.title, "title") }}{% if step.detail %}{{ text(step.detail, "detail") }}{% endif %}</div>
+{% endfor %}</div></div>

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="{{ lang }}" data-mode="{{ mode }}" data-size="{{ size_key }}" data-kind="{{ 'video' if video else 'still' }}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{{ fit_hash }}'; object-src 'none'; base-uri 'none'">
+<title>{{ title }}</title>
+<style id="base">{{ css|safe }}</style>
+{% if video %}<style id="timeline">{{ video.timeline_css|safe }}</style>
+<style id="motion">{{ video.motion_css|safe }}</style>
+{% endif %}</head>
+<body class="{{ 'video' if video else 'still' }}">
+{% for slide in slides %}{% include "anatomy.html.j2" %}
+{% endfor %}<script>{{ fit_js|safe }}</script>
+</body>
+</html>
