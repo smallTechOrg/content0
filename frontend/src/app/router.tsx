@@ -1,0 +1,58 @@
+// Every route of the app. Phase 1 features are imported from their entry component
+// (features/<name>/index.tsx); each slice replaces its placeholder without touching this file.
+import { createBrowserRouter, Navigate } from "react-router";
+
+import BrandPage from "../features/brands";
+import CreatePage from "../features/create";
+import LibraryPage from "../features/library";
+import PostPage from "../features/posts";
+import SetupPage from "../features/setup";
+import { CalendarStub, ConnectionsStub, PerformanceStub, PropertiesStub, ReviewStub } from "../features/stubs";
+import { EmptyState, Spinner } from "../ui";
+import { useBrands } from "./session";
+import { Shell } from "./shell";
+
+/**
+ * "/" goes to /setup when the tenant has no brand, to /setup/:brandId when its only brand has no saved
+ * version, else to /library.
+ */
+function Home() {
+  const { brands, loading } = useBrands();
+  if (loading) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-slate-600">
+        <Spinner /> Loading…
+      </p>
+    );
+  }
+  if (brands.length === 0) return <Navigate to="/setup" replace />;
+  const only = brands.length === 1 ? brands[0] : undefined;
+  if (only && only.version === null) return <Navigate to={`/setup/${only.id}`} replace />;
+  return <Navigate to="/library" replace />;
+}
+
+function NotFound() {
+  return <EmptyState testId="not-found" title="This page does not exist" text="Use the navigation to get back." />;
+}
+
+export const router = createBrowserRouter([
+  {
+    path: "/",
+    element: <Shell />,
+    children: [
+      { index: true, element: <Home /> },
+      { path: "setup", element: <SetupPage /> },
+      { path: "setup/:brandId", element: <SetupPage /> },
+      { path: "brands/:id", element: <BrandPage /> },
+      { path: "create", element: <CreatePage /> },
+      { path: "posts/:id", element: <PostPage /> },
+      { path: "library", element: <LibraryPage /> },
+      { path: "calendar", element: <CalendarStub /> },
+      { path: "review", element: <ReviewStub /> },
+      { path: "properties", element: <PropertiesStub /> },
+      { path: "performance", element: <PerformanceStub /> },
+      { path: "connections", element: <ConnectionsStub /> },
+      { path: "*", element: <NotFound /> },
+    ],
+  },
+]);

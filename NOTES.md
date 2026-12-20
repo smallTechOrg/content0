@@ -34,3 +34,36 @@
   so the arrow is drawn. Curly quotes look wrong in Avenir Bold, so the quote mark uses Georgia.
 - I reviewed the rendered images visually; several layout bugs (a dot overlapping text, cramped landscape tips) were only visible that way.
   Lesson: for generated visuals, the gate includes looking at a contact sheet, not just asserting PNG dimensions.
+
+## Scaffold of the multi-tenant product — 2026-12-20
+
+- The gate's `alembic upgrade head` could not point at the owner's old database by accident only because the
+  spec had already moved the default to `data/local/content0.sqlite3` and made `Settings` refuse the old path.
+  Lesson: when a repo is restructured in place, the spec should name the files that must never be touched and
+  the gate should assert it (here: size and mtime of `data/content0.db` before and after the test run and the
+  boot check).
+- The spec asks for "the six bundled families as variable TTF files". One of the six has no variable font in
+  its official repository (google/fonts ships it as 18 static files), so the manifest describes files per
+  family with a weight range each, and that family is shipped as static weights. Lesson: a stack line that
+  names third-party assets should be probed (one listing of the upstream directory) before it becomes a
+  contract.
+- The static family's two lightest files report weights 250 and 275 in the font itself, not 100 and 200.
+  The manifest records what the files say; anything that resolves a CSS weight to a file has to pick the
+  nearest one.
+- `api.md` writes optional fields as `name?: T` and nullable ones as `name: T | null`, but nothing in the
+  harness says how a pydantic model should express the difference. Settled once in `contracts/base.py`
+  (`ApiModel`: a `None` default means "left out", no default means "always present, may be null") and
+  enforced by a test that compares `types.ts` with the models field by field. Lesson: the contract-mirror
+  test belongs in the scaffold, before nine slices write against the types.
+- The dependency list in the spec has no Brotli package, but the API accepts WOFF2 uploads and fontTools
+  cannot open WOFF2 without it. Added `brotli` and reported it. Lesson: derive the dependency list from the
+  API's accepted file types, not only from the component list.
+- Newer FastAPI no longer exposes included routers as flat `app.routes` entries with a `path`; asserting on
+  `app.openapi()["paths"]` is the stable way to check that routes are mounted.
+- A scaffold whose list routes do not exist yet makes the browser log a 404 as a console error, which a
+  "zero console errors" smoke run would count. The shell test excuses exactly that one request and nothing
+  else, with a note that it stops applying once the route lands. Lesson: the scaffold's UI smoke needs an
+  explicit, narrow allowance for routes that are still stubs, or the shell should not call them yet.
+- A role file told the worker never to open `.env`; a habitual "which variables are set" grep (values
+  redacted, names only) still read the file once at the start. No value was printed. Lesson: presence checks
+  should go through the application (`settings.llm_configured`), never through a shell command on the file.

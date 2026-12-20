@@ -1,0 +1,1063 @@
+// Hand-written mirror of src/content0/contracts (spec/api.md, spec/data.md, spec/agent.md).
+// A test (tests/unit/core/test_api_types_mirror.py) compares every object type here, field by field and
+// optional mark by optional mark, with the pydantic model of the same name. Keep one field per line.
+//
+// `name?: T` = the server leaves the field out when it has no value. `name: T | null` = always present.
+
+// --- shared -------------------------------------------------------------------------------------------
+
+export type Role = "viewer" | "editor" | "admin";
+export type Channel = "linkedin" | "x" | "instagram";
+export type Format = "image" | "carousel" | "video";
+export type RequestFormat = "auto" | Format;
+export type PostStatus = "draft" | "in_review" | "approved";
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type StepStatus = "pending" | "running" | "done" | "skipped" | "error";
+
+export type Page<T> = {
+  items: T[];
+  total: number;
+};
+
+export type Deleted = {
+  deleted: boolean;
+};
+
+export type Archived = {
+  archived: boolean;
+};
+
+export type JobStarted = {
+  job_id: string;
+};
+
+export type ErrorInfo = {
+  code: string;
+  message: string;
+  hint?: string;
+};
+
+export type FileRef = {
+  id: string;
+  url: string; // "/api/files/<id>"; add "?download=1" for an attachment
+  mime: string;
+  bytes: number;
+  width?: number;
+  height?: number;
+};
+
+export type ConnState = {
+  state: "connected" | "not_connected" | "unavailable";
+  reason: string;
+  action_url?: string;
+};
+
+export type Step = {
+  key: string;
+  label: string;
+  hint: string;
+  status: StepStatus;
+  detail: string;
+  seconds?: number;
+};
+
+export type UsageView = {
+  llm_calls: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+};
+
+export type JobSubject = {
+  type: "brand" | "post";
+  id: string;
+};
+
+export type JobView = {
+  id: string;
+  kind: string;
+  status: JobStatus;
+  steps: Step[];
+  error?: ErrorInfo;
+  result?: Record<string, unknown>;
+  usage: UsageView;
+  subject?: JobSubject;
+  created_at: string;
+  started_at?: string;
+  finished_at?: string;
+};
+
+export type DesignIssue = {
+  path: string;
+  code: string;
+  severity: "error" | "warning";
+  message: string;
+};
+
+export type ProvenanceEntry = {
+  status: "source" | "inferred" | "default" | "manual";
+  source_id?: string;
+  quote?: string;
+  note?: string;
+  updated_at: string;
+};
+export type ProvenanceMap = Record<string, ProvenanceEntry>; // key = JSON pointer
+
+export type RuleResult = {
+  rule: string;
+  label: string;
+  status: "pass" | "fail" | "warn" | "skipped";
+  severity: "fail" | "warn";
+  message: string;
+  details: Record<string, unknown>;
+};
+
+export type PreflightReport = {
+  passed: boolean;
+  results: RuleResult[];
+  checked_at: string;
+};
+
+export type PreflightSummary = {
+  passed: boolean;
+  failed: number;
+  warned: number;
+};
+
+// --- service ------------------------------------------------------------------------------------------
+
+export type SessionUser = {
+  sub: string;
+  email: string;
+  name: string;
+};
+
+export type VideoCapability = {
+  available: boolean;
+  reason?: string;
+};
+
+export type Capabilities = {
+  video: VideoCapability;
+};
+
+export type Connections = {
+  google: ConnState;
+  figma: ConnState;
+};
+
+export type ChannelInfoView = {
+  key: Channel;
+  label: string;
+  caption_limit: number;
+};
+
+export type Session = {
+  tenant: string;
+  user: SessionUser;
+  role: Role;
+  mode: "dev" | "zer0";
+  llm_configured: boolean;
+  capabilities: Capabilities;
+  connections: Connections;
+  channels: ChannelInfoView[];
+};
+
+export type UsageTotals = {
+  llm_calls: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  jobs: number;
+  since: string;
+};
+
+// --- brand profile (spec/data.md) ---------------------------------------------------------------------
+
+export type Voice = {
+  description: string;
+  traits: string[];
+  do: string[];
+  dont: string[];
+};
+
+export type Audience = {
+  name: string;
+  description: string;
+};
+
+export type Offering = {
+  name: string;
+  description: string;
+  priority: number;
+};
+
+export type Pillar = {
+  name: string;
+  description: string;
+  share: number;
+};
+
+export type Series = {
+  label: string;
+  description: string;
+};
+
+export type ProfileChannel = {
+  channel: Channel;
+  status: "active" | "planned";
+  notes: string;
+};
+
+export type ExamplePost = {
+  channel: Channel;
+  text: string;
+};
+
+export type Hashtags = {
+  always: string[];
+  never: string[];
+  max_per_post: number;
+};
+
+export type BrandProfile = {
+  name: string;
+  tagline: string | null;
+  summary: string;
+  language: string;
+  voice: Voice;
+  audience: Audience[];
+  offerings: Offering[];
+  pillars: Pillar[];
+  series: Series[];
+  channels: ProfileChannel[];
+  example_posts: ExamplePost[];
+  hashtags: Hashtags;
+  logo_rules: string[];
+  goals: string[];
+};
+
+// --- design system (spec/agent.md) --------------------------------------------------------------------
+
+export type ColorRole =
+  | "ground"
+  | "text"
+  | "highlight"
+  | "muted_text"
+  | "line"
+  | "on_highlight"
+  | "card_ground"
+  | "card_border"
+  | "neutral_mark"
+  | "empty_mark"
+  | "positive_mark"
+  | "negative_mark"
+  | "pending_mark";
+export type TextRoleName =
+  | "headline"
+  | "label"
+  | "body"
+  | "footer"
+  | "caption"
+  | "hero_number"
+  | "stat_number"
+  | "step_number"
+  | "axis"
+  | "quote";
+export type AnatomyPart =
+  | "logo"
+  | "series_label"
+  | "headline"
+  | "subhead"
+  | "hero_visual"
+  | "cta"
+  | "footer"
+  | "page_indicator";
+export type Slot = "top" | "upper" | "middle" | "lower" | "bottom";
+export type Flow = "stack" | "split";
+export type Align = "left" | "center" | "right";
+export type VisualType = "hero_number" | "stat_rows" | "compare_bars" | "ranked_bars" | "steps" | "quote";
+export type PreflightRule =
+  | "canvas_size"
+  | "safe_margin"
+  | "fonts"
+  | "logo"
+  | "color_mode"
+  | "approved_colors"
+  | "contrast"
+  | "numbers_match"
+  | "source_footer"
+  | "question_marks"
+  | "max_words"
+  | "anatomy"
+  | "headline"
+  | "text_fits"
+  | "mark_share"
+  | "effects"
+  | "text_case"
+  | "label_not_tagline"
+  | "visual_allowed"
+  | "render_clean"
+  | "motion";
+export type LogoGround = "light" | "dark";
+export type TextCase = "sentence" | "upper" | "title" | "as_given";
+
+export type PaletteColor = {
+  token: string;
+  name: string;
+  hex: string;
+  usage: string;
+};
+
+export type Mode = {
+  label: string;
+  logo_ground: LogoGround;
+  roles: Partial<Record<ColorRole, string>>;
+};
+
+export type ColorRule =
+  | { kind: "roles_only_on"; roles: ColorRole[]; parts: string[] }
+  | { kind: "max_area_share"; roles: ColorRole[]; max_share: number }
+  | { kind: "text_color_min_role"; role: ColorRole; modes: string[]; text_roles: TextRoleName[] }
+  | { kind: "text_on_role"; on: ColorRole; use: ColorRole };
+
+export type Effects = {
+  gradients: boolean;
+  shadows: boolean;
+  outlines: boolean;
+  photos: boolean;
+};
+
+export type CardShape = {
+  border_width_px: number;
+  radius_px: number;
+};
+
+export type DotShape = {
+  shape: "circle" | "square";
+  size_ratio: number;
+};
+
+export type Shapes = {
+  card: CardShape;
+  rule_width_px: number;
+  bar_radius_px: number;
+  dot: DotShape;
+};
+
+export type Fonts = {
+  families: string[];
+  on_missing: "fail" | "fallback";
+  fallback_family: string | null;
+};
+
+export type TextSize = {
+  start: number;
+  min: number;
+};
+
+export type TextRole = {
+  family: string;
+  weight: number;
+  style: "normal" | "italic";
+  tracking_em: number;
+  case: TextCase;
+  size: TextSize;
+  line_height: number;
+  max_lines: number;
+};
+
+export type Size = {
+  key: string;
+  label: string;
+  channel: Channel;
+  width: number;
+  height: number;
+  flow: Flow;
+  default_for_channel: boolean;
+};
+
+export type Margins = {
+  safe_px: number;
+  gutter_px: number;
+};
+
+export type HighlightBounds = {
+  min: number;
+  max: number;
+  role: ColorRole;
+};
+
+export type Region = {
+  part: AnatomyPart;
+  slot: Slot;
+  align: Align;
+  required: boolean;
+  text_role: TextRoleName | null;
+  height_ratio: number | null;
+  min_height_px: number | null;
+  clear_space_ratio: number | null;
+  forbid_tagline: boolean | null;
+  max_lines: number | null;
+  highlight: HighlightBounds | null;
+  template: string | null;
+  missing_text: string | null;
+};
+
+export type CarouselAnatomy = {
+  page_indicator: boolean;
+};
+
+export type Anatomy = {
+  regions: Region[];
+  carousel: CarouselAnatomy;
+};
+
+export type AllowedVisual = {
+  type: VisualType;
+  when: string;
+  options: Record<string, unknown>;
+};
+
+export type VisualRules = {
+  chart_when_numbers: boolean;
+  only_numbers_from_copy: boolean;
+  max_hero_visuals: number;
+};
+
+export type Visuals = {
+  allowed: AllowedVisual[];
+  rules: VisualRules;
+};
+
+export type CopyRules = {
+  max_words: number | null;
+  max_words_parts: AnatomyPart[];
+  forbid_question_marks: boolean;
+  case: "sentence" | "as_given";
+  one_idea: boolean;
+  never_add_claims: boolean;
+  numbers_verbatim: boolean;
+  forbidden_words: string[];
+};
+
+export type PreflightRuleConfig = {
+  rule: PreflightRule;
+  severity: "fail" | "warn";
+  params: Record<string, unknown>;
+};
+
+export type Process = {
+  design_options: number;
+  ask_mode: boolean;
+  design_note: boolean;
+};
+
+export type DesignSystem = {
+  schema_version: 1;
+  palette: PaletteColor[];
+  modes: Record<string, Mode>;
+  default_mode: string | null;
+  color_rules: ColorRule[];
+  effects: Effects;
+  shapes: Shapes;
+  fonts: Fonts;
+  text_roles: Partial<Record<TextRoleName, TextRole>>;
+  sizes: Size[];
+  default_size: string;
+  margins: Margins;
+  anatomy: Anatomy;
+  visuals: Visuals;
+  copy_rules: CopyRules;
+  preflight: PreflightRuleConfig[];
+  process: Process;
+};
+
+export type FontResolution = {
+  family: string;
+  status: "bundled" | "uploaded" | "missing";
+};
+
+// --- on-image content: the specs (spec/agent.md) ------------------------------------------------------
+
+export type HeroNumberVisual = {
+  type: "hero_number";
+  value: string;
+  caption: string;
+};
+
+export type StatRow = {
+  value: string;
+  percent: number;
+  caption: string;
+};
+
+export type StatRowsVisual = {
+  type: "stat_rows";
+  rows: StatRow[];
+};
+
+export type CompareBar = {
+  label: string;
+  value_text: string;
+  value: number;
+};
+
+export type CompareBarsVisual = {
+  type: "compare_bars";
+  bars: CompareBar[];
+  changed_index: number;
+  changed_role: string;
+  moved: boolean;
+  axis_label: string | null;
+};
+
+export type RankedBar = {
+  label: string;
+  value_text: string;
+  value: number;
+};
+
+export type RankedBarsVisual = {
+  type: "ranked_bars";
+  bars: RankedBar[];
+  key_index: number;
+};
+
+export type StepItem = {
+  title: string;
+  detail: string | null;
+};
+
+export type StepsVisual = {
+  type: "steps";
+  steps: StepItem[];
+};
+
+export type QuoteVisual = {
+  type: "quote";
+  text: string;
+  attribution: string | null;
+};
+
+export type Visual = HeroNumberVisual | StatRowsVisual | CompareBarsVisual | RankedBarsVisual | StepsVisual | QuoteVisual;
+
+export type Footer = {
+  source: string | null;
+  basis: string | null;
+};
+
+export type SlideSpec = {
+  series_label: string;
+  headline: string;
+  highlight: string[];
+  visual: Visual;
+  footer: Footer;
+};
+export type ImageSpec = SlideSpec;
+
+export type CarouselSpec = {
+  slides: SlideSpec[];
+};
+
+export type Scene = {
+  slide: SlideSpec;
+  hold_ms: number;
+};
+
+export type Motion = {
+  source: "llm" | "preset";
+  css: string;
+  note: string;
+};
+
+export type VideoSpec = {
+  scenes: Scene[];
+  motion: Motion;
+};
+
+export type AnySpec = ImageSpec | CarouselSpec | VideoSpec;
+
+// --- brands -------------------------------------------------------------------------------------------
+
+export type LogoPresence = {
+  light: boolean;
+  dark: boolean;
+};
+
+export type Readiness = {
+  ready: boolean; // a post can be produced
+  has_version: boolean;
+  fonts_missing: string[]; // families named by the design system with no file
+  logos: LogoPresence;
+  logos_missing: LogoGround[]; // grounds some mode needs and has no logo for
+  issues: DesignIssue[];
+};
+
+export type BrandSummary = {
+  id: string;
+  name: string;
+  status: "draft" | "active";
+  version: number | null;
+  post_count: number;
+  source_count: number;
+  updated_at: string;
+  readiness: Readiness;
+};
+
+export type BrandFont = {
+  id: string;
+  family: string;
+  style: "normal" | "italic";
+  weight_min: number;
+  weight_max: number;
+  source: "bundled" | "upload";
+  file?: FileRef;
+};
+
+export type BrandLogo = {
+  ground: LogoGround;
+  format: "svg" | "png";
+  width: number;
+  height: number;
+  file: FileRef;
+};
+
+export type BrandDetail = BrandSummary & {
+  version_id: string | null;
+  profile: BrandProfile | null;
+  design_system: DesignSystem | null;
+  provenance: ProvenanceMap;
+  fonts: BrandFont[];
+  logos: BrandLogo[];
+  pending_proposal_id: string | null;
+};
+
+export type BrandVersionSummary = {
+  id: string;
+  number: number;
+  note: string;
+  created_by: string;
+  created_at: string;
+  current: boolean;
+};
+
+export type BrandVersionDetail = {
+  profile: BrandProfile;
+  design_system: DesignSystem;
+  provenance: ProvenanceMap;
+  number: number;
+  note: string;
+};
+
+export type BrandCreate = {
+  name: string;
+};
+
+export type BrandRename = {
+  name: string;
+};
+
+export type SaveVersionRequest = {
+  profile: BrandProfile;
+  design_system: DesignSystem;
+  provenance?: ProvenanceMap; // as shown; the server marks every changed group "manual"
+  proposal_id?: string; // marks that proposal applied
+  note?: string;
+};
+
+export type ValidateRequest = {
+  brand_id: string;
+  design_system: DesignSystem;
+};
+
+export type ValidateResponse = {
+  issues: DesignIssue[];
+  readiness: Readiness;
+};
+
+export type PreviewRequest = {
+  design_system?: DesignSystem; // the saved design system when omitted
+  visual_type: string;
+  mode: string;
+  size_key: string;
+};
+
+export type PreviewResponse = {
+  image: FileRef;
+  preflight: PreflightReport;
+};
+
+export type KnowledgeHitView = {
+  source_id: string;
+  title: string;
+  text: string;
+  score: number;
+};
+
+// --- sources ------------------------------------------------------------------------------------------
+
+export type SourceKind = "paste" | "upload" | "url" | "website" | "google_doc" | "figma";
+export type SourceStatus = "pending" | "ready" | "failed" | "needs_connection";
+
+export type SourceConnection = {
+  target: "google" | "figma";
+  state: ConnState;
+  alternatives: string;
+};
+
+export type Source = {
+  id: string;
+  kind: SourceKind;
+  title: string;
+  locator?: string;
+  status: SourceStatus;
+  error?: string;
+  chars: number;
+  preview: string; // first 300 characters
+  connection?: SourceConnection;
+  fetched_at?: string;
+  created_at: string;
+};
+
+export type SourceCreate =
+  | { kind: "paste"; title: string; text: string }
+  | { kind: "url" | "website"; url: string; title?: string }
+  | { kind: "google_doc"; url: string; title?: string }
+  | { kind: "figma"; url: string; title?: string };
+
+// --- extraction and proposals -------------------------------------------------------------------------
+
+export type ExtractRequest = {
+  source_ids?: string[]; // all usable sources when omitted
+};
+
+export type ProposalChange = {
+  path: string;
+  before: unknown;
+  after: unknown;
+  kept_manual: boolean;
+};
+
+export type SkippedSource = {
+  source_id: string;
+  reason: string;
+};
+
+export type Proposal = {
+  id: string;
+  brand_id: string;
+  status: "ready" | "applied" | "discarded";
+  profile: BrandProfile;
+  design_system: DesignSystem;
+  provenance: ProvenanceMap;
+  issues: DesignIssue[];
+  font_resolution: FontResolution[];
+  unmapped: string[];
+  changes: ProposalChange[];
+  skipped_sources: SkippedSource[];
+  base_version_id?: string;
+  created_at: string;
+};
+
+// --- fonts and logos ----------------------------------------------------------------------------------
+
+export type BundledFont = {
+  key: string;
+  family: string;
+  styles: ("normal" | "italic")[];
+  weight_min: number;
+  weight_max: number;
+  licence: string;
+};
+
+export type BundledFontAttach = {
+  key: string;
+};
+
+export type BrandFontList = {
+  items: BrandFont[];
+};
+
+// --- references ---------------------------------------------------------------------------------------
+
+export type Reference = {
+  id: string;
+  kind: "text" | "url" | "file";
+  title: string;
+  locator?: string;
+  file?: FileRef;
+  chars: number;
+  readable: boolean; // false for images: stored and shown, not read by the agent
+};
+
+export type ReferenceCreate =
+  | { brand_id: string; kind: "text"; title: string; text: string }
+  | { brand_id: string; kind: "url"; url: string };
+
+// --- posts --------------------------------------------------------------------------------------------
+
+export type Direction = {
+  angle?: string;
+  notes?: string;
+  visual_type?: string;
+  mode?: string;
+  sizes?: Partial<Record<Channel, string>>; // size key per channel
+  slide_count?: number;
+  duration_s?: number;
+  series_label?: string;
+  source?: string;
+  basis?: string;
+  reference_ids?: string[];
+};
+
+export type PostCreate = {
+  brand_id: string;
+  topic: string; // 3-2000 characters
+  channels: Channel[]; // 1-3, no duplicates
+  format: RequestFormat;
+  direction?: Direction;
+};
+
+export type PostCreated = {
+  post_id: string;
+  job_id: string;
+};
+
+export type Caption = {
+  channel: Channel;
+  text: string;
+  chars: number;
+  limit: number;
+  score: number | null;
+  draft_score: number | null;
+  review_notes: string;
+  flags: string[];
+};
+
+export type Slide = {
+  index: number;
+  image: FileRef;
+  preflight: PreflightReport;
+};
+
+export type VideoInfo = {
+  mp4: FileRef;
+  gif: FileRef;
+  poster: FileRef;
+  duration_ms: number;
+  fps: number;
+  motion_source: "llm" | "preset";
+  notes: string[];
+};
+
+export type Rendition = {
+  size_key: string;
+  label: string;
+  width: number;
+  height: number;
+  channels: Channel[];
+  slides: Slide[]; // 1 for an image; n slides; n scene frames for a video
+  video?: VideoInfo;
+  pdf?: FileRef; // carousel
+  preflight: PreflightSummary;
+};
+
+export type Asset = {
+  id: string;
+  kind: Format;
+  option_index: number;
+  selected: boolean;
+  mode: string;
+  spec: AnySpec;
+  design_note: string;
+  status: "ready" | "flagged" | "failed";
+  error?: ErrorInfo;
+  version: number;
+  renditions: Rendition[];
+};
+
+export type PlanFact = {
+  ref: string;
+  title: string;
+  text: string;
+};
+
+export type Attribution = {
+  source: string | null;
+  basis: string | null;
+};
+
+export type Plan = {
+  key_message: string;
+  angle: string;
+  audience_insight: string;
+  format_reason: string;
+  assumptions: string[];
+  gaps: string[];
+  facts: PlanFact[];
+  attribution: Attribution;
+  direction_conflicts: string[];
+  source_warnings: string[];
+};
+
+export type PostSummary = {
+  id: string;
+  brand_id: string;
+  brand_name: string;
+  title: string;
+  topic: string;
+  format: Format;
+  channels: Channel[];
+  status: PostStatus;
+  thumbnail?: FileRef;
+  preflight: PreflightSummary | null;
+  flags_count: number;
+  working: boolean; // a job is running on it
+  created_at: string;
+  updated_at: string;
+};
+
+export type PostJob = {
+  id: string;
+  kind: string;
+  status: JobStatus;
+};
+
+export type Approval = {
+  by: string;
+  at: string;
+  override_reason?: string;
+};
+
+export type PostDetail = PostSummary & {
+  direction: Direction;
+  plan: Plan | null;
+  captions: Caption[];
+  assets: Asset[];
+  job: PostJob | null;
+  brand_version: number;
+  revision: number;
+  allowed_transitions: PostStatus[];
+  approval: Approval | null;
+};
+
+export type PostList = {
+  items: PostSummary[];
+  total: number;
+};
+
+export type PostFilters = {
+  brand_id?: string;
+  status?: PostStatus;
+  channel?: Channel;
+  format?: Format;
+  q?: string; // searches title, topic and captions
+  limit: number;
+  offset: number;
+};
+
+export type PostPatch = {
+  title?: string;
+};
+
+export type CaptionUpdate = {
+  text: string;
+};
+
+export type Revision = {
+  number: number;
+  kind: string;
+  summary: string;
+  created_by: string;
+  created_at: string;
+};
+
+export type RevisionCaption = {
+  channel: Channel;
+  text: string;
+};
+
+export type RevisionAsset = {
+  id: string;
+  mode: string;
+  spec: AnySpec;
+};
+
+export type RevisionDetail = {
+  number: number;
+  kind: string;
+  summary: string;
+  captions: RevisionCaption[];
+  assets: RevisionAsset[];
+};
+
+export type AssetSpecUpdate = {
+  spec?: AnySpec; // edited on-image text and data
+  mode?: string; // creative-direction override
+  sizes?: Partial<Record<Channel, string>>;
+};
+
+export type CheckViolation = {
+  rule: string;
+  message: string;
+};
+
+export type CheckResult = {
+  violations: CheckViolation[];
+};
+
+export type QuickInstruction = "shorter" | "punchier" | "proof" | "cta" | "less_salesy" | "story";
+
+export type RefineBody = {
+  target: "captions" | "caption" | "asset";
+  channel?: Channel; // required for "caption"
+  asset_id?: string; // required for "asset"
+  instruction: string; // 2-1000 characters, or a quick key
+  quick?: QuickInstruction;
+};
+
+export type RegenerateBody = {
+  direction: Direction;
+  format?: RequestFormat;
+  channels?: Channel[];
+};
+
+export type StatusChange = {
+  status: PostStatus;
+  override_reason?: string;
+};
+
+// --- ready-to-post pack -------------------------------------------------------------------------------
+
+export type PackFile = {
+  name: string; // "image.png", "slide-01.png", "carousel.pdf", "video.mp4", "video.gif"
+  role: "image" | "slide" | "document" | "video" | "gif";
+  index: number; // posting order within the channel, from 1
+  file: FileRef; // download with file.url + "?download=1"
+};
+
+export type ChannelPack = {
+  channel: Channel;
+  label: string; // "LinkedIn company page", "X", "Instagram"
+  caption: string; // exactly the approved caption, hashtags included
+  hashtags: string[]; // read from the caption by code: in order, each once, with the leading "#"
+  chars: number;
+  limit: number;
+  size_key: string;
+  width: number;
+  height: number;
+  files: PackFile[];
+  notes: string[];
+  zip_url: string; // "/api/posts/<id>/pack.zip?channel=<channel>"
+};
+
+export type PostPack = {
+  post_id: string;
+  title: string;
+  format: Format;
+  status: PostStatus;
+  revision: number;
+  approved_at: string;
+  approved_by: string;
+  channels: ChannelPack[]; // one per chosen channel, in the post's channel order
+  zip_url: string; // "/api/posts/<id>/pack.zip"
+};
