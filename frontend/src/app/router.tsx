@@ -17,8 +17,7 @@ import { useBrands } from "./session";
 import { Shell } from "./shell";
 
 /**
- * "/" goes to /setup when the tenant has no brand, to /setup/:brandId when its only brand has no saved
- * version, else to /library.
+ * "/" goes to /setup when the tenant has no brand, or when none of its brands has a saved version, else to /library.
  */
 function Home() {
   const { brands, loading } = useBrands();
@@ -29,9 +28,9 @@ function Home() {
       </p>
     );
   }
-  if (brands.length === 0) return <Navigate to="/setup" replace />;
-  const only = brands.length === 1 ? brands[0] : undefined;
-  if (only && only.version === null) return <Navigate to={`/setup/${only.id}`} replace />;
+  // No saved brand yet: always the one-screen quick start (an unsaved draft from an earlier try must not drop a
+  // newcomer into the advanced wizard).
+  if (brands.every((b) => b.version === null)) return <Navigate to="/setup" replace />;
   return <Navigate to="/library" replace />;
 }
 
