@@ -123,3 +123,46 @@
   `CONTENT0_ALLOW_DEV_DOWNGRADE=1` (A62).
 - The usage limit stopped the contracts worker mid-slice twice. The orchestrator finished it from the files left
   in the tree; the only gap was one Phase 1 test that pinned the list of mounted routers.
+
+## Phase 2, slice A
+
+- The cadence success criterion needs a fixed "now" and a DST week, but every clock in the code reads
+  `content0.clock.utc_now` directly. The calendar reads "now" through `calendar/common.current_time()` so its
+  tests fix it with one monkeypatch (`tests/unit/calendar/helpers.fix_now`).
+
+## Phase 2, slice C
+
+- A70 says an archived post is read-only, but the edit, refine, re-render and restore paths live in
+  `posts/service.py` and `posts/revisions.py`, which this slice does not own; they still accept writes on an
+  archived post. Only the status table (archive and restore, admin) is enforced here. A guard
+  (`post.status == "archived"` -> 409 in `refuse_while_working` or beside it) belongs to whoever owns those files.
+- `client_as(ctx)` switches the context of one shared client; a client kept in a variable follows the latest
+  switch, so a test that asserts as two people must call `client_as` again before each request.
+- Allowing `archived` from every status changed `allowed_transitions` of admins everywhere; four Phase 1 tests
+  that pinned the Phase 1 lists were updated to the Phase 2 table.
+
+## Phase 2, slice D
+
+- `tests/integration/test_phase2_contracts.py::test_a_tick_asks_each_slice_once_and_a_second_tick_starts_nothing`
+  pins the P2-0 placeholder (`"property_refresh" in first.not_built`). With P2-D landed the tick really starts the
+  blog's read, and because that test installs no stand-in web, the inline job tries the real `example.com`. The
+  test needs an owner's edit: patch `content0.properties.service.start_refresh` (or install `FakeWeb`) and assert
+  one read for the blog and none for the LinkedIn account. P2-D did not edit it (not its file).
+- `FakeLLM.count_items` counts lines starting with `### `, `1. ` or `- id:`; a long article holds numbered lists,
+  so the truncation test of `atomise` sets its own counter on the `### WINDOW` headers.
+- The clock: the tick compares `property.last_read_at` with the `now` it is given, so the read stores
+  `content0.clock.utc_now()` (patchable) rather than `datetime.now`.
+
+## Phase 2, slice E
+
+- The refine instruction is not on the post revision (its summary holds a clipped change note), so learning reads
+  it from the succeeded `refine_post` job rows of the post (`job.input.request`). If job rows are ever pruned,
+  learning loses the instructions but keeps the caption and headline pairs.
+- `gather_limited` runs every task to its end before raising, so a missing configuration or a rejected key still
+  costs one call per remaining batch of a learning run (at most three). Not changed: `agent/batching.py` is a
+  Phase 1 agent file.
+- The live test `tests/integration/learning/test_learning_live.py` (one real call) was written but not run in
+  this session: the environment refused the live run. Run it with `uv run pytest -q -m live tests/integration/learning`.
+- Outside this slice, `tests/integration/agent/test_production.py::test_a_design_with_no_usable_shape...` fails
+  because `allowed_transitions` now offers `archived` (slice C), and the tick contract test expects
+  `property_refresh` to be not built (slice D has landed).

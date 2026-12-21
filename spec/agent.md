@@ -535,6 +535,36 @@ Job `weekly_batch` per brand, on demand and on the tenant's weekly schedule.
   as kind `what_works` and inform candidate ranking and the plan.
 - Learning never changes the design system or the brand rules. Those change only by a person saving a version.
 
+> **Assumed (A100):** approved examples are captions of `approved` posts (Phase 4 adds `published`) on the
+> requested channels; the channels share the limit in turn (newest of each channel, then the next newest of
+> each) and the result is newest first by approval time. The "already used" openings are the first non-empty
+> line of each caption of the posts approved in the last 30 days (cut at the first sentence end when longer than
+> 140 characters), once each, at most 20. Enabled notes reach prompts as their text only (the evidence stays on
+> the brand page).
+
+> **Assumed (A101):** a pair is one post approved since the start of the brand's last succeeded `learn_notes`
+> run: the newest `generated` revision before the approving `status` revision against that revision (the
+> captions whose text differs and the headlines of the selected visual when they differ), plus the instructions
+> of its succeeded `refine_post` jobs; a post with none of these is no pair but counts in the evidence total.
+> The model names the pairs that show each note; code keeps only names of pairs in that call and computes
+> `count` (those posts) and `total` (approved posts looked at in the run), so "7 of 9 posts" is counted, not
+> written by the model. A new note needs at least 2 posts. A note learned again (the id the model names, the same
+> words, or 80% word overlap) only adds evidence (counts and totals add up across runs); an `edited` or switched
+> off note is left exactly as it is and its restatement is dropped. A deleted note is forgotten and may be
+> learned again; to keep a preference out, switch it off.
+
+> **Assumed (A102):** one run looks at the newest 120 approved posts and sends at most 90 pairs (three calls of
+> 30), each call writing at most 5 notes; a run adds at most 10 notes and a brand keeps at most 60 learned notes.
+> A call that is unusable after the one JSON repair, or cut off, is split in two and asked again, at most twice
+> (30, 15, 8); a part that still fails is left out and counted on the step. When every part fails the job fails
+> with the model's reason and "The existing notes were not changed."; nothing is written before the model has
+> answered. A run with no pair succeeds without a model call.
+
+> **Assumed (A103):** "learn now" needs an admin (the route); `start_learning` itself asks for editor because the
+> weekly tick runs as `system` with the editor role. It answers 404 for an archived brand, then 409 `conflict`
+> while a `learn_notes` job of the brand is queued or running or when it has no approved post, then 409
+> `llm_not_configured`.
+
 ## Finalize
 
 Every job ends with a result on the job row and a final state on its subject:
