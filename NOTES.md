@@ -209,3 +209,16 @@
   `DataTransfer` handle. The e2e journey should use one of those, or the `idea-use` control.
 - `ThemeUpdate.pillar` and `SlotUpdate.pillar` are `string`, with no way to clear a pillar once set; the UI only
   sends a pillar when one is given.
+
+## Phase 2, slice H
+
+- The repurpose and gap jobs are not exposed on any subject the page can read back (an item has no `job_id`,
+  coverage has none), so their live progress is held in the page and a reload loses it (A120). A `job_id` on
+  `PropertyItem` while a `repurpose_item` runs would fix that.
+- `PropertyItem.post_ids` and `MemoryEvidence.post_ids` carry ids only; showing post titles would take a request
+  per post (A122). A `{id, title}` pair in both shapes would read better.
+- The calendar has no page address for its backlog panel, so "Open the backlog" links to `/calendar` (A121).
+- A manual check at 390 px used a throwaway SQLite file, a LinkedIn account (no read, so no network), a CSV
+  import, and candidates and notes seeded in the database; the repurpose, gap, learn and "produce" calls were
+  answered by the browser with fake jobs so nothing reached the model. The 9-column matrix scrolls in its box
+  (672 px in a 330 px box) with the page at 0 px overflow.

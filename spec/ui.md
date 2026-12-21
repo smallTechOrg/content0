@@ -277,3 +277,52 @@ slot opens `slot-dialog` (`slot-status`, `slot-post-link`, `slot-error`, `slot-r
 > **Assumed (A119):** "Show resolved" is off by default; all comments are loaded once (`include_resolved=true`) and
 > resolved threads are hidden in the page, so the toggle needs no request. A new comment can point at the post,
 > one caption of the post's channels, or one slide (image, scene) of the selected visual.
+
+### Properties and learned notes (Phase 2, slice P2-H)
+
+`/properties` (`properties-page`): a brand picker (`properties-brand`; the brand and the open property live in the
+page address, `?brand=…&property=…`); the property list (`property-row` with `property-open`, `property-status`,
+`property-last-read`, `property-error` and `property-last-good` after a failed read, `property-read` with its
+progress `property-progress`, `property-delete` / `property-delete-confirm`); add (admin: `property-add`,
+`property-kind`, `property-url`, `property-name`, `property-feed` for a blog, `property-save`); the open property's
+items (`item-row`, `item-title`, `item-date`, `item-topics`, `item-used-in` with `item-post-link`, `item-search`,
+`items-more`), "Repurpose" (`item-repurpose`, progress `repurpose-progress`, `item-candidates`, options
+`repurpose-notes`, `repurpose-video`, `repurpose-start`), the candidates (`candidate-row` with `candidate-point`,
+`candidate-passage`, `candidate-format`, `candidate-slides`; `candidate-make-idea`, `candidate-produce` →
+`candidate-channel-<channel>`, `candidate-format-select`, `candidate-mode`, `candidate-angle`, `candidate-notes`,
+`candidate-produce-start`; `candidate-dismiss`; afterwards `candidate-post-link` or `candidate-idea-link`); history
+import for a social account (`history-mode-paste`, `history-mode-csv`, `history-file`, `history-text`,
+`history-import`, `history-result`, `history-error-row`); and coverage (`coverage-matrix` with `coverage-cell`,
+`coverage-window-30`, `coverage-window-90`, `coverage-gap`, `gap-max`, `gap-suggest`, progress `gap-progress`,
+`gap-idea`, `gap-backlog-link`). Brand page, below the tabs: `brand-memory` with `memory-note` (`memory-kind`,
+`memory-text`, `memory-evidence`, `memory-evidence-post`, `memory-toggle`, `memory-edit` → `memory-edit-text`,
+`memory-edit-save`, `memory-edit-cancel`, `memory-delete` / `memory-delete-confirm`), `memory-learn` with
+`memory-progress`, and `memory-empty`.
+
+> **Assumed (A120):** "Repurpose" starts the split at once (no notes, no video) and opens the item's candidates
+> when it ends; notes and "video may be suggested" sit in "Repurpose again with notes" inside the open item. The
+> repurpose and gap jobs are not listed on any subject the page reads back, so their progress lives in the page
+> and is lost on reload (the candidates and ideas they made are not). A read in progress comes back from
+> `property.job_id`.
+
+> **Assumed (A121):** "Produce now" is an inline form: channels (default: the profile's active channels, at most
+> 3, else LinkedIn), format (default: the candidate's), mode (required when the brand asks for it), angle and notes.
+> It links to the new post; the post page shows its production. "Make an idea" needs no form and links to the
+> calendar, where the backlog lives (the calendar has no address for the backlog panel). Dismissed candidates are
+> hidden behind "Show dismissed" and can still be picked (A97).
+
+> **Assumed (A122):** "Already used in" and a note's evidence link to the posts as "Post 1", "Post 2"…: the item and
+> the note carry only post ids, and asking for every post's title is a request per post (and a 404 for a post that
+> is gone).
+
+> **Assumed (A123):** the coverage matrix shows one period at a time (30 days by default, a switch for 90); each
+> cell reads "posts / target"; a cell listed in that period's gaps is highlighted; the table scrolls inside its
+> own box with the pillar column fixed, never the page. Every channel × format column is shown, so the layout does
+> not move between brands. "Suggest ideas for gaps" (editor, 1-5 ideas, off when there is no gap) lists the ideas
+> it added with their reason.
+
+> **Assumed (A124):** history import offers "Paste posts" or "CSV file"; a chosen CSV is read in the browser (at
+> most 2 MB) into the same text box, so it can be checked or fixed before the import. The report lists the
+> imported count, duplicates and each refused line with its number; the text is kept when a line was refused.
+> Learned notes: an admin sees an on/off switch, "Edit" (3-500 characters, inline) and "Delete" (asked in place);
+> a viewer or editor sees "On" or "Off" and the evidence only.
