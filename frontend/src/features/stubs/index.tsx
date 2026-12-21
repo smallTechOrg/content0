@@ -1,21 +1,8 @@
-// Labelled stub pages for the screens of later phases (spec/ui.md › Shell).
+// Labelled stub pages for the screens of later phases (spec/ui.md › Shell). Calendar, Review and Properties
+// moved to their own features in phase 2 (features/calendar, review, properties).
 import { useSession } from "../../app/session";
 import type { ConnState } from "../../api/types";
 import { Badge, StubPage } from "../../ui";
-
-export function CalendarStub() {
-  return <StubPage title="Calendar" phase={2} text="Themes, cadence, slots and the weekly batch." />;
-}
-
-export function ReviewStub() {
-  return <StubPage title="Review" phase={2} text="The review queue for the content head." />;
-}
-
-export function PropertiesStub() {
-  return (
-    <StubPage title="Properties" phase={2} text="Your website, blog and social accounts: what was said, what to repurpose." />
-  );
-}
 
 export function PerformanceStub() {
   return <StubPage title="Performance" phase={4} text="Results per post and channel." />;

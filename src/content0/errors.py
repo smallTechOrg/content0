@@ -81,6 +81,19 @@ class Unauthenticated(AppError):
         super().__init__(None, message, None, None, details)
 
 
+class NotBuilt(AppError):
+    """A route or job of a later slice whose contract is fixed but whose work is not built yet (501).
+
+    Phase 2 lands every route and job kind first (slice P2-0) and the owning slice replaces the body; a
+    placeholder answers this instead of pretending to work."""
+
+    code = "not_built"
+    status = 501
+
+    def __init__(self, what: str = "This part of content0") -> None:
+        super().__init__(None, f"{what} is not built yet.", "It arrives with a later part of phase 2.")
+
+
 class TenantViolation(Exception):
     """A write tried to cross a tenant boundary. Never shown to a person: it is a bug."""
 

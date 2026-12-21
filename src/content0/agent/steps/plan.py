@@ -7,7 +7,8 @@ from pydantic import Field
 from content0.agent import blocks
 from content0.agent.state import PlanDraft, PostState, Run
 from content0.agent.steps.context import resolve_mode, resolve_sizes
-from content0.contracts.production import Attribution, Plan, PlanFact
+from content0.contracts.production import AlreadySaidRef, Attribution, Plan, PlanFact
+from content0.contracts.properties import AlreadySaid
 from content0.llm.client import LLMInvalidOutput
 
 PLAN_BATCH = 4
@@ -128,4 +129,14 @@ def stored_plan(post: PostState) -> Plan | None:
                for fact in post.facts],
         attribution=Attribution(source=plan.source, basis=plan.basis),
         direction_conflicts=plan.direction_conflicts, source_warnings=list(dict.fromkeys(post.warnings)),
+        already_said=[AlreadySaidRef(item_id=passage.item_id, title=passage.title[:300], url=passage.url)
+                      for passage in _distinct_items(post)] or None,
     )
+
+
+def _distinct_items(post: PostState) -> list[AlreadySaid]:
+    """The "already said" passages of a post, one per property item, best first."""
+    seen: dict[str, AlreadySaid] = {}
+    for passage in post.already_said:
+        seen.setdefault(passage.item_id, passage)
+    return list(seen.values())

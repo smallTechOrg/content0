@@ -30,7 +30,7 @@ __all__ = [
     "CheckResult", "ConnState", "Deleted", "DesignIssue", "Direction", "Envelope", "ErrorBody",
     "ErrorEnvelope", "ErrorInfo", "ExtractRequest", "FileRef", "FontResolution", "JobStarted", "JobView",
     "KnowledgeHitView", "PackFile", "Page", "Plan", "PostCreate", "PostCreated", "PostDetail",
-    "PostFilters", "PostList", "PostPack", "PostPatch", "PostSummary", "PreflightReport",
+    "PostFilters", "PostList", "PostOrigin", "PostPack", "PostPatch", "PostSummary", "PreflightReport",
     "PreflightSummary", "PreviewRequest", "PreviewResponse", "Proposal", "ProposalChange",
     "ProvenanceEntry", "Readiness", "Reference", "ReferenceCreate", "RefineBody", "RegenerateBody",
     "Rendition", "Revision", "RevisionDetail", "Role", "RuleResult", "SaveVersionRequest", "Session",
@@ -464,6 +464,14 @@ class Asset(ApiModel):
     renditions: list[Rendition]
 
 
+class PostOrigin(ApiModel):
+    """Where a post came from (Phase 2): its calendar slot, backlog idea or property item."""
+
+    slot_id: str | None = None
+    idea_id: str | None = None
+    property_item_id: str | None = None
+
+
 class PostSummary(ApiModel):
     id: str
     brand_id: str
@@ -477,6 +485,7 @@ class PostSummary(ApiModel):
     preflight: PreflightSummary | None
     flags_count: int
     working: bool                          # a job is running on it
+    origin: PostOrigin | None = None       # Phase 2; left out for a post made from the create form
     created_at: UtcDateTime
     updated_at: UtcDateTime
 

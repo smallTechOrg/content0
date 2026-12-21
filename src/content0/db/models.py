@@ -1,4 +1,4 @@
-"""All ORM models (data.md). Phase 1 tables; later phases add theirs with their own migrations.
+"""All ORM models (data.md). Phase 1 tables (migration 0001) and Phase 2 tables (migration 0002).
 
 Every model except ``Tenant`` inherits ``TenantOwned``; ``tenant`` is the first column of every composite
 index and unique constraint. JSON columns hold validated contract models (``contracts/``) and are not
@@ -7,10 +7,11 @@ mutation-tracked: assign a new value to save a change.
 
 from __future__ import annotations
 
+import datetime as dt
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from content0.clock import utc_now
@@ -213,6 +214,9 @@ class Post(TenantOwned, Timestamps, Base):
         Index("ix_post_tenant_brand", "tenant", "brand_id"),
         Index("ix_post_tenant_status", "tenant", "status"),
         Index("ix_post_tenant_created", "tenant", "created_at"),
+        Index("ix_post_tenant_slot", "tenant", "slot_id"),
+        Index("ix_post_tenant_idea", "tenant", "idea_id"),
+        Index("ix_post_tenant_property_item", "tenant", "property_item_id"),
     )
 
     id: Mapped[str] = _pk("po_")
@@ -233,6 +237,11 @@ class Post(TenantOwned, Timestamps, Base):
     created_by: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     approved_by: Mapped[str | None] = mapped_column(String(200))
     approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Phase 2: where the post came from (set when the row is created, never changed) and its pillar.
+    slot_id: Mapped[str | None] = mapped_column(ID)                 # -> calendar_slot.id
+    idea_id: Mapped[str | None] = mapped_column(ID)                 # -> idea.id
+    property_item_id: Mapped[str | None] = mapped_column(ID)        # -> property_item.id (the fact source)
+    pillar: Mapped[str | None] = mapped_column(String(120))
 
     captions: Mapped[list[PostCaption]] = relationship(
         back_populates="post", cascade="all, delete-orphan", passive_deletes=True,
@@ -411,3 +420,253 @@ class AuditEvent(TenantOwned, Base):
     subject_id: Mapped[str] = mapped_column(ID, nullable=False)
     data: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+
+
+# --- Phase 2 (migration 0002) ------------------------------------------------------------------------------------
+
+class CalendarTheme(TenantOwned, Timestamps, Base):
+    __tablename__ = "calendar_theme"
+    __table_args__ = (Index("ix_calendar_theme_tenant_brand", "tenant", "brand_id", "starts_on"),)
+
+    id: Mapped[str] = _pk("th_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    pillar: Mapped[str | None] = mapped_column(String(120))
+    starts_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    ends_on: Mapped[dt.date] = mapped_column(Date, nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
+class CadenceRule(TenantOwned, Timestamps, Base):
+    __tablename__ = "cadence_rule"
+    __table_args__ = (Index("ix_cadence_rule_tenant_brand", "tenant", "brand_id"),)
+
+    id: Mapped[str] = _pk("cr_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    weekday: Mapped[int] = mapped_column(Integer, nullable=False)              # Monday = 0
+    time: Mapped[str] = mapped_column(String(5), nullable=False)               # "HH:MM", tenant time zone
+    format: Mapped[str] = mapped_column(String(20), default="auto", nullable=False)
+    pillar: Mapped[str | None] = mapped_column(String(120))
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class Idea(TenantOwned, Timestamps, Base):
+    __tablename__ = "idea"
+    __table_args__ = (Index("ix_idea_tenant_brand_status", "tenant", "brand_id", "status"),)
+
+    id: Mapped[str] = _pk("idea_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    link: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(20), default="person", nullable=False)
+    source_ref: Mapped[str | None] = mapped_column(ID)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    priority: Mapped[str] = mapped_column(String(10), default="normal", nullable=False)   # high | normal | low
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="new", nullable=False)
+    pillar: Mapped[str | None] = mapped_column(String(120))
+    format: Mapped[str | None] = mapped_column(String(20))
+    created_by: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+
+
+class WeeklyBatch(TenantOwned, Timestamps, Base):
+    __tablename__ = "weekly_batch"
+    __table_args__ = (UniqueConstraint("tenant", "brand_id", "week_start"),)
+
+    id: Mapped[str] = _pk("wb_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    week_start: Mapped[dt.date] = mapped_column(Date, nullable=False)          # Monday, tenant time zone
+    status: Mapped[str] = mapped_column(String(20), default="proposing", nullable=False)
+    job_id: Mapped[str | None] = mapped_column(ID)
+    produce_job_id: Mapped[str | None] = mapped_column(ID)
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONType)          # BatchSummary
+    coverage: Mapped[dict[str, Any] | None] = mapped_column(JSONType)         # CoverageMatrix at proposal time
+    created_by: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+
+    items: Mapped[list[WeeklyBatchItem]] = relationship(
+        back_populates="batch", cascade="all, delete-orphan", passive_deletes=True,
+    )
+
+
+class CalendarSlot(TenantOwned, Timestamps, Base):
+    __tablename__ = "calendar_slot"
+    __table_args__ = (
+        UniqueConstraint("tenant", "brand_id", "cadence_rule_id", "starts_at"),
+        Index("ix_calendar_slot_tenant_brand_starts", "tenant", "brand_id", "starts_at"),
+    )
+
+    id: Mapped[str] = _pk("sl_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    starts_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    format: Mapped[str] = mapped_column(String(20), default="auto", nullable=False)
+    pillar: Mapped[str | None] = mapped_column(String(120))
+    origin: Mapped[str] = mapped_column(String(10), default="cadence", nullable=False)   # cadence | manual
+    cadence_rule_id: Mapped[str | None] = mapped_column(ID)                  # null for a slot added by hand
+    theme_id: Mapped[str | None] = mapped_column(ID)
+    # open | proposed | accepted | produced | skipped; "removed" hides a cadence slot removed by hand (A65)
+    status: Mapped[str] = mapped_column(String(20), default="open", nullable=False)
+    topic: Mapped[str | None] = mapped_column(Text)
+    direction: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)   # Direction
+    idea_id: Mapped[str | None] = mapped_column(ID)
+    post_id: Mapped[str | None] = mapped_column(ID)
+    batch_id: Mapped[str | None] = mapped_column(ID)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONType)           # ErrorInfo
+
+
+class WeeklyBatchItem(TenantOwned, Timestamps, Base):
+    __tablename__ = "weekly_batch_item"
+    __table_args__ = (UniqueConstraint("tenant", "batch_id", "slot_id"),)
+
+    id: Mapped[str] = _pk("bi_")
+    batch_id: Mapped[str] = _fk("weekly_batch.id")
+    slot_id: Mapped[str] = _fk("calendar_slot.id")
+    candidate: Mapped[dict[str, Any] | None] = mapped_column(JSONType)        # TopicCandidate
+    alternative: Mapped[dict[str, Any] | None] = mapped_column(JSONType)      # TopicCandidate
+    decision: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    choice: Mapped[str | None] = mapped_column(String(20))
+    topic: Mapped[str | None] = mapped_column(Text)
+    pillar: Mapped[str | None] = mapped_column(String(120))
+    format: Mapped[str] = mapped_column(String(20), default="auto", nullable=False)
+    idea_id: Mapped[str | None] = mapped_column(ID)
+    direction: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)   # Direction
+    state: Mapped[str] = mapped_column(String(20), default="open", nullable=False)
+    post_id: Mapped[str | None] = mapped_column(ID)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    batch: Mapped[WeeklyBatch] = relationship(back_populates="items")
+
+
+class ReviewComment(TenantOwned, Timestamps, Base):
+    __tablename__ = "review_comment"
+    __table_args__ = (Index("ix_review_comment_tenant_post", "tenant", "post_id", "created_at"),)
+
+    id: Mapped[str] = _pk("cm_")
+    post_id: Mapped[str] = _fk("post.id")
+    parent_id: Mapped[str | None] = mapped_column(ID)
+    kind: Mapped[str] = mapped_column(String(20), default="comment", nullable=False)   # comment | change_request
+    anchor: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)   # CommentAnchor
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    author_sub: Mapped[str] = mapped_column(String(200), nullable=False)
+    author_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    resolved_by: Mapped[str | None] = mapped_column(String(200))
+
+
+class Notification(TenantOwned, Base):
+    __tablename__ = "notification"
+    __table_args__ = (Index("ix_notification_tenant_recipient", "tenant", "recipient_sub", "read_at"),)
+
+    id: Mapped[str] = _pk("nt_")
+    recipient_sub: Mapped[str] = mapped_column(String(200), nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    subject_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    subject_id: Mapped[str] = mapped_column(ID, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    body: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    actor_sub: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    read_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+
+
+class Property(TenantOwned, Timestamps, Base):
+    __tablename__ = "property"
+    __table_args__ = (UniqueConstraint("tenant", "brand_id", "url"),)
+
+    id: Mapped[str] = _pk("pp_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)       # website | blog | linkedin | x | instagram
+    name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    url: Mapped[str] = mapped_column(String(2000), nullable=False)
+    feed_url: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    last_read_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    last_good_read_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    items: Mapped[list[PropertyItem]] = relationship(
+        back_populates="property", cascade="all, delete-orphan", passive_deletes=True,
+    )
+
+
+class PropertyItem(TenantOwned, Timestamps, Base):
+    __tablename__ = "property_item"
+    __table_args__ = (
+        Index("ix_property_item_tenant_property", "tenant", "property_id", "published_at"),
+        Index("ix_property_item_tenant_brand", "tenant", "brand_id"),
+        Index("ix_property_item_tenant_hash", "tenant", "property_id", "content_hash"),
+    )
+
+    id: Mapped[str] = _pk("pi_")
+    property_id: Mapped[str] = _fk("property.id")
+    brand_id: Mapped[str] = _fk("brand.id")
+    url: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # sitemap | feed | link | paste | csv | publication
+    origin: Mapped[str] = mapped_column(String(20), nullable=False)
+    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)   # sha256 of url + text: duplicates
+    topics: Mapped[list[Any]] = mapped_column(JSONType, default=list, nullable=False)
+    pillar: Mapped[str | None] = mapped_column(String(120))
+    format: Mapped[str | None] = mapped_column(String(20))
+
+    property: Mapped[Property] = relationship(back_populates="items")
+    chunks: Mapped[list[PropertyItemChunk]] = relationship(
+        back_populates="item", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="PropertyItemChunk.ordinal",
+    )
+
+
+class PropertyItemChunk(TenantOwned, Timestamps, Base):
+    """The search index of property items ("already said"): chunked and termed like ``knowledge_chunk``."""
+
+    __tablename__ = "property_item_chunk"
+    __table_args__ = (
+        Index("ix_property_item_chunk_tenant_brand", "tenant", "brand_id"),
+        Index("ix_property_item_chunk_tenant_item", "tenant", "item_id", "ordinal"),
+    )
+
+    id: Mapped[str] = _pk("pic_")
+    item_id: Mapped[str] = _fk("property_item.id")
+    brand_id: Mapped[str] = _fk("brand.id")
+    ordinal: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    terms: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+    item: Mapped[PropertyItem] = relationship(back_populates="chunks")
+
+
+class RepurposeCandidate(TenantOwned, Timestamps, Base):
+    __tablename__ = "repurpose_candidate"
+    __table_args__ = (Index("ix_repurpose_candidate_tenant_item", "tenant", "item_id", "status"),)
+
+    id: Mapped[str] = _pk("rc_")
+    item_id: Mapped[str] = _fk("property_item.id")
+    job_id: Mapped[str | None] = mapped_column(ID)
+    point: Mapped[str] = mapped_column(Text, nullable=False)
+    passage: Mapped[str] = mapped_column(Text, nullable=False)          # verbatim from the item
+    format: Mapped[str] = mapped_column(String(20), nullable=False)
+    slide_points: Mapped[list[Any]] = mapped_column(JSONType, default=list, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="new", nullable=False)   # new | picked | dismissed
+    idea_id: Mapped[str | None] = mapped_column(ID)
+    post_id: Mapped[str | None] = mapped_column(ID)
+
+
+class BrandMemory(TenantOwned, Timestamps, Base):
+    __tablename__ = "brand_memory"
+    __table_args__ = (Index("ix_brand_memory_tenant_brand", "tenant", "brand_id", "enabled"),)
+
+    id: Mapped[str] = _pk("bm_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    kind: Mapped[str] = mapped_column(String(20), default="preference", nullable=False)   # preference | what_works
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)   # MemoryEvidence
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    origin: Mapped[str] = mapped_column(String(20), default="learned", nullable=False)        # learned | edited
+    job_id: Mapped[str | None] = mapped_column(ID)
+    edited_by: Mapped[str | None] = mapped_column(String(200))

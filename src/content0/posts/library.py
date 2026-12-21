@@ -20,12 +20,15 @@ def _like(term: str) -> str:
 
 
 def list_posts(ctx: TenantContext, filters: PostFilters) -> PostList:
-    """Newest first; ``q`` searches title, topic and captions (case-insensitive, literal)."""
+    """Newest first; ``q`` searches title, topic and captions (case-insensitive, literal). Archived posts are
+    listed only when ``status`` asks for them (A70)."""
     conditions = []
     if filters.brand_id:
         conditions.append(Post.brand_id == filters.brand_id)
     if filters.status:
         conditions.append(Post.status == filters.status)
+    else:
+        conditions.append(Post.status != "archived")
     if filters.format:
         conditions.append(Post.format == filters.format)
     if filters.channel:

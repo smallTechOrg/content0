@@ -40,6 +40,14 @@ class Attribution(ApiModel):
     basis: str | None
 
 
+class AlreadySaidRef(ApiModel):
+    """Earlier published content of the brand on the same subject (Phase 2, ``properties.context``)."""
+
+    item_id: str
+    title: str
+    url: str | None = None
+
+
 class Plan(ApiModel):
     key_message: str
     angle: str
@@ -51,6 +59,7 @@ class Plan(ApiModel):
     attribution: Attribution = Attribution(source=None, basis=None)
     direction_conflicts: list[str] = []
     source_warnings: list[str] = []
+    already_said: list[AlreadySaidRef] | None = None   # Phase 2; left out when nothing was said before
 
 
 class CaptionDraft(Contract):
@@ -72,6 +81,8 @@ class PostRequest(Contract):
     channels: list[Channel]
     format: RequestFormat
     direction: Direction
+    # Phase 2: a post made from a property item uses that item as its only fact source (properties.md).
+    property_item_id: str | None = None
 
 
 class FailedPost(Contract):

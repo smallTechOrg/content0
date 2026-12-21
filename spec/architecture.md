@@ -187,6 +187,7 @@ data/                            # runtime only, gitignored
 migrations/
   env.py  script.py.mako
   versions/0001_baseline.py      # every Phase 1 table (data.md); later phases add 0002, 0003, ...
+  versions/0002_phase2.py        # every Phase 2 table and the post columns (data.md › Phase 2 tables)
 src/content0/
   __init__.py                    # __version__
   __main__.py                    # python -m content0 == content0 serve
@@ -204,10 +205,12 @@ src/content0/
     preflight.py                 # PreflightReport, RuleResult, PreflightContext
     production.py                # PostRequest, Direction, Plan, CaptionDraft, ProductionResult, RefineRequest
     jobs.py                      # JobKind, StepDef, StepState, JobView
-    api.py                       # every HTTP request and response body (api.md)
+    api.py                       # every HTTP request and response body of Phase 1 (api.md)
+    calendar.py planning.py review.py properties.py memory.py   # Phase 2 shapes (api.md › Phase 2)
   tenancy/
     context.py                   # Actor, TenantContext, Role, require_role
     deps.py                      # get_ctx, require_viewer / require_editor / require_admin
+    settings.py                  # Phase 2: tenant time zone and weekly run, week arithmetic
   db/
     base.py                      # Base, TenantOwned mixin, JSON column type
     engine.py                    # get_engine(), reset_engine(), SQLite pragmas
@@ -228,6 +231,7 @@ src/content0/
     runner.py                    # submit, dispatch, run_job, cancel, fail_stale_jobs
     reporter.py                  # StepReporter
     registry.py                  # JobKind -> "module:function" (lazy import)
+    schedule.py                  # Phase 2: tick() for the weekly batch, daily property read, weekly learning
     cloud_tasks.py               # Phase 5
   providers/
     base.py                      # ContextSourceProvider, ConnectionProvider, ActivityProvider, Publisher, PerformanceSource
@@ -274,20 +278,29 @@ src/content0/
     steps/                       # context.py plan.py draft.py review.py design.py motion.py fix.py persist.py
     prompt_loader.py
     jobs.py                      # handle_produce_post, handle_refine_post, handle_render_post
+    planning/                    # Phase 2 (P2-B): service.py jobs.py and the weekly_batch steps
+    learning/                    # Phase 2 (P2-E): notes.py (what production reads) service.py jobs.py
+  calendar/                      # Phase 2 (P2-A): slots.py ideas.py, themes, cadence
+  review/                        # Phase 2 (P2-C): notify.py, comments, queue, bulk approve
+  properties/                    # Phase 2 (P2-D): context.py coverage.py service.py jobs.py, reading, history, index
   prompts/
     brand/*.md                   # profile, tokens, rules, repair
     production/*.md              # system, plan, draft, review, design_image, design_carousel, design_video, motion, motion_fix, design_fix, refine_caption, refine_design
+    planning/*.md  repurpose/*.md  learning/*.md   # Phase 2: candidates; atomise, gaps; learn
   posts/
     service.py                   # create, edit captions and specs, select option, delete
     status.py                    # transitions and role rules
     revisions.py                 # record_revision, restore_revision
     library.py                   # list and filter
     pack.py                      # build_pack, build_pack_zip: the ready-to-post pack of an approved post
+    origin.py                    # Phase 2: link a post to its slot, idea and property item
   api/
     app.py                       # create_app(): logging, middleware, handlers, routers, SPA
     envelope.py  errors.py  spa.py
     routes/                      # health.py session.py jobs.py files.py brands.py sources.py brand_assets.py
                                  # extraction.py posts.py references.py usage.py
+                                 # Phase 2: calendar.py ideas.py weekly_batches.py review.py notifications.py
+                                 # properties.py memory.py
   mcp/                           # Phase 3
   publishing/                    # Phase 4: schedule, due tick, ready-to-post, mark published, hand-off to Publisher
   performance/                   # Phase 4: manual entry, CSV import, PerformanceSource pull, snapshots, aggregates
@@ -299,6 +312,7 @@ frontend/
     api/        client.ts  types.ts  jobs.ts
     ui/         Button, Field, Dialog, ConfirmDialog, Toast, Tabs, Badge, Spinner, EmptyState, StepProgress, StubPage
     features/   setup/  brands/  create/  posts/  library/  stubs/
+                calendar/  review/  properties/  brands/memory/  posts/review/      # Phase 2
     styles/     index.css
 tests/
   conftest.py                    # env isolation, throwaway database, tenant fixtures, fake LLM fixture
@@ -457,8 +471,9 @@ Rules that keep it one place:
 - `Session`, `sessionmaker`, `get_engine` and `sqlalchemy.text` are imported only inside `content0/db/`,
   `migrations/` and `jobs/runner.py` (job claiming). A unit test greps the source tree and fails on any other
   import (type-only imports under `TYPE_CHECKING` are allowed).
-- `system_session()` (no tenant filter) is used only for: creating the `tenant` row, claiming queued jobs, stale
-  job recovery, the web-session lookup and the health probe. The same grep test pins its callers.
+- `system_session()` (no tenant filter) is used only for: creating the `tenant` row and reading or writing its
+  `settings` (Phase 2, through `tenancy/settings.py`), listing tenants for scheduled work, claiming queued jobs,
+  stale job recovery, the web-session lookup and the health probe. The same grep test pins its callers.
 - Ids are unguessable (`new_id(prefix)`: prefix plus 20 random base32 characters), but isolation never depends on
   that: a lookup of another tenant's id returns nothing and the API answers 404.
 
@@ -671,7 +686,8 @@ reply cannot help).
 
 ```python
 # contracts/jobs.py
-JobKind = Literal["brand_extract", "produce_post", "refine_post", "render_post"]   # later phases add kinds
+JobKind = Literal["brand_extract", "produce_post", "refine_post", "render_post",
+                  "weekly_batch", "gap_ideas", "repurpose_item", "property_refresh", "learn_notes"]   # Phase 2
 class StepDef(BaseModel): key: str; label: str; hint: str
 class StepState(StepDef): status: Literal["pending", "running", "done", "skipped", "error"]; detail: str = ""; seconds: float | None = None
 
@@ -699,6 +715,12 @@ HANDLERS: dict[JobKind, str] = {
     "produce_post":  "content0.agent.jobs:handle_produce_post",
     "refine_post":   "content0.agent.jobs:handle_refine_post",
     "render_post":   "content0.agent.jobs:handle_render_post",
+    # Phase 2 (inputs and results: api.md › Phase 2 jobs)
+    "weekly_batch":     "content0.agent.planning.jobs:handle_weekly_batch",
+    "property_refresh": "content0.properties.jobs:handle_property_refresh",
+    "repurpose_item":   "content0.properties.jobs:handle_repurpose_item",
+    "gap_ideas":        "content0.properties.jobs:handle_gap_ideas",
+    "learn_notes":      "content0.agent.learning.jobs:handle_learn_notes",
 }
 ```
 
@@ -898,6 +920,127 @@ def extract_hashtags(text: str) -> list[str]                          # "#" + le
 (scaffold). The zip is built in memory with the standard library; the layout is in `api.md`. `ChannelPack` is
 the same object Phase 4 puts into a `PublishRequest`.
 
+### Phase 2 (contracts slice P2-0; one owner per module)
+
+The contracts slice lands every module named here. Those marked **complete** are finished code that other
+slices call as they are; the others are placeholders with their final signature: a function another slice
+reads returns an empty, valid value (so every consumer works before its owner lands, and production is exactly
+as in Phase 1), and a function that starts work raises `NotBuilt` (code `not_built`, 501). Each owner replaces
+the bodies of its own modules and keeps the signatures; nobody edits another slice's module or a Phase 1 agent
+file.
+
+```python
+# --- shared, complete in P2-0 ------------------------------------------------------------------------------
+# tenancy/settings.py   (tenant.settings is read and written only here, through db/system.py)
+def get_tenant_settings(ctx) -> TenantSettings                       # {timezone, weekly_run}
+def update_tenant_settings(ctx, update: CalendarSettingsUpdate) -> TenantSettings   # admin; unknown zone -> ValidationFailed
+def calendar_settings(ctx) -> CalendarSettings
+def tenant_zone(ctx) -> ZoneInfo                                     # UTC while unset (A63)
+def local_now(ctx, now=None) -> datetime;  def local_today(ctx, now=None) -> date
+def week_start_of(day: date) -> date                                 # the Monday (A49)
+def coming_week(ctx, now=None) -> date                               # Monday of next week, tenant zone
+def local_instant(zone, day: date, hhmm: str) -> datetime            # -> UTC
+def local_parts(zone, instant: datetime) -> tuple[date, str]         # -> (date, "HH:MM")
+
+# posts/service.py  (linking produced posts to their slot, idea and item)
+@dataclass(frozen=True)
+class NewPost: body: PostCreate; origin: PostOrigin | None = None; pillar: str | None = None
+def create_linked_posts(ctx, items: list[NewPost], *, subject: tuple[str, str] | None = None) -> tuple[list[str], str]
+    # (post_ids, job_id): validates every item first, creates draft rows linked through posts/origin.py, then
+    # ONE produce_post job for all (subject e.g. ("weekly_batch", id)); post.job_id = that job
+def is_working(session, ctx, post_id) -> bool                        # also true while the job in post.job_id runs
+# posts/origin.py
+def link_origin(session, post, origin: PostOrigin | None, *, pillar: str | None = None) -> None
+    # sets post.slot_id / idea_id / property_item_id / pillar; slot -> post_id + "produced"; idea -> "used";
+    # NotFound for an id of another brand
+def origin_of(post) -> PostOrigin | None                             # PostSummary.origin
+
+# calendar/slots.py (module owned by P2-A; slot_views complete in P2-0)
+def slot_views(ctx, brand_id, start: date, end: date, *, statuses=VISIBLE_STATUSES) -> list[CalendarSlot]
+# calendar/ideas.py (module owned by P2-A; create_ideas complete in P2-0)
+def create_ideas(ctx, brand_id, drafts: list[IdeaDraft]) -> list[str]   # the agent's ideas: status new, unpinned
+
+# jobs/schedule.py  (complete; A66)
+def tick(now=None) -> TickResult                                     # every tenant; never raises for one tenant
+def tick_tenant(tenant, now=None) -> TickResult
+def weekly_run_due(ctx, now) -> bool
+def brands_due_for_batch(ctx, week_start) -> list[str]
+def properties_due_for_read(ctx, now) -> list[str]
+def brands_due_for_learning(ctx, now) -> list[str]
+
+# errors.py
+class NotBuilt(AppError)                                             # 501 "not_built"; placeholders only
+
+# --- P2-A calendar and backlog: content0/calendar/** ------------------------------------------------------
+def ensure_slots(ctx, brand_id, start: date, end: date) -> int       # calendar/slots.py; placeholder adds nothing
+    # materialise the active cadence rules' slots of the range, idempotently (A65); consumed by P2-B (collect)
+
+# --- P2-B planning agent: content0/agent/planning/** --------------------------------------------------------
+def start_weekly_batch(ctx, brand_id, week_start: date | None = None, *, scheduled=False) -> tuple[str, str]
+    # agent/planning/service.py -> (batch_id, job_id); called by the route and by the weekly tick
+async def handle_weekly_batch(ctx, input, report) -> dict            # agent/planning/jobs.py
+    # consumes: calendar.slots.ensure_slots + slot_views, properties.coverage.compute_coverage,
+    # agent.learning.notes.enabled_notes, review.notify.notify (batch_proposed), posts.service.create_linked_posts
+
+# --- P2-C review workflow: content0/review/** and posts/status.py --------------------------------------------
+def notify(session, ctx, *, kind, subject_type, subject_id, title, body="", recipients=None) -> int
+    # review/notify.py; placeholder records nothing. Called inside the caller's tenant_session (A71)
+# posts/status.py (taken over): TRANSITIONS gains the Phase 2 rows of api.md › Status rules; allowed() and
+# change_status() keep their signatures; a status change calls notify()
+
+# --- P2-D properties and repurposing: content0/properties/** -------------------------------------------------
+def already_said(ctx, brand_id, query: str, k: int = 3) -> list[AlreadySaid]     # properties/context.py; []
+def item_facts(ctx, item_id: str) -> list[ItemFact]                              # properties/context.py; []
+def compute_coverage(ctx, brand_id, as_of: date | None = None) -> CoverageMatrix # properties/coverage.py; empty
+def start_refresh(ctx, property_id, urls: list[str] | None = None) -> str        # properties/service.py; NotBuilt
+async def handle_property_refresh / handle_repurpose_item / handle_gap_ideas(ctx, input, report) -> dict
+    # properties/jobs.py. Item indexing: the refresh and the history import chunk each item into
+    # property_item_chunk (same chunking and terms as brands/knowledge.py, imported, not copied) and
+    # already_said() searches it; brands/knowledge.py is not changed (A69)
+
+# --- P2-E learning: content0/agent/learning/** ---------------------------------------------------------------
+def enabled_notes(ctx, brand_id) -> list[str]                                    # agent/learning/notes.py; []
+def approved_examples(ctx, brand_id, channels, limit=4) -> list[ExamplePost]     # agent/learning/notes.py; []
+def used_openings(ctx, brand_id, days=30) -> list[str]                           # agent/learning/notes.py; []
+def start_learning(ctx, brand_id) -> str                                         # agent/learning/service.py; NotBuilt
+async def handle_learn_notes(ctx, input, report) -> dict                         # agent/learning/jobs.py
+```
+
+Where production reads them (`agent/steps/context.py :: gather_context`, then `agent/blocks.py`; landed by
+P2-0, never edited by a later slice):
+
+| Hook | State field | Reaches the prompt as | Empty means |
+|---|---|---|---|
+| `item_facts` (when `PostRequest.property_item_id`) | `post.facts` `[P1..]` replace the knowledge hits | the FACTS block, heading names the item | knowledge hits `[K..]` as in Phase 1 (with a warning when an item was named) |
+| `already_said` | `post.already_said`, facts `[S1..]` after `[R..]` | FACTS; `Plan.already_said` lists the items | no `[S]` fact, no `already_said` on the plan |
+| `enabled_notes` | `post.notes` | "WHAT THIS TEAM PREFERS" after the creative direction (direction block) | the Phase 1 direction block, word for word |
+| `approved_examples` | `post.approved` | "POSTS THIS TEAM APPROVED" in the caption context | nothing added |
+| `used_openings` | `post.used_hooks` | "OPENINGS ALREADY USED (do not repeat)" (Phase 1 block, now filled) | nothing added |
+
+`tests/unit/agent/test_phase2_hooks.py` pins both sides; the Phase 1 production tests (recorded prompts of the
+fake LLM) pin that empty hooks change nothing.
+
+Front end: the router imports `features/calendar`, `features/review`, `features/properties` (placeholders that
+render the Phase 1 stub text and call no API; the real screens' roots carry `data-testid="<key>-page"`), the
+post page mounts `features/posts/review` (`<PostReview post onChanged />`, between the visual and the pack) and
+the brand page mounts `features/brands/memory` (`<BrandMemory brand />`, below the tabs); both render nothing
+until P2-G and P2-H fill them. API shapes come only from `src/api/types.ts` (complete in P2-0); each feature
+keeps its own query hooks in its folder, as in Phase 1.
+
+**The weekly run (A66).** `jobs/schedule.tick(now)` runs over every tenant (`db/system.list_tenants`) with a
+context of actor `system`, role `editor`. It starts (1) the coming week's batch for every active brand with an
+active cadence rule and no batch for that week, once the tenant's weekly weekday and time have passed; (2) a
+read of every website and blog property not read in the last 24 hours and not being read; (3) learning for
+every brand with an approved post and no `learn_notes` job in the last 7 days. Each starter belongs to its
+slice; one that raises `NotBuilt` is skipped silently, any other failure is logged and counted. Idempotency comes
+from what each run leaves behind (the `weekly_batch` row, `property.last_read_at`, the `learn_notes` job row).
+
+> **Assumed (A66):** in `thread` job mode the server's sweeper thread calls `schedule.tick()` every 5 minutes
+> (with the stale-job sweep); `inline` mode (tests) never ticks by itself, and tests call `tick(now)` with a
+> fixed time. From Phase 5, `POST /internal/tick` calls the same function on Cloud Run. A batch that was due
+> while no server ran is made at the next tick of the same week; after Sunday it is not made (the admin
+> proposes by hand).
+
 ## Data flow: create a post (Phase 1)
 
 1. `POST /api/posts` validates the body, calls `load_bundle` (409 `brand_not_ready` with the checklist when the
@@ -975,6 +1118,12 @@ characters), not in logs. Each request gets a `request_id` returned as `X-Reques
   e.g. `<step:plan>`; the tag is sent to the model and is what the fake LLM matches on.
 - **Database:** ORM queries only; ids from `new_id(prefix)`; JSON columns hold validated contract models;
   migrations have explicit revision ids `0001`, `0002`, … and run on SQLite and Postgres.
+
+> **Assumed (A62):** a downgrade drops tables with their rows, so `migrations/env.py` refuses any downgrade
+> (CLI or `command.downgrade`) whose database is the default developer database or any SQLite file under
+> `data/`, unless `CONTENT0_ALLOW_DEV_DOWNGRADE=1` is set on that same command (`db/revision.py ::
+> check_downgrade_allowed`). Upgrades are never refused. Migration work runs against a throwaway file with
+> `CONTENT0_DATABASE_URL` set inline on each command, never through `export`.
 - **Singletons:** `get_settings`, `get_engine`, the job pool and the provider registry expose `reset_*()` for
   tests.
 - **Front end:** TypeScript strict; function components; server state through TanStack Query hooks in each

@@ -510,6 +510,15 @@ Job `weekly_batch` per brand, on demand and on the tenant's weekly schedule.
 - **Gap spotting**: the coverage matrix is code. One `gaps.md` call turns the largest gaps into at most 5
   suggested ideas with reasons; they enter the backlog as source `gap` and wait for the content head.
 
+> **Assumed (A69):** property items are indexed in their own table (`property_item_chunk`, chunked and termed
+> like `knowledge_chunk`); `properties.context.already_said` searches it with the post's topic, angle and notes,
+> and production adds the best passages (at most 3, never from the post's own item) as facts `[S1..]` after the
+> references, under a FACTS heading that says to build on them and not repeat them; the plan lists their items
+> as `already_said`. A post made from a property item takes the item's passages as facts `[P1..]` instead of
+> knowledge hits (its only fact source; references still count); an item without readable text falls back to
+> the knowledge with a warning on the plan. Both hooks are read in `agent/steps/context.py`; with nothing
+> returned, every prompt is exactly the Phase 1 prompt.
+
 ## Learning (Phase 2 on)
 
 - **From approvals:** approved and published posts are the examples in every prompt (newest first, per channel);
@@ -517,7 +526,9 @@ Job `weekly_batch` per brand, on demand and on the tenant's weekly schedule.
 - **From edits:** pairs of (agent version, approved version) and refine instructions are summarised by
   `learn.md` (weekly, at most 30 pairs per call) into `brand_memory` notes: short statements with their
   evidence ("Headlines are cut to one clause before approval: 7 of 9 posts"). Notes are visible on the brand
-  page; the content head can edit, switch off or delete each one (A55). Only enabled notes reach prompts.
+  page; the content head can edit, switch off or delete each one (A55). Only enabled notes reach prompts. Production
+  reads them through `agent/learning/notes.py` (`enabled_notes`, `approved_examples`, `used_openings`;
+  `architecture.md` › Internal interfaces › Phase 2).
 - **From performance (Phase 4):** the numbers recorded per post (typed in, imported by CSV, or supplied through
   the one `PerformanceSource` interface; never read from a network's API by content0) are aggregated by code
   (by pillar, format, visual type, channel, length band). `what_works.md` writes at most 5 notes from the aggregates; they enter `brand_memory`

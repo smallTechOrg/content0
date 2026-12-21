@@ -40,12 +40,13 @@ def test_an_unknown_api_route_answers_404_in_the_envelope(client: TestClient) ->
         assert response.json() == {"error": {"code": "not_found", "message": "Not found."}}
 
 
-def test_stub_routers_are_mounted_and_empty(app) -> None:  # type: ignore[no-untyped-def]
+def test_every_router_is_mounted(app) -> None:  # type: ignore[no-untyped-def]
     from content0.api.app import API_ROUTERS
 
     names = {module.__name__.rsplit(".", 1)[-1] for module in API_ROUTERS}
     assert names == {"session", "jobs", "files", "usage", "brands", "sources", "brand_assets", "extraction",
-                     "posts", "references"}
+                     "posts", "references", "calendar", "ideas", "weekly_batches", "review", "notifications",
+                     "properties", "memory"}
     paths = set(app.openapi()["paths"])
     assert {"/health", "/api/session", "/api/jobs/{job_id}", "/api/jobs/{job_id}/cancel", "/api/files/{file_id}",
             "/api/usage"} <= paths

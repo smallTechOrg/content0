@@ -10,7 +10,8 @@ export type Role = "viewer" | "editor" | "admin";
 export type Channel = "linkedin" | "x" | "instagram";
 export type Format = "image" | "carousel" | "video";
 export type RequestFormat = "auto" | Format;
-export type PostStatus = "draft" | "in_review" | "approved";
+// Phase 2 adds "changes_requested" and "archived"; Phase 4 adds "scheduled" and "published".
+export type PostStatus = "draft" | "in_review" | "changes_requested" | "approved" | "archived";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type StepStatus = "pending" | "running" | "done" | "skipped" | "error";
 
@@ -68,7 +69,7 @@ export type UsageView = {
 };
 
 export type JobSubject = {
-  type: "brand" | "post";
+  type: "brand" | "post" | "weekly_batch" | "property" | "property_item";
   id: string;
 };
 
@@ -897,6 +898,20 @@ export type Plan = {
   attribution: Attribution;
   direction_conflicts: string[];
   source_warnings: string[];
+  already_said?: AlreadySaidRef[]; // Phase 2: earlier published content on the same subject
+};
+
+export type AlreadySaidRef = {
+  item_id: string;
+  title: string;
+  url?: string;
+};
+
+// Where a post came from (Phase 2): its calendar slot, backlog idea or property item.
+export type PostOrigin = {
+  slot_id?: string;
+  idea_id?: string;
+  property_item_id?: string;
 };
 
 export type PostSummary = {
@@ -912,6 +927,7 @@ export type PostSummary = {
   preflight: PreflightSummary | null;
   flags_count: number;
   working: boolean; // a job is running on it
+  origin?: PostOrigin; // Phase 2; left out for a post made from the create form
   created_at: string;
   updated_at: string;
 };
@@ -1060,4 +1076,543 @@ export type PostPack = {
   approved_by: string;
   channels: ChannelPack[]; // one per chosen channel, in the post's channel order
   zip_url: string; // "/api/posts/<id>/pack.zip"
+};
+
+// =========================================================================================================
+// Phase 2 (spec/api.md › Phase 2). Mirrors contracts/calendar.py, planning.py, review.py, properties.py,
+// memory.py. Dates are "YYYY-MM-DD" in the tenant's time zone; times of day "HH:MM" in that zone.
+// =========================================================================================================
+
+// --- calendar ---------------------------------------------------------------------------------------------
+
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6; // Monday = 0
+export type SlotStatus = "open" | "proposed" | "accepted" | "produced" | "skipped";
+export type SlotOrigin = "cadence" | "manual";
+export type IdeaSource = "person" | "agent" | "activity" | "property" | "gap";
+export type IdeaStatus = "new" | "shortlisted" | "used" | "dismissed";
+export type IdeaPriority = "high" | "normal" | "low";
+
+export type WeeklyRun = {
+  enabled: boolean;
+  weekday: Weekday;
+  time: string; // "HH:MM"
+};
+
+export type CalendarSettings = {
+  timezone: string | null; // IANA name; null until an admin sets it
+  effective_timezone: string; // timezone, else "UTC"
+  weekly_run: WeeklyRun;
+};
+
+export type CalendarSettingsUpdate = {
+  timezone?: string;
+  weekly_run?: WeeklyRun;
+};
+
+export type Theme = {
+  id: string;
+  brand_id: string;
+  name: string;
+  pillar: string | null;
+  starts_on: string;
+  ends_on: string;
+  notes: string;
+  created_at: string;
+};
+
+export type ThemeCreate = {
+  brand_id: string;
+  name: string;
+  pillar?: string;
+  starts_on: string;
+  ends_on: string;
+  notes?: string;
+};
+
+export type ThemeUpdate = {
+  name?: string;
+  pillar?: string;
+  starts_on?: string;
+  ends_on?: string;
+  notes?: string;
+};
+
+export type CadenceRule = {
+  id: string;
+  brand_id: string;
+  channel: Channel;
+  weekday: Weekday;
+  time: string;
+  format: RequestFormat;
+  pillar: string | null;
+  active: boolean;
+};
+
+export type CadenceRuleCreate = {
+  brand_id: string;
+  channel: Channel;
+  weekday: Weekday;
+  time: string;
+  format: RequestFormat;
+  pillar?: string;
+};
+
+export type CadenceRuleUpdate = {
+  channel?: Channel;
+  weekday?: Weekday;
+  time?: string;
+  format?: RequestFormat;
+  pillar?: string;
+  active?: boolean;
+};
+
+export type CalendarSlot = {
+  id: string;
+  brand_id: string;
+  starts_at: string;
+  local_date: string;
+  local_time: string;
+  channel: Channel;
+  format: RequestFormat;
+  pillar: string | null;
+  origin: SlotOrigin;
+  status: SlotStatus;
+  theme_id: string | null;
+  topic: string | null;
+  direction: Direction;
+  idea_id: string | null;
+  post_id: string | null;
+  post_status: PostStatus | null; // the post's status from production on
+  batch_id: string | null;
+  error?: ErrorInfo; // why production failed for this slot
+};
+
+export type SlotList = {
+  items: CalendarSlot[];
+  total: number;
+  timezone: string;
+};
+
+export type SlotCreate = {
+  brand_id: string;
+  date: string;
+  time: string;
+  channel: Channel;
+  format: RequestFormat;
+  pillar?: string;
+  topic?: string;
+  idea_id?: string;
+};
+
+export type SlotUpdate = {
+  format?: RequestFormat;
+  pillar?: string;
+  topic?: string;
+  idea_id?: string;
+  post_id?: string;
+  direction?: Direction;
+};
+
+export type Idea = {
+  id: string;
+  brand_id: string;
+  text: string;
+  link: string | null;
+  source: IdeaSource;
+  source_ref: string | null;
+  reason: string;
+  priority: IdeaPriority;
+  pinned: boolean;
+  status: IdeaStatus;
+  pillar: string | null;
+  format: Format | null;
+  post_ids: string[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type IdeaCreate = {
+  brand_id: string;
+  text: string;
+  link?: string;
+  priority: IdeaPriority;
+  pinned: boolean;
+  pillar?: string;
+  format?: Format;
+};
+
+export type IdeaUpdate = {
+  text?: string;
+  link?: string;
+  priority?: IdeaPriority;
+  pinned?: boolean;
+  status?: IdeaStatus;
+  pillar?: string;
+  format?: Format;
+};
+
+// --- weekly batch and coverage ------------------------------------------------------------------------------
+
+export type BatchStatus = "proposing" | "proposed" | "producing" | "produced" | "failed";
+export type ItemDecision = "pending" | "accepted" | "skipped";
+export type ItemChoice = "candidate" | "alternative" | "idea" | "custom";
+export type ItemState = "open" | "curating" | "producing" | "produced" | "failed" | "skipped";
+export type OriginKind = "idea" | "property_item" | "activity" | "strategy" | "knowledge";
+export type CurateActionKind = "accept" | "alternative" | "idea" | "rewrite" | "direct" | "skip" | "reset";
+
+export type CoverageCell = {
+  pillar: string | null; // null: posts with no pillar
+  channel: Channel;
+  format: Format;
+  count_30: number;
+  count_90: number;
+  target_30: number;
+  target_90: number;
+};
+
+export type CoverageGap = {
+  pillar: string;
+  channel: Channel;
+  format: Format;
+  window: 30 | 90;
+  count: number;
+  target: number;
+  missing: number;
+};
+
+export type CoverageMatrix = {
+  brand_id: string;
+  as_of: string;
+  pillars: string[];
+  cells: CoverageCell[];
+  gaps: CoverageGap[]; // largest first
+};
+
+export type CandidateOrigin = {
+  kind: OriginKind;
+  id: string | null;
+  title: string;
+};
+
+export type TopicCandidate = {
+  topic: string;
+  pillar: string | null;
+  why_now: string;
+  origin: CandidateOrigin;
+  format: Format;
+  score: number;
+};
+
+export type WeeklyBatchItem = {
+  id: string;
+  slot_id: string;
+  starts_at: string;
+  channel: Channel;
+  slot_format: RequestFormat;
+  candidate: TopicCandidate | null; // null: no candidate was found; the slot stays open
+  alternative: TopicCandidate | null;
+  decision: ItemDecision;
+  choice: ItemChoice | null;
+  topic: string | null;
+  pillar: string | null;
+  format: RequestFormat;
+  idea_id: string | null;
+  direction: Direction;
+  state: ItemState;
+  post_id: string | null;
+  post_status: PostStatus | null;
+  error?: ErrorInfo;
+  note?: string;
+};
+
+export type BatchSummary = {
+  open_slots: number;
+  proposed: number;
+  unfilled: number;
+  pinned_ideas: number;
+  sources_used: string[];
+  not_connected: string[];
+  notes: string[];
+};
+
+export type WeeklyBatchSummary = {
+  id: string;
+  brand_id: string;
+  week_start: string; // Monday
+  week_end: string; // Sunday
+  status: BatchStatus;
+  job_id: string | null;
+  produce_job_id: string | null;
+  counts: Record<string, number>; // by ItemState
+  created_at: string;
+  updated_at: string;
+};
+
+export type WeeklyBatch = WeeklyBatchSummary & {
+  summary: BatchSummary | null;
+  coverage: CoverageMatrix | null;
+  items: WeeklyBatchItem[];
+};
+
+export type BatchCreate = {
+  brand_id: string;
+  week_start?: string;
+};
+
+export type BatchStarted = {
+  batch_id: string;
+  job_id: string;
+};
+
+export type CurateAction = {
+  action: CurateActionKind;
+  idea_id?: string;
+  topic?: string;
+  direction?: Direction;
+  format?: RequestFormat;
+};
+
+export type BatchProduce = {
+  item_ids?: string[];
+};
+
+export type BatchProduced = {
+  job_id: string;
+  post_ids: string[];
+};
+
+// --- review and notifications ---------------------------------------------------------------------------------
+
+export type AnchorKind = "post" | "caption" | "slide";
+export type CommentKind = "comment" | "change_request";
+export type NotificationKind = "submitted" | "changes_requested" | "approved" | "commented" | "batch_proposed";
+export type ReviewQueueStatus = "in_review" | "changes_requested";
+
+export type CommentAnchor = {
+  kind: AnchorKind;
+  channel?: Channel; // "caption"
+  asset_id?: string; // "slide"
+  slide_index?: number; // "slide"
+};
+
+export type Comment = {
+  id: string;
+  post_id: string;
+  parent_id: string | null;
+  kind: CommentKind;
+  anchor: CommentAnchor;
+  body: string;
+  author_sub: string;
+  author_name: string;
+  revision: number;
+  resolved: boolean;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+};
+
+export type CommentCreate = {
+  body: string;
+  anchor: CommentAnchor;
+  parent_id?: string;
+};
+
+export type CommentResolve = {
+  resolved: boolean;
+};
+
+export type RequestChanges = {
+  comment: string;
+  anchor: CommentAnchor;
+};
+
+export type ReviewQueueItem = PostSummary & {
+  author_sub: string;
+  author_name: string;
+  submitted_at: string | null;
+  open_comments: number;
+  bulk_approvable: boolean;
+};
+
+export type BulkApprove = {
+  post_ids: string[];
+};
+
+export type BulkSkipped = {
+  post_id: string;
+  reason: string;
+};
+
+export type BulkApproveResult = {
+  approved: string[];
+  skipped: BulkSkipped[];
+};
+
+export type Notification = {
+  id: string;
+  kind: NotificationKind;
+  subject_type: "post" | "weekly_batch";
+  subject_id: string;
+  title: string;
+  body: string;
+  actor_name: string;
+  read: boolean;
+  created_at: string;
+};
+
+export type UnreadCount = {
+  unread: number;
+};
+
+export type MarkRead = {
+  ids?: string[];
+  all: boolean;
+};
+
+export type MarkedRead = {
+  marked: number;
+};
+
+// --- properties -------------------------------------------------------------------------------------------------
+
+export type PropertyKind = "website" | "blog" | "linkedin" | "x" | "instagram";
+export type PropertyStatus = "pending" | "reading" | "ready" | "failed";
+export type ItemOrigin = "sitemap" | "feed" | "link" | "paste" | "csv" | "publication";
+export type CandidateStatus = "new" | "picked" | "dismissed";
+
+export type Property = {
+  id: string;
+  brand_id: string;
+  kind: PropertyKind;
+  name: string;
+  url: string;
+  feed_url: string | null;
+  status: PropertyStatus;
+  error: string | null;
+  last_read_at: string | null;
+  last_good_read_at: string | null;
+  item_count: number;
+  job_id?: string; // a read in progress
+  created_at: string;
+};
+
+export type PropertyCreate = {
+  brand_id: string;
+  kind: PropertyKind;
+  url: string;
+  name?: string;
+  feed_url?: string;
+};
+
+export type PropertyUpdate = {
+  name?: string;
+  url?: string;
+  feed_url?: string;
+};
+
+export type PropertyLinks = {
+  urls: string[];
+};
+
+export type PropertyItem = {
+  id: string;
+  property_id: string;
+  url: string | null;
+  title: string;
+  published_at: string | null;
+  origin: ItemOrigin;
+  chars: number;
+  preview: string;
+  topics: string[];
+  pillar: string | null;
+  format: Format | null;
+  post_ids: string[];
+  candidate_count: number;
+};
+
+export type PropertyItemDetail = PropertyItem & {
+  text: string;
+};
+
+export type HistoryImport = {
+  format: "paste" | "csv";
+  text: string;
+};
+
+export type ImportLineError = {
+  line: number;
+  message: string;
+};
+
+export type ImportResult = {
+  imported: number;
+  skipped_duplicates: number;
+  errors: ImportLineError[];
+};
+
+export type RepurposeRequest = {
+  notes?: string;
+  allow_video: boolean;
+};
+
+export type RepurposeCandidate = {
+  id: string;
+  item_id: string;
+  point: string;
+  passage: string; // quoted verbatim from the item
+  format: Format;
+  slide_points: string[];
+  status: CandidateStatus;
+  idea_id: string | null;
+  post_id: string | null;
+  created_at: string;
+};
+
+export type CandidatePick = {
+  to: "idea" | "post";
+  format?: Format;
+  channels?: Channel[]; // required for "post"
+  direction?: Direction;
+};
+
+export type CandidatePicked = {
+  candidate: RepurposeCandidate;
+  idea_id?: string;
+  post_id?: string;
+  job_id?: string;
+};
+
+export type GapIdeasRequest = {
+  brand_id: string;
+  max_ideas: number;
+};
+
+// --- brand memory (learned notes) --------------------------------------------------------------------------------
+
+export type MemoryKind = "preference" | "what_works";
+export type MemoryOrigin = "learned" | "edited";
+
+export type MemoryEvidence = {
+  summary: string;
+  count: number;
+  total: number;
+  post_ids: string[];
+};
+
+export type MemoryNote = {
+  id: string;
+  brand_id: string;
+  kind: MemoryKind;
+  text: string;
+  evidence: MemoryEvidence;
+  enabled: boolean;
+  origin: MemoryOrigin;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MemoryNoteUpdate = {
+  text?: string;
+  enabled?: boolean;
 };

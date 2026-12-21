@@ -38,7 +38,8 @@ def _requests(ctx: TenantContext, post_ids: list[str]) -> list[PostRequest]:
             requested = post.requested_format if post.requested_format in _FORMATS else "auto"
             channels = [channel for channel in (post.channels or []) if channel in CHANNELS]
             requests.append(PostRequest(post_id=post.id, brand_id=post.brand_id, topic=post.topic,
-                                        channels=channels, format=requested, direction=direction))  # type: ignore[arg-type]
+                                        channels=channels, format=requested, direction=direction,  # type: ignore[arg-type]
+                                        property_item_id=post.property_item_id))
     return requests
 
 

@@ -2,8 +2,9 @@
 
 The contract between the server and the web app. Request and response bodies are the models in
 `src/content0/contracts/api.py`; `frontend/src/api/types.ts` mirrors them. Types below are written in TypeScript
-notation. Phase 1 routes are specified in full; later phases are listed at the end and detailed when their
-contracts slice lands.
+notation. Phase 1 and Phase 2 routes are specified in full (Phase 2 shapes live in `contracts/calendar.py`,
+`planning.py`, `review.py`, `properties.py` and `memory.py`); later phases are listed at the end and detailed
+when their contracts slice lands.
 
 ## Conventions
 
@@ -27,6 +28,7 @@ contracts slice lands.
 Common error codes: `validation_error` (422), `not_found` (404), `forbidden` (403), `conflict` (409),
 `brand_not_ready` (409), `llm_not_configured` (409), `unsupported_file` (415), `file_too_large` (413),
 `source_blocked` (422), `needs_connection` (409), `video_unavailable` (409), `pack_not_available` (409),
+`not_built` (501: a route whose contract is fixed but whose slice has not landed yet; Phase 2 only),
 `internal_error` (500).
 
 ## Shared types
@@ -35,7 +37,7 @@ Common error codes: `validation_error` (422), `not_found` (404), `forbidden` (40
 type Role = "viewer" | "editor" | "admin";
 type Channel = "linkedin" | "x" | "instagram";
 type Format = "image" | "carousel" | "video";
-type PostStatus = "draft" | "in_review" | "approved";
+type PostStatus = "draft" | "in_review" | "changes_requested" | "approved" | "archived";   // Phase 2 adds the 2nd and 5th
 
 type FileRef = { id: string; url: string; mime: string; bytes: number; width?: number; height?: number };
 //   url = "/api/files/<id>"; add "?download=1" for an attachment
@@ -48,7 +50,7 @@ type JobView = {
   id: string; kind: string; status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   steps: Step[]; error?: { code: string; message: string; hint?: string }; result?: Record<string, unknown>;
   usage: { llm_calls: number; prompt_tokens: number; completion_tokens: number };
-  subject?: { type: "brand" | "post"; id: string };
+  subject?: { type: "brand" | "post" | "weekly_batch" | "property" | "property_item"; id: string };
   created_at: string; started_at?: string; finished_at?: string;
 };
 
@@ -278,12 +280,15 @@ type Plan = { key_message: string; angle: string; audience_insight: string; form
               assumptions: string[]; gaps: string[];
               facts: { ref: string; title: string; text: string }[];
               attribution: { source: string | null; basis: string | null };
-              direction_conflicts: string[]; source_warnings: string[] };
+              direction_conflicts: string[]; source_warnings: string[];
+              already_said?: { item_id: string; title: string; url?: string }[] };   // Phase 2 (A69)
+type PostOrigin = { slot_id?: string; idea_id?: string; property_item_id?: string };     // Phase 2
 type PostSummary = {
   id: string; brand_id: string; brand_name: string; title: string; topic: string;
   format: Format; channels: Channel[]; status: PostStatus;
   thumbnail?: FileRef; preflight: { passed: boolean; failed: number; warned: number } | null;
   flags_count: number; working: boolean;         // a job is running on it
+  origin?: PostOrigin;                           // Phase 2; left out for a post made from the create form
   created_at: string; updated_at: string;
 };
 type PostDetail = PostSummary & {
@@ -299,7 +304,7 @@ type Revision = { number: number; kind: string; summary: string; created_by: str
 | Route | Role | Request | Response |
 |---|---|---|---|
 | `POST /api/posts` | editor | `PostCreate` | 202 `{post_id, job_id}`; 409 `brand_not_ready` (`details` is the `Readiness` object itself: its fields sit directly in `details`, not under a `readiness` key); 409 `llm_not_configured`; 409 `video_unavailable`; 422 when `direction` names a visual type, mode or size the brand does not have |
-| `GET /api/posts` | viewer | query: `brand_id?`, `status?`, `channel?`, `format?`, `q?` (searches title, topic and captions), `limit`, `offset` | `{items: PostSummary[], total}` newest first |
+| `GET /api/posts` | viewer | query: `brand_id?`, `status?`, `channel?`, `format?`, `q?` (searches title, topic and captions), `limit`, `offset` | `{items: PostSummary[], total}` newest first; `archived` posts only when `status=archived` (A70) |
 | `GET /api/posts/{id}` | viewer | | `PostDetail` |
 | `PATCH /api/posts/{id}` | editor | `{title?: string}` | `PostDetail` |
 | `DELETE /api/posts/{id}` | editor (own drafts) / admin | | 200 `{deleted: true}` |
@@ -338,6 +343,14 @@ Status rules (`posts/status.py`):
 | `in_review` → `draft` | editor | |
 | `in_review` → `approved` | admin | every slide of the selected asset passes preflight, or `override_reason` (10-500 characters) is given; the reason is stored and shown on the post (A14) |
 | `approved` → `draft` | editor | also happens automatically on any content change (A13) |
+| `in_review` → `changes_requested` | admin | Phase 2: only through `POST /api/review/posts/{id}/request-changes` (a comment is required); this route answers 409 |
+| `changes_requested` → `in_review` | editor | Phase 2: as `draft` → `in_review` |
+| `changes_requested` → `draft` | editor | Phase 2 |
+| any but `archived` → `archived` | admin | Phase 2 (A70); no job running |
+| `archived` → `draft` | admin | Phase 2 |
+
+The Phase 2 rows are implemented by slice P2-C, which owns `posts/status.py` from Phase 2 on. Until it lands a
+post can only be moved along the Phase 1 rows.
 
 While a job is running on a post, write routes for that post answer 409 `conflict`
 ("The agent is still working on this post.").
@@ -402,11 +415,291 @@ Zip layout (UTF-8 text files, `\n` line ends; with `channel` only that folder):
 Phase 4 extends `PostStatus` with `scheduled` and `published`; the pack stays available in those statuses, and
 `ChannelPack` gains nothing: "mark as published" lives on the publication routes (A59).
 
+## Phase 2: calendar, backlog, weekly batch, review, notifications, properties, learned notes
+
+Every route below is mounted by the contracts slice P2-0 with its final method, path, role dependency and
+response model; until its slice lands it answers 501 `not_built` ("<Part> is not built yet.", hint "It arrives
+with a later part of phase 2."). The role is checked first (403), then the request (422), then the body runs.
+Lists follow the conventions (`limit`, `offset`, `{items, total}`) unless said otherwise. Dates (`YYYY-MM-DD`)
+and times of day (`HH:MM`) are in the tenant's time zone (A63); instants are UTC ending in `Z`. A `brand_id`,
+or any other id, of another tenant answers 404 `not_found`, as does an archived brand for write routes.
+
+### Calendar (`api/routes/calendar.py`, slice P2-A)
+
+```ts
+type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;                       // Monday = 0
+type WeeklyRun = { enabled: boolean; weekday: Weekday; time: string };   // default true, 4, "09:00" (A49)
+type CalendarSettings = { timezone: string | null; effective_timezone: string; weekly_run: WeeklyRun };
+type CalendarSettingsUpdate = { timezone?: string; weekly_run?: WeeklyRun };   // fields left out stay
+type Theme = { id: string; brand_id: string; name: string; pillar: string | null; starts_on: string;
+               ends_on: string; notes: string; created_at: string };
+type ThemeCreate = { brand_id: string; name: string; pillar?: string; starts_on: string; ends_on: string; notes?: string };
+type ThemeUpdate = Partial<Omit<ThemeCreate, "brand_id">>;
+type CadenceRule = { id: string; brand_id: string; channel: Channel; weekday: Weekday; time: string;
+                     format: "auto" | Format; pillar: string | null; active: boolean };
+type CadenceRuleCreate = { brand_id: string; channel: Channel; weekday: Weekday; time: string;
+                           format: "auto" | Format /* default "auto" */; pillar?: string };
+type CadenceRuleUpdate = { channel?: Channel; weekday?: Weekday; time?: string; format?: "auto" | Format;
+                           pillar?: string; active?: boolean };
+type SlotStatus = "open" | "proposed" | "accepted" | "produced" | "skipped";
+type CalendarSlot = {
+  id: string; brand_id: string; starts_at: string; local_date: string; local_time: string;
+  channel: Channel; format: "auto" | Format; pillar: string | null; origin: "cadence" | "manual";
+  status: SlotStatus; theme_id: string | null; topic: string | null; direction: Direction;
+  idea_id: string | null; post_id: string | null;
+  post_status: PostStatus | null;                // the post's status from production on
+  batch_id: string | null; error?: ErrorInfo;    // why production failed for this slot
+};
+type SlotList = { items: CalendarSlot[]; total: number; timezone: string };
+type SlotCreate = { brand_id: string; date: string; time: string; channel: Channel; format: "auto" | Format;
+                    pillar?: string; topic?: string; idea_id?: string };
+type SlotUpdate = { format?: "auto" | Format; pillar?: string; topic?: string; idea_id?: string;
+                    post_id?: string; direction?: Direction };
+```
+
+| Route | Role | Request | Response |
+|---|---|---|---|
+| `GET /api/calendar/settings` | viewer | | `CalendarSettings` |
+| `PUT /api/calendar/settings` | admin | `CalendarSettingsUpdate` | `CalendarSettings`; 422 `validation_error` for a zone that is not a known IANA name or a `time` that is not `HH:MM` |
+| `GET /api/calendar/themes` | viewer | query `brand_id`, `from?`, `to?` (themes overlapping the range) | `{items: Theme[], total}` by `starts_on` |
+| `POST /api/calendar/themes` | admin | `ThemeCreate` (name 1-120, notes ≤ 2,000; `ends_on` ≥ `starts_on`) | 201 `Theme` |
+| `PATCH /api/calendar/themes/{theme_id}` | admin | `ThemeUpdate` | `Theme`; 422 when the result ends before it starts |
+| `DELETE /api/calendar/themes/{theme_id}` | admin | | `{deleted: true}`; slots keep no reference |
+| `GET /api/calendar/cadence` | viewer | query `brand_id` | `{items: CadenceRule[], total}` by weekday, time |
+| `POST /api/calendar/cadence` | admin | `CadenceRuleCreate` | 201 `CadenceRule` |
+| `PATCH /api/calendar/cadence/{rule_id}` | admin | `CadenceRuleUpdate` | `CadenceRule`; open future slots of the rule are re-made, slots with a topic or a post stay |
+| `DELETE /api/calendar/cadence/{rule_id}` | admin | | `{deleted: true}`; its open future slots are removed |
+| `GET /api/calendar/slots` | viewer | query `brand_id`, `from`, `to` (dates, both included, at most 62 days) | `SlotList` earliest first; reading materialises the cadence slots of the range (A65); 422 for a longer or reversed range |
+| `POST /api/calendar/slots` | admin | `SlotCreate` | 201 `CalendarSlot` (origin `manual`) |
+| `PATCH /api/calendar/slots/{slot_id}` | admin | `SlotUpdate` (drag a backlog idea onto a slot = `{idea_id}`; its text becomes the topic unless one is given) | `CalendarSlot`; 409 `conflict` once the slot has a post |
+| `DELETE /api/calendar/slots/{slot_id}` | admin | | `{deleted: true}` (a cadence slot becomes `removed`, A65); 409 `conflict` when it has a post |
+
+### Ideas (`api/routes/ideas.py`, slice P2-A)
+
+```ts
+type Idea = {
+  id: string; brand_id: string; text: string; link: string | null;
+  source: "person" | "agent" | "activity" | "property" | "gap"; source_ref: string | null;
+  reason: string;                                // why the agent suggests it; "" for a person's idea
+  priority: "high" | "normal" | "low"; pinned: boolean;
+  status: "new" | "shortlisted" | "used" | "dismissed";
+  pillar: string | null; format: Format | null;
+  post_ids: string[];                            // posts made from it
+  created_by: string; created_at: string; updated_at: string;
+};
+type IdeaCreate = { brand_id: string; text: string /* 3-2000 */; link?: string; priority: "high" | "normal" | "low";
+                    pinned: boolean; pillar?: string; format?: Format };
+type IdeaUpdate = { text?: string; link?: string; priority?: ...; pinned?: boolean; status?: ...; pillar?: string;
+                    format?: Format };
+```
+
+| Route | Role | Request | Response |
+|---|---|---|---|
+| `GET /api/ideas` | viewer | query `brand_id`, `status?`, `source?`, `pinned?`, `q?` (text), `limit`, `offset` | `{items: Idea[], total}`: pinned first, then priority, then newest; `dismissed` only when `status=dismissed` |
+| `POST /api/ideas` | editor | `IdeaCreate` (source `person`) | 201 `Idea`; `pinned` and `priority` other than `normal` need admin (403) |
+| `GET /api/ideas/{idea_id}` | viewer | | `Idea` |
+| `PATCH /api/ideas/{idea_id}` | editor | `IdeaUpdate` | `Idea`; changing `pinned`, `priority` or `status` needs admin (403); an editor edits the text only of ideas they created (403 otherwise) |
+| `DELETE /api/ideas/{idea_id}` | editor (own) / admin | | `{deleted: true}`; 409 `conflict` for a `used` idea (dismiss it instead) |
+
+### Weekly batches (`api/routes/weekly_batches.py`, slice P2-B)
+
+```ts
+type TopicCandidate = { topic: string; pillar: string | null; why_now: string;
+                        origin: { kind: "idea" | "property_item" | "activity" | "strategy" | "knowledge";
+                                  id: string | null; title: string };
+                        format: Format; score: number };
+type WeeklyBatchItem = {
+  id: string; slot_id: string; starts_at: string; channel: Channel; slot_format: "auto" | Format;
+  candidate: TopicCandidate | null; alternative: TopicCandidate | null;   // null: nothing found, the slot stays open
+  decision: "pending" | "accepted" | "skipped";
+  choice: "candidate" | "alternative" | "idea" | "custom" | null;
+  topic: string | null; pillar: string | null; format: "auto" | Format; idea_id: string | null;
+  direction: Direction;
+  state: "open" | "curating" | "producing" | "produced" | "failed" | "skipped";
+  post_id: string | null; post_status: PostStatus | null; error?: ErrorInfo; note?: string;
+};
+type BatchSummary = { open_slots: number; proposed: number; unfilled: number; pinned_ideas: number;
+                      sources_used: string[]; not_connected: string[]; notes: string[] };
+type WeeklyBatchSummary = { id: string; brand_id: string; week_start: string; week_end: string;
+                            status: "proposing" | "proposed" | "producing" | "produced" | "failed";
+                            job_id: string | null; produce_job_id: string | null;
+                            counts: Record<string, number>; created_at: string; updated_at: string };
+type WeeklyBatch = WeeklyBatchSummary & { summary: BatchSummary | null; coverage: CoverageMatrix | null;
+                                          items: WeeklyBatchItem[] };
+type BatchCreate = { brand_id: string; week_start?: string };          // a Monday; the coming week when omitted
+type CurateAction = { action: "accept" | "alternative" | "idea" | "rewrite" | "direct" | "skip" | "reset";
+                      idea_id?: string /* "idea" */; topic?: string /* "rewrite", 3-2000 */;
+                      direction?: Direction /* "direct"; also with accept and rewrite */; format?: "auto" | Format };
+type BatchProduce = { item_ids?: string[] };                            // every accepted item not produced yet
+```
+
+| Route | Role | Request | Response |
+|---|---|---|---|
+| `POST /api/weekly-batches` | admin | `BatchCreate` | 202 `{batch_id, job_id}` (job `weekly_batch`); the week's batch is reused when it has no produced item; 409 `conflict` when it is `producing` or has produced items; 409 `brand_not_ready`; 409 `llm_not_configured`; 422 when `week_start` is not a Monday |
+| `GET /api/weekly-batches` | viewer | query `brand_id`, `limit`, `offset` | `{items: WeeklyBatchSummary[], total}` newest week first |
+| `GET /api/weekly-batches/{batch_id}` | viewer | | `WeeklyBatch` (items by slot time) |
+| `POST /api/weekly-batches/{batch_id}/items/{item_id}/curate` | admin | `CurateAction` | `WeeklyBatchItem`; 422 when the action lacks its field; 409 `conflict` once the item is producing or produced; 404 for an idea of another brand |
+| `POST /api/weekly-batches/{batch_id}/produce` | admin | `BatchProduce` | 202 `{job_id, post_ids}`: one `produce_post` job for all accepted items (subject `weekly_batch`); each post is a `draft` linked to its slot and idea; 409 `conflict` when nothing is accepted; 409 `llm_not_configured` |
+
+Curation per item: `accept` takes the candidate (or keeps the current topic), `alternative` takes the
+alternative, `idea` puts a backlog idea on the slot, `rewrite` sets the topic, `direct` sets creative direction,
+`skip` skips the slot, `reset` returns to the proposal. Nothing is produced before `produce`.
+
+### Review (`api/routes/review.py`, slice P2-C)
+
+```ts
+type CommentAnchor = { kind: "post" | "caption" | "slide"; channel?: Channel /* caption */;
+                       asset_id?: string /* slide */; slide_index?: number /* slide, 0-20 */ };   // A64
+type Comment = { id: string; post_id: string; parent_id: string | null; kind: "comment" | "change_request";
+                 anchor: CommentAnchor; body: string; author_sub: string; author_name: string;
+                 revision: number; resolved: boolean; resolved_by: string | null; resolved_at: string | null;
+                 created_at: string };
+type CommentCreate = { body: string /* 1-2000 */; anchor: CommentAnchor /* default {kind: "post"} */; parent_id?: string };
+type RequestChanges = { comment: string /* 3-2000 */; anchor: CommentAnchor };
+type ReviewQueueItem = PostSummary & { author_sub: string; author_name: string; submitted_at: string | null;
+                                       open_comments: number;
+                                       bulk_approvable: boolean };   // in review, every slide passes, no job running
+type BulkApprove = { post_ids: string[] /* 1-50 */ };
+type BulkApproveResult = { approved: string[]; skipped: { post_id: string; reason: string }[] };
+```
+
+| Route | Role | Request | Response |
+|---|---|---|---|
+| `GET /api/review/queue` | viewer | query `brand_id?`, `channel?`, `author?` (a `sub`), `status?` (`in_review` default, or `changes_requested`), `limit`, `offset` | `{items: ReviewQueueItem[], total}` oldest submission first; only the caller's tenant |
+| `GET /api/review/posts/{post_id}/comments` | viewer | query `include_resolved?` (default true) | `{items: Comment[], total}` oldest first (replies after their parent) |
+| `POST /api/review/posts/{post_id}/comments` | viewer | `CommentCreate` | 201 `Comment`; 422 for an anchor that names a channel the post does not have or an asset of another post; notifies (A71) |
+| `POST /api/review/comments/{comment_id}/resolve` | editor | `{resolved: boolean}` (default true; false reopens) | `Comment` |
+| `POST /api/review/posts/{post_id}/request-changes` | admin | `RequestChanges` | `PostDetail` (status `changes_requested`; the comment stored as `change_request`; audit and revision `status`); 409 `conflict` unless `in_review` or while a job runs; 422 without a comment; notifies the author |
+| `POST /api/review/bulk-approve` | admin | `BulkApprove` | `BulkApproveResult`: each post is approved through the same rules as `POST /api/posts/{id}/status` without an override; a post that is not in review, has a failed check or a running job is skipped with the reason; other tenants' ids are skipped as "not found" |
+
+Approving one post stays `POST /api/posts/{id}/status` with `{"status": "approved"}`.
+
+### Notifications (`api/routes/notifications.py`, slice P2-C)
+
+```ts
+type Notification = { id: string; kind: "submitted" | "changes_requested" | "approved" | "commented" | "batch_proposed";
+                      subject_type: "post" | "weekly_batch"; subject_id: string; title: string; body: string;
+                      actor_name: string; read: boolean; created_at: string };
+type MarkRead = { ids?: string[] /* 1-100 */; all: boolean };          // exactly one of the two
+```
+
+| Route | Role | Request | Response |
+|---|---|---|---|
+| `GET /api/notifications` | viewer | query `unread?` (default false = all), `limit`, `offset` | `{items: Notification[], total}` of the caller only, newest first |
+| `GET /api/notifications/unread-count` | viewer | | `{unread: number}` |
+| `POST /api/notifications/read` | viewer | `MarkRead` | `{marked: number}`; ids of other people's notifications are ignored |
+
+> **Assumed (A71):** recipients: `submitted` → every admin seen in the tenant (`app_user` with role admin);
+> `changes_requested` and `approved` → the post's author (`created_by`); `commented` → the author and everyone
+> who commented on the post before; `batch_proposed` → every admin. The actor is never notified of their own
+> action. Recipients are resolved when the event happens.
+
+### Properties (`api/routes/properties.py`, slice P2-D)
+
+```ts
+type Property = { id: string; brand_id: string; kind: "website" | "blog" | "linkedin" | "x" | "instagram";
+                  name: string; url: string; feed_url: string | null;
+                  status: "pending" | "reading" | "ready" | "failed"; error: string | null;
+                  last_read_at: string | null; last_good_read_at: string | null; item_count: number;
+                  job_id?: string /* a read in progress */; created_at: string };
+type PropertyCreate = { brand_id: string; kind: Property["kind"]; url: string; name?: string; feed_url?: string };
+type PropertyUpdate = { name?: string; url?: string; feed_url?: string };
+type PropertyItem = { id: string; property_id: string; url: string | null; title: string;
+                      published_at: string | null;
+                      origin: "sitemap" | "feed" | "link" | "paste" | "csv" | "publication";
+                      chars: number; preview: string; topics: string[]; pillar: string | null;
+                      format: Format | null; post_ids: string[] /* posts made from it */; candidate_count: number };
+type PropertyItemDetail = PropertyItem & { text: string };
+type HistoryImport = { format: "paste" | "csv"; text: string };                        // A68
+type ImportResult = { imported: number; skipped_duplicates: number; errors: { line: number; message: string }[] };
+type RepurposeRequest = { notes?: string; allow_video: boolean /* default false */ };
+type RepurposeCandidate = { id: string; item_id: string; point: string; passage: string /* verbatim */;
+                            format: Format; slide_points: string[]; status: "new" | "picked" | "dismissed";
+                            idea_id: string | null; post_id: string | null; created_at: string };
+type CandidatePick = { to: "idea" | "post"; format?: Format; channels?: Channel[] /* required for "post" */;
+                       direction?: Direction };
+type CandidatePicked = { candidate: RepurposeCandidate; idea_id?: string; post_id?: string; job_id?: string };
+type CoverageCell = { pillar: string | null; channel: Channel; format: Format; count_30: number; count_90: number;
+                      target_30: number; target_90: number };
+type CoverageGap = { pillar: string; channel: Channel; format: Format; window: 30 | 90; count: number;
+                     target: number; missing: number };
+type CoverageMatrix = { brand_id: string; as_of: string; pillars: string[]; cells: CoverageCell[];
+                        gaps: CoverageGap[] /* largest first */ };
+type GapIdeasRequest = { brand_id: string; max_ideas: number /* 1-5, default 5 */ };
+```
+
+| Route | Role | Request | Response |
+|---|---|---|---|
+| `GET /api/properties/coverage` | viewer | query `brand_id`, `as_of?` (a date; today when omitted) | `CoverageMatrix` (A67), counted by code |
+| `POST /api/properties/gaps` | editor | `GapIdeasRequest` | 202 `{job_id}` (job `gap_ideas`): at most `max_ideas` ideas of source `gap` enter the backlog; 409 `llm_not_configured`; 409 `conflict` when there is no gap |
+| `GET /api/properties` | viewer | query `brand_id` | `{items: Property[], total}` |
+| `POST /api/properties` | admin | `PropertyCreate` | 201 `Property`; a website or blog starts its first read (`job_id`); 409 `conflict` on a duplicate address for the brand; 422 `source_blocked` for a private address |
+| `GET /api/properties/{property_id}` | viewer | | `Property` |
+| `PATCH /api/properties/{property_id}` | admin | `PropertyUpdate` | `Property` |
+| `DELETE /api/properties/{property_id}` | admin | | `{deleted: true}` (items, chunks and candidates go with it; posts keep their link id) |
+| `POST /api/properties/{property_id}/read` | editor | | 202 `{job_id}` (job `property_refresh`); 409 `conflict` for a social account ("Social accounts are not read. Import their history instead.") or while a read runs |
+| `POST /api/properties/{property_id}/links` | editor | `{urls: string[]}` (1-50, same site) | 202 `{job_id}`: reads exactly these pages; 409 for a social account |
+| `POST /api/properties/{property_id}/history` | editor | `HistoryImport` | 200 `ImportResult`: synchronous; a malformed line is reported with its line number and the rest is imported; duplicates (same hash) are counted, not added; 409 `conflict` for a website or blog |
+| `GET /api/properties/{property_id}/items` | viewer | query `q?`, `limit`, `offset` | `{items: PropertyItem[], total}` newest first |
+| `GET /api/properties/{property_id}/items/{item_id}` | viewer | | `PropertyItemDetail` |
+| `DELETE /api/properties/{property_id}/items/{item_id}` | editor | | `{deleted: true}` |
+| `POST /api/properties/{property_id}/items/{item_id}/repurpose` | editor | `RepurposeRequest` | 202 `{job_id}` (job `repurpose_item`); 409 `llm_not_configured`; 409 `conflict` for an item with no text |
+| `GET /api/properties/{property_id}/items/{item_id}/candidates` | viewer | query `status?` | `{items: RepurposeCandidate[], total}` |
+| `POST /api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/pick` | editor | `CandidatePick` | `CandidatePicked`: `to: "idea"` adds an idea (source `property`, `source_ref` the item); `to: "post"` creates a post linked to the item (its only fact source, A69) and starts `produce_post` (`job_id`); 409 when already picked; 409 `brand_not_ready`, `llm_not_configured` |
+| `POST /api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/dismiss` | editor | | `RepurposeCandidate` |
+
+`GET /api/properties/coverage` and `POST /api/properties/gaps` are declared before `/api/properties/{property_id}`
+so their literal paths win.
+
+> **Assumed (A67):** coverage and gap suggestions belong to properties (slice P2-D); planning reads the same
+> function. Counts per (pillar, channel, format) over the last 30 and 90 days (tenant zone, `as_of` included):
+> every post of the brand that is not archived and not a failed draft, by `created_at` and `post.pillar` (no
+> pillar → `null` row), plus social history items (`property_item` with a `format`, by `published_at`).
+> Targets: for each active cadence rule, the slots it yields in the window (format `auto` counts as `image`,
+> A04), split over the profile's pillars by their `share` (pillars without a share split the rest evenly). A gap
+> is a cell with a pillar whose count is below its target; `missing = target − count`; gaps are sorted by
+> `missing`, then the 30-day window first.
+
+> **Assumed (A68):** pasted history separates posts with a line holding only `---`; a post whose first line is a
+> date (`YYYY-MM-DD`) takes it as its date, and a line that is only a URL is its link. CSV needs a header with
+> `date` and `text` and may have `link` and `format`; line numbers count the header as line 1. Each property
+> keeps at most 2,000 history items.
+
+### Brand memory (`api/routes/memory.py`, slice P2-E)
+
+```ts
+type MemoryNote = { id: string; brand_id: string; kind: "preference" | "what_works"; text: string;
+                    evidence: { summary: string; count: number; total: number; post_ids: string[] };
+                    enabled: boolean; origin: "learned" | "edited"; created_at: string; updated_at: string };
+type MemoryNoteUpdate = { text?: string /* 3-500 */; enabled?: boolean };
+```
+
+| Route | Role | Request | Response |
+|---|---|---|---|
+| `GET /api/brands/{brand_id}/memory` | viewer | query `kind?`, `enabled?` | `{items: MemoryNote[], total}` (enabled first, newest first) |
+| `PATCH /api/brands/{brand_id}/memory/{note_id}` | admin | `MemoryNoteUpdate` | `MemoryNote`; a new text sets `origin` to `edited` |
+| `DELETE /api/brands/{brand_id}/memory/{note_id}` | admin | | `{deleted: true}` |
+| `POST /api/brands/{brand_id}/memory/learn` | admin | | 202 `{job_id}` (job `learn_notes`); 409 `conflict` when the brand has no approved post or a learning run is in progress; 409 `llm_not_configured` |
+
+A note learned again with the same text keeps its switch; an `edited` note is never overwritten by learning.
+
+### Phase 2 jobs
+
+| Kind | Input | Result | Subject | Steps |
+|---|---|---|---|---|
+| `weekly_batch` | `{"batch_id": str}` | `{"batch_id", "proposed", "unfilled"}` | `weekly_batch` | collect, coverage, candidates, rank, assign |
+| `gap_ideas` | `{"brand_id": str, "max_ideas": int}` | `{"idea_ids": [str]}` | `brand` | coverage, gaps |
+| `property_refresh` | `{"property_id": str, "urls": [str] \| null}` | `{"property_id", "added", "updated", "unchanged"}` | `property` | fetch, extract, index |
+| `repurpose_item` | `{"item_id": str, "notes": str \| null, "allow_video": bool}` | `{"item_id", "candidate_ids": [str]}` | `property_item` | read, atomise, verify |
+| `learn_notes` | `{"brand_id": str}` | `{"note_ids": [str], "pairs": int}` | `brand` | collect, learn, save |
+
+A batch is produced by the ordinary `produce_post` job (`{"post_ids": [...]}`, subject `weekly_batch`); a post
+it produces counts as "working" through `post.job_id`.
+
 ## Later phases (route groups; shapes fixed by each phase's contracts slice)
 
 | Phase | Routes |
 |---|---|
-| 2 | `/api/calendar` (themes, cadence rules, slots by date range), `/api/ideas`, `/api/weekly-batches` (propose, curate, produce), `/api/review` (queue, comments, request changes), `/api/notifications`, `/api/properties` (and items, repurpose, gaps), `/api/brands/{id}/memory` |
 | 3 | `/auth/zer0/start`, `/auth/zer0/callback`, `/auth/logout`, `POST /mcp`, `/api/connections` (states, refresh) |
 | 4 | `/api/channel-accounts` (handle, page address and posting mode `manual` or `publisher` per brand and channel), `/api/publications` (schedule, cancel, mark as published with the live URL, retry a failed hand-off, switch to ready-to-post), `/api/performance` (per post, per channel, manual entry, CSV import, refresh from the performance source); `Session` gains `publisher` and `performance_source`. No route talks to a network: automatic posting goes only through the `Publisher` interface |
 | 5 | `/internal/jobs/{id}/run`, `/internal/tick` (bearer `CONTENT0_INTERNAL_TOKEN`) |

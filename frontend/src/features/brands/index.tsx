@@ -14,6 +14,7 @@ import { DesignEditor } from "./DesignEditor";
 import { ExtractPanel } from "./ExtractPanel";
 import { FontsLogos, ReadinessList } from "./FontsLogos";
 import type { Draft } from "./model";
+import { BrandMemory } from "./memory";
 import { cleanDesign, cleanProfile, draftChanged, formatWhen, makeDraft } from "./model";
 import { ProfileEditor } from "./ProfileEditor";
 import { ProposalDiff } from "./ProposalDiff";
@@ -410,6 +411,7 @@ function BrandBody({ brand }: { brand: BrandDetail }) {
         {tab === "fonts" ? <FontsLogos brand={brand} design={brand.design_system} /> : null}
         {tab === "versions" ? <VersionsTab brand={brand} /> : null}
       </div>
+      <BrandMemory brand={brand} />
     </div>
   );
 }

@@ -199,9 +199,12 @@ def get_job(ctx: TenantContext, job_id: str) -> JobView:
         return job_view(job)
 
 
+JOB_SUBJECT_TYPES = ("brand", "post", "weekly_batch", "property", "property_item")
+
+
 def job_view(job: Job) -> JobView:
     subject = None
-    if job.subject_type in ("brand", "post") and job.subject_id:
+    if job.subject_type in JOB_SUBJECT_TYPES and job.subject_id:
         subject = JobSubject(type=job.subject_type, id=job.subject_id)  # type: ignore[arg-type]
     return JobView(
         id=job.id, kind=job.kind, status=job.status,  # type: ignore[arg-type]

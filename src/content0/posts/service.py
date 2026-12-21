@@ -8,6 +8,7 @@ change to the content of an approved post returns it to ``draft`` (A13).
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -23,6 +24,7 @@ from content0.contracts.api import (
     PostCreate,
     PostDetail,
     PostJob,
+    PostOrigin,
     PostPatch,
     PostSummary,
     RegenerateBody,
@@ -69,6 +71,7 @@ from content0.errors import AppError, Conflict, Forbidden, NotFound, ValidationF
 from content0.jobs import runner
 from content0.llm.client import LLMNotConfigured
 from content0.logging import get_logger
+from content0.posts.origin import link_origin, origin_of
 from content0.posts.revisions import WORKING_MESSAGE, record_revision
 from content0.preflight.spec_check import check_spec
 from content0.render.export import FFMPEG_MISSING_REASON, ffmpeg_path
@@ -99,7 +102,14 @@ def post_row(session: Session, post_id: str) -> Post:
 
 
 def is_working(session: Session, ctx: TenantContext, post_id: str) -> bool:
-    return runner.active_job_id(ctx, "post", post_id, session) is not None
+    """A job is queued or running on the post: one whose subject is the post, or the job named by
+    ``post.job_id`` (a batch job that produces several posts has the batch as its subject)."""
+    if runner.active_job_id(ctx, "post", post_id, session) is not None:
+        return True
+    job_id = session.scalar(select(Post.job_id).where(Post.id == post_id))
+    if not job_id:
+        return False
+    return session.scalar(select(Job.id).where(Job.id == job_id, Job.status.in_(("queued", "running")))) is not None
 
 
 def refuse_while_working(session: Session, ctx: TenantContext, post_id: str) -> None:
@@ -236,6 +246,62 @@ def create_post(ctx: TenantContext, body: PostCreate) -> tuple[str, str]:
         post.job_id = job_id
     runner.dispatch(job_id)
     return post_id, job_id
+
+
+@dataclass(frozen=True)
+class NewPost:
+    """One post to create from a slot, an idea or a property item (Phase 2): the create body, where it came
+    from, and the content pillar it serves."""
+
+    body: PostCreate
+    origin: PostOrigin | None = None
+    pillar: str | None = None
+
+
+def create_linked_posts(ctx: TenantContext, items: list[NewPost], *,
+                        subject: tuple[str, str] | None = None) -> tuple[list[str], str]:
+    """(post_ids, job_id): one ``draft`` row per item, linked to its origin (``posts/origin.py``), and ONE
+    ``produce_post`` job for all of them, so the pipeline batches their model calls (agent.md › Weekly
+    planning). Every item is validated before any row is written; nothing is created when one is invalid.
+    ``subject``: the job's subject, e.g. ``("weekly_batch", id)``; the only post when there is one."""
+    require_role(ctx, "editor")
+    if not items:
+        raise ValidationFailed("There is nothing to produce.")
+    _require_llm()
+    bundles: dict[str, BrandBundle] = {}
+    with tenant_session(ctx) as session:
+        for item in items:
+            brand = session.get(Brand, item.body.brand_id)
+            if brand is None or brand.archived_at is not None:
+                raise NotFound("This brand does not exist.")
+    for item in items:
+        if item.body.brand_id not in bundles:
+            bundles[item.body.brand_id] = brand_service.load_bundle(ctx, item.body.brand_id)
+        _require_video(item.body.format)
+    with tenant_session(ctx) as session:
+        rows: list[Post] = []
+        for item in items:
+            body, bundle = item.body, bundles[item.body.brand_id]
+            direction = body.direction or Direction()
+            issues = _direction_issues(session, bundle, direction, list(body.channels))
+            if issues:
+                raise _invalid(issues)
+            post = Post(brand_id=body.brand_id, brand_version_id=bundle.version_id, title=_title_from(body.topic),
+                        topic=body.topic, requested_format=body.format,
+                        format="image" if body.format == "auto" else body.format, channels=list(body.channels),
+                        direction=_dump_direction(direction), status="draft", created_by=ctx.actor.sub)
+            session.add(post)
+            session.flush()
+            link_origin(session, post, item.origin, pillar=item.pillar)
+            rows.append(post)
+        post_ids = [row.id for row in rows]
+        if subject is None and len(rows) == 1:
+            subject = ("post", post_ids[0])
+        job_id = runner.enqueue(session, ctx, "produce_post", {"post_ids": post_ids}, subject=subject)
+        for row in rows:
+            row.job_id = job_id
+    runner.dispatch(job_id)
+    return post_ids, job_id
 
 
 def regenerate(ctx: TenantContext, post_id: str, body: RegenerateBody) -> str:
@@ -411,7 +477,7 @@ def _summary_fields(session: Session, ctx: TenantContext, post: Post, selected: 
         "channels": [channel for channel in (post.channels or []) if channel in CHANNELS], "status": post.status,
         "thumbnail": thumbnail, "preflight": preflight,
         "flags_count": sum(len(row.flags or []) for row in captions), "working": working,
-        "created_at": post.created_at, "updated_at": post.updated_at,
+        "origin": origin_of(post), "created_at": post.created_at, "updated_at": post.updated_at,
     }
 
 
@@ -444,6 +510,8 @@ def post_detail(session: Session, ctx: TenantContext, post: Post) -> PostDetail:
     active_id = runner.active_job_id(ctx, "post", post.id, session)
     job_row = session.get(Job, active_id or post.job_id) if (active_id or post.job_id) else None
     job = PostJob(id=job_row.id, kind=job_row.kind, status=job_row.status) if job_row is not None else None  # type: ignore[arg-type]
+    if active_id is None and job_row is not None and job_row.status in ("queued", "running"):
+        active_id = job_row.id                  # a batch job producing this post among others
 
     try:
         direction = Direction.model_validate(post.direction or {})

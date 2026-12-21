@@ -11,11 +11,28 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from content0.contracts import api, base, brand, design_system, jobs, preflight, production, specs
+from content0.contracts import (
+    api,
+    base,
+    brand,
+    calendar,
+    design_system,
+    jobs,
+    memory,
+    planning,
+    preflight,
+    production,
+    properties,
+    review,
+    specs,
+)
 from content0.contracts.base import ApiModel
 
 TYPES_TS = Path(__file__).resolve().parents[3] / "frontend" / "src" / "api" / "types.ts"
-MODULES = (api, design_system, brand, specs, production, jobs, preflight, base)
+MODULES = (api, design_system, brand, specs, production, jobs, preflight, base,
+           calendar, planning, review, properties, memory)          # Phase 2
+# Modules whose every HTTP shape (ApiModel) must have its object type in types.ts.
+API_MODULES = (api, calendar, planning, review, properties, memory)
 
 # TypeScript name -> the model it mirrors, where the names differ.
 RENAMED: dict[str, type[BaseModel]] = {
@@ -100,20 +117,26 @@ def test_every_api_model_is_mirrored_in_types_ts() -> None:
     mirrored = set(objects) | {name for name, model in RENAMED.items() if model.__name__ != name}
     renamed_models = {model.__name__ for model in RENAMED.values()}
     missing = []
-    for name, value in vars(api).items():
-        if not (isinstance(value, type) and issubclass(value, BaseModel)) or value.__module__ != api.__name__:
-            continue
-        if name in NOT_MIRRORED or name in mirrored or name in renamed_models:
-            continue
-        missing.append(name)
+    for module in API_MODULES:
+        for name, value in vars(module).items():
+            if not (isinstance(value, type) and issubclass(value, BaseModel)) or value.__module__ != module.__name__:
+                continue
+            if module is not api and not issubclass(value, ApiModel):
+                continue                                   # internal contracts (e.g. TenantSettings, IdeaDraft)
+            if name in NOT_MIRRORED or name in mirrored or name in renamed_models:
+                continue
+            missing.append(f"{module.__name__}.{name}")
     assert missing == []
 
 
 def test_union_types_of_the_api_are_declared() -> None:
     text = TYPES_TS.read_text(encoding="utf-8")
     for name in ("SourceCreate", "ReferenceCreate", "ColorRule", "Visual", "AnySpec", "Role", "Channel", "Format",
-                 "PostStatus", "ProvenanceMap", "ImageSpec"):
+                 "PostStatus", "ProvenanceMap", "ImageSpec", "Weekday", "SlotStatus", "IdeaSource", "IdeaStatus",
+                 "BatchStatus", "ItemState", "CurateActionKind", "AnchorKind", "NotificationKind", "PropertyKind",
+                 "CandidateStatus", "MemoryKind"):
         assert re.search(rf"^export type {name}\b", text, re.M), name
-    for literal in ('"draft" | "in_review" | "approved"', '"linkedin" | "x" | "instagram"',
+    for literal in ('"draft" | "in_review" | "changes_requested" | "approved" | "archived"',
+                    '"linkedin" | "x" | "instagram"',
                     '"shorter" | "punchier" | "proof" | "cta" | "less_salesy" | "story"'):
         assert literal in text

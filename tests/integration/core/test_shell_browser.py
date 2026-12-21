@@ -16,6 +16,9 @@ from scripts.boot_check import REPO_ROOT, Server, running_server
 pytestmark = pytest.mark.browser
 
 NAV = ["create", "library", "brand", "calendar", "review", "properties", "performance", "connections"]
+# Phase 2 screens show their placeholder (a stub page) until their slice replaces it with the real screen,
+# whose root carries data-testid "<key>-page" and the same heading (ui.md › Later phases).
+PHASE2_SCREENS = {"calendar", "review", "properties"}
 STUBS = {
     "calendar": ("Calendar", "Themes, cadence, slots and the weekly batch.", "Coming in phase 2"),
     "review": ("Review", "The review queue for the content head.", "Coming in phase 2"),
@@ -29,7 +32,8 @@ SCREENS = {"/setup": "setup-wizard", "/create": "empty-state", "/library": "libr
 # An id that does not exist: the screen says so. The API's 404 for exactly that id is what Chrome reports.
 UNKNOWN = {"/posts/po_x": ("post-not-found", "/api/posts/po_x"), "/brands/br_x": ("brand-error", "/api/brands/br_x")}
 REAL_SCREEN = ", ".join(f"[data-testid={name}]" for name in ("stub-page", "setup-wizard", "empty-state",
-                                                             "library-empty"))
+                                                             "library-empty", "calendar-page", "review-page",
+                                                             "properties-page"))
 
 
 @pytest.fixture(scope="module")
@@ -90,6 +94,11 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
 
             for key, (title, text, phase) in STUBS.items():
                 page.get_by_test_id("sidebar").get_by_test_id(f"nav-{key}").click()
+                if key in PHASE2_SCREENS:
+                    screen = page.locator(f"[data-testid=stub-page], [data-testid={key}-page]").first
+                    expect(screen.get_by_role("heading", name=title).first).to_be_visible()
+                    if screen.get_attribute("data-testid") != "stub-page":
+                        continue                                   # the real screen of a Phase 2 slice
                 stub = page.get_by_test_id("stub-page")
                 expect(stub.get_by_role("heading", name=title)).to_be_visible()
                 expect(stub).to_contain_text(text)

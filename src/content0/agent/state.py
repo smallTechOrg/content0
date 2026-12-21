@@ -10,6 +10,7 @@ from content0.contracts.base import Channel, ErrorInfo
 from content0.contracts.brand import BrandBundle, ExamplePost
 from content0.contracts.preflight import PreflightReport, SpecViolation
 from content0.contracts.production import CaptionDraft, PostRequest
+from content0.contracts.properties import AlreadySaid
 from content0.contracts.render import RenderedStill, RenderedVideo
 from content0.contracts.specs import AnySpec
 from content0.deps import Deps
@@ -125,6 +126,10 @@ class PostState:
     facts: list[Fact] = field(default_factory=list)       # [K1..] knowledge hits, [R1..] references
     examples: list[ExamplePost] = field(default_factory=list)
     used_hooks: list[str] = field(default_factory=list)
+    # Phase 2 (empty until their slices land, and then prompts are exactly as in Phase 1):
+    notes: list[str] = field(default_factory=list)                  # learned brand notes (agent.learning)
+    approved: list[ExamplePost] = field(default_factory=list)       # approved posts as examples (agent.learning)
+    already_said: list[AlreadySaid] = field(default_factory=list)   # facts [S..] (properties.context)
     warnings: list[str] = field(default_factory=list)
     plan: PlanDraft | None = None
     captions: dict[Channel, CaptionDraft] = field(default_factory=dict)

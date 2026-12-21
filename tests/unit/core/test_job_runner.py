@@ -22,17 +22,22 @@ def install(monkeypatch: pytest.MonkeyPatch, handler, kind: str = "render_post")
     monkeypatch.setitem(registry.HANDLERS, kind, handler)
 
 
-def test_the_registry_names_a_handler_for_every_phase_1_job_kind() -> None:
+def test_the_registry_names_a_handler_for_every_phase_1_and_phase_2_job_kind() -> None:
     assert registry.HANDLERS == {
         "brand_extract": "content0.brands.jobs:handle_brand_extract",
         "produce_post": "content0.agent.jobs:handle_produce_post",
         "refine_post": "content0.agent.jobs:handle_refine_post",
         "render_post": "content0.agent.jobs:handle_render_post",
+        "weekly_batch": "content0.agent.planning.jobs:handle_weekly_batch",
+        "property_refresh": "content0.properties.jobs:handle_property_refresh",
+        "repurpose_item": "content0.properties.jobs:handle_repurpose_item",
+        "gap_ideas": "content0.properties.jobs:handle_gap_ideas",
+        "learn_notes": "content0.agent.learning.jobs:handle_learn_notes",
     }
     for kind in registry.HANDLERS:
         assert callable(registry.resolve(kind))
     with pytest.raises(KeyError):
-        registry.resolve("weekly_batch")
+        registry.resolve("publish_post")
 
 
 def test_a_job_runs_inline_with_steps_result_and_usage(monkeypatch: pytest.MonkeyPatch, alpha: TenantContext) -> None:

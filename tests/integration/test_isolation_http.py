@@ -40,6 +40,42 @@ SECRET = "zebraquartz"                       # a word only alpha's material cont
 ALPHA_BRAND = "Alpha Confidential"
 NOT_API = {"/api/openapi.json", "/api/docs", "/api/{path:path}"}
 
+# TEMPORARY (slice P2-0): the Phase 2 routes are mounted with their final paths and roles and answer 501
+# `not_built` until their slices land, so they have no isolation probe yet. P2-I replaces this allowance with
+# real probes (alpha's calendar, ideas, batches, comments, notifications, properties, items and notes) and
+# deletes it. Exactly the new routes: nothing else may hide here.
+PHASE2_PENDING_ROUTES: frozenset[tuple[str, str]] = frozenset({
+    ("GET", "/api/calendar/settings"), ("PUT", "/api/calendar/settings"),
+    ("GET", "/api/calendar/themes"), ("POST", "/api/calendar/themes"),
+    ("PATCH", "/api/calendar/themes/{theme_id}"), ("DELETE", "/api/calendar/themes/{theme_id}"),
+    ("GET", "/api/calendar/cadence"), ("POST", "/api/calendar/cadence"),
+    ("PATCH", "/api/calendar/cadence/{rule_id}"), ("DELETE", "/api/calendar/cadence/{rule_id}"),
+    ("GET", "/api/calendar/slots"), ("POST", "/api/calendar/slots"),
+    ("PATCH", "/api/calendar/slots/{slot_id}"), ("DELETE", "/api/calendar/slots/{slot_id}"),
+    ("GET", "/api/ideas"), ("POST", "/api/ideas"), ("GET", "/api/ideas/{idea_id}"),
+    ("PATCH", "/api/ideas/{idea_id}"), ("DELETE", "/api/ideas/{idea_id}"),
+    ("POST", "/api/weekly-batches"), ("GET", "/api/weekly-batches"), ("GET", "/api/weekly-batches/{batch_id}"),
+    ("POST", "/api/weekly-batches/{batch_id}/items/{item_id}/curate"),
+    ("POST", "/api/weekly-batches/{batch_id}/produce"),
+    ("GET", "/api/review/queue"), ("GET", "/api/review/posts/{post_id}/comments"),
+    ("POST", "/api/review/posts/{post_id}/comments"), ("POST", "/api/review/comments/{comment_id}/resolve"),
+    ("POST", "/api/review/posts/{post_id}/request-changes"), ("POST", "/api/review/bulk-approve"),
+    ("GET", "/api/notifications"), ("GET", "/api/notifications/unread-count"), ("POST", "/api/notifications/read"),
+    ("GET", "/api/properties/coverage"), ("POST", "/api/properties/gaps"),
+    ("GET", "/api/properties"), ("POST", "/api/properties"), ("GET", "/api/properties/{property_id}"),
+    ("PATCH", "/api/properties/{property_id}"), ("DELETE", "/api/properties/{property_id}"),
+    ("POST", "/api/properties/{property_id}/read"), ("POST", "/api/properties/{property_id}/links"),
+    ("POST", "/api/properties/{property_id}/history"), ("GET", "/api/properties/{property_id}/items"),
+    ("GET", "/api/properties/{property_id}/items/{item_id}"),
+    ("DELETE", "/api/properties/{property_id}/items/{item_id}"),
+    ("POST", "/api/properties/{property_id}/items/{item_id}/repurpose"),
+    ("GET", "/api/properties/{property_id}/items/{item_id}/candidates"),
+    ("POST", "/api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/pick"),
+    ("POST", "/api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/dismiss"),
+    ("GET", "/api/brands/{brand_id}/memory"), ("PATCH", "/api/brands/{brand_id}/memory/{note_id}"),
+    ("DELETE", "/api/brands/{brand_id}/memory/{note_id}"), ("POST", "/api/brands/{brand_id}/memory/learn"),
+})
+
 
 # --- which routes exist ---------------------------------------------------------------------------------------
 
@@ -330,7 +366,10 @@ def test_beta_cannot_reach_anything_of_alpha_on_any_route(
     calls_before = len(llm.calls)
 
     table = probes(a, b)
-    mounted = api_operations(app)
+    every = api_operations(app)
+    assert len(PHASE2_PENDING_ROUTES) == 54 and PHASE2_PENDING_ROUTES <= every
+    assert not PHASE2_PENDING_ROUTES & set(table), "a probed route is still listed as pending"
+    mounted = every - PHASE2_PENDING_ROUTES
     assert len(mounted) >= 50
     assert mounted - set(table) == set(), f"mounted routes with no isolation probe: {sorted(mounted - set(table))}"
     assert set(table) - mounted == set(), f"probes for routes that are not mounted: {sorted(set(table) - mounted)}"

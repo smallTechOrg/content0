@@ -11,9 +11,22 @@ import { Badge, Spinner, useToast } from "../../ui";
 const CHANNEL_NAMES: Record<Channel, string> = { linkedin: "LinkedIn", x: "X", instagram: "Instagram" };
 export const ALL_CHANNELS: Channel[] = ["linkedin", "x", "instagram"];
 const FORMAT_NAMES: Record<RequestFormat, string> = { auto: "Auto", image: "Image", carousel: "Carousel", video: "Video" };
-const STATUS_NAMES: Record<PostStatus, string> = { draft: "Draft", in_review: "In review", approved: "Approved" };
-const STATUS_TONES: Record<PostStatus, BadgeTone> = { draft: "neutral", in_review: "info", approved: "success" };
-export const ALL_STATUSES: PostStatus[] = ["draft", "in_review", "approved"];
+const STATUS_NAMES: Record<PostStatus, string> = {
+  draft: "Draft",
+  in_review: "In review",
+  changes_requested: "Changes requested",
+  approved: "Approved",
+  archived: "Archived",
+};
+const STATUS_TONES: Record<PostStatus, BadgeTone> = {
+  draft: "neutral",
+  in_review: "info",
+  changes_requested: "warning",
+  approved: "success",
+  archived: "neutral",
+};
+// The library's status filter; archived posts are listed only when this filter asks for them (A70).
+export const ALL_STATUSES: PostStatus[] = ["draft", "in_review", "changes_requested", "approved", "archived"];
 export const ALL_FORMATS: Format[] = ["image", "carousel", "video"];
 
 export function channelName(channel: Channel): string {

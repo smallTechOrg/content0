@@ -1,5 +1,5 @@
-"""``system_session``: no tenant filter. Only for the tenant table, job claiming, stale-job recovery,
-the web-session lookup (Phase 3) and the health probe. A unit test pins its callers."""
+"""``system_session``: no tenant filter. Only for the tenant table (its row and its settings), job claiming,
+stale-job recovery, the web-session lookup (Phase 3) and the health probe. A unit test pins its callers."""
 
 from __future__ import annotations
 
@@ -59,6 +59,27 @@ def list_tenants() -> list[str]:
 
     with system_session() as session:
         return list(session.scalars(select(Tenant.slug).order_by(Tenant.slug)))
+
+
+def read_tenant_settings(slug: str) -> dict:
+    """The raw ``tenant.settings`` JSON of one tenant (``tenancy/settings.py`` validates it)."""
+    from content0.db.models import Tenant
+
+    ensure_tenant(slug)
+    with system_session() as session:
+        row = session.get(Tenant, slug)
+        return dict(row.settings or {}) if row is not None else {}
+
+
+def write_tenant_settings(slug: str, settings: dict) -> None:
+    """Replace ``tenant.settings`` of one tenant (validated by ``tenancy/settings.py``)."""
+    from content0.db.models import Tenant
+
+    ensure_tenant(slug)
+    with system_session() as session:
+        row = session.get(Tenant, slug)
+        if row is not None:
+            row.settings = dict(settings)
 
 
 def ping() -> bool:

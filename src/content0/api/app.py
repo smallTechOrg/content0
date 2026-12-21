@@ -14,27 +14,36 @@ from content0.api.errors import install_error_handlers
 from content0.api.routes import (
     brand_assets,
     brands,
+    calendar,
     extraction,
     files,
     health,
+    ideas,
     jobs,
+    memory,
+    notifications,
     posts,
+    properties,
     references,
+    review,
     session,
     sources,
     usage,
+    weekly_batches,
 )
 from content0.api.spa import install_spa
 from content0.config import Settings, check_startup, get_settings
 from content0.deps import get_deps
 from content0.errors import NotFound
 from content0.ids import new_id
-from content0.jobs import runner
+from content0.jobs import runner, schedule
 from content0.logging import bind_request, clear_context, configure_logging, get_logger
 
 log = get_logger(__name__)
 
-API_ROUTERS = (session, jobs, files, usage, brands, sources, brand_assets, extraction, posts, references)
+API_ROUTERS = (session, jobs, files, usage, brands, sources, brand_assets, extraction, posts, references,
+               # Phase 2 (contracts slice P2-0; each owning slice replaces the 501 bodies)
+               calendar, ideas, weekly_batches, review, notifications, properties, memory)
 SWEEP_SECONDS = 300
 
 
@@ -45,6 +54,10 @@ def _start_sweeper(stop: threading.Event) -> threading.Thread:
                 runner.fail_stale_jobs()
             except Exception as exc:  # pragma: no cover - keep the sweeper alive
                 log.warning("sweep_failed", error=type(exc).__name__)
+            try:
+                schedule.tick()           # weekly batch, daily property read, weekly learning (A66)
+            except Exception as exc:  # pragma: no cover - keep the sweeper alive
+                log.warning("schedule_failed", error=type(exc).__name__)
 
     thread = threading.Thread(target=loop, name="content0-sweeper", daemon=True)
     thread.start()

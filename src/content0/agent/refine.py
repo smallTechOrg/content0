@@ -76,7 +76,8 @@ def _load(ctx: TenantContext, post_id: str) -> tuple[PostState, list[_AssetRow]]
         requested = post.requested_format if post.requested_format in ("auto", "image", "carousel", "video") \
             else "auto"
         request = PostRequest(post_id=post.id, brand_id=post.brand_id, topic=post.topic, channels=channels,
-                              format=requested, direction=direction)  # type: ignore[arg-type]
+                              format=requested, direction=direction,  # type: ignore[arg-type]
+                              property_item_id=post.property_item_id)
         stored = post.plan if isinstance(post.plan, dict) else {}
         attribution = stored.get("attribution") if isinstance(stored.get("attribution"), dict) else {}
         plan = PlanDraft(key_message=str(stored.get("key_message") or ""), angle=str(stored.get("angle") or ""),

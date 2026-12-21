@@ -5,6 +5,7 @@ from __future__ import annotations
 import anyio
 from sqlalchemy import select
 
+from content0.agent.learning import notes as learning
 from content0.agent.state import Fact, PostState, Run
 from content0.brands import knowledge
 from content0.brands.textio import body_to_text, safe_fetch
@@ -16,6 +17,7 @@ from content0.db.session import tenant_session
 from content0.design.defaults import size_for_channel
 from content0.errors import AppError
 from content0.logging import get_logger
+from content0.properties import context as properties
 from content0.tenancy.context import TenantContext
 
 log = get_logger(__name__)
@@ -26,20 +28,46 @@ REFERENCE_CHARS = 6000          # of one reference kept as a fact
 MAX_REFERENCES = 6
 
 
+ITEM_UNREADABLE = ("The property item this post is made from has no readable text: the brand's knowledge was "
+                   "used instead.")
+
+
 async def gather_context(run: Run, post: PostState, *, query_extra: str = "") -> None:
     """Knowledge hits ``[K1..]`` and references ``[R1..]``. No direct hit: the overview of the newest
-    sources. A reference that cannot be read becomes a warning on the plan."""
-    direction = post.request.direction
-    query = " ".join(part for part in (post.request.topic, direction.angle, direction.notes, query_extra) if part)
-    hits = await anyio.to_thread.run_sync(knowledge.search, run.ctx, post.request.brand_id, query, KNOWLEDGE_HITS)
-    if not hits:
-        hits = await anyio.to_thread.run_sync(knowledge.overview, run.ctx, post.request.brand_id, OVERVIEW_HITS)
-    facts = [Fact(ref=f"K{number}", title=hit.title, text=hit.text) for number, hit in enumerate(hits, start=1)]
-    references = await _references(run.ctx, post, direction)
+    sources. A reference that cannot be read becomes a warning on the plan.
+
+    Phase 2 (A69): a post made from a property item takes that item's passages ``[P1..]`` as its facts instead
+    of knowledge hits; earlier published content on the subject is added as ``[S1..]``; learned notes,
+    approved examples and used openings come from ``agent.learning.notes``. Each of these is empty until its
+    slice lands, and then the facts and every prompt are exactly as in Phase 1."""
+    ctx, request, direction = run.ctx, post.request, post.request.direction
+    brand_id = request.brand_id
+    query = " ".join(part for part in (request.topic, direction.angle, direction.notes, query_extra) if part)
+    item_facts = (await anyio.to_thread.run_sync(properties.item_facts, ctx, request.property_item_id)
+                  if request.property_item_id else [])
+    if item_facts:
+        facts = [Fact(ref=f"P{number}", title=item.title, text=item.text)
+                 for number, item in enumerate(item_facts, start=1)]
+    else:
+        if request.property_item_id:
+            post.warnings.append(ITEM_UNREADABLE)
+        hits = await anyio.to_thread.run_sync(knowledge.search, ctx, brand_id, query, KNOWLEDGE_HITS)
+        if not hits:
+            hits = await anyio.to_thread.run_sync(knowledge.overview, ctx, brand_id, OVERVIEW_HITS)
+        facts = [Fact(ref=f"K{number}", title=hit.title, text=hit.text) for number, hit in enumerate(hits, start=1)]
+    references = await _references(ctx, post, direction)
     facts.extend(Fact(ref=f"R{number}", title=title, text=text)
                  for number, (title, text) in enumerate(references, start=1))
+    said = await anyio.to_thread.run_sync(properties.already_said, ctx, brand_id, query)
+    said = [passage for passage in said if passage.item_id != request.property_item_id]
+    facts.extend(Fact(ref=f"S{number}", title=passage.title, text=passage.passage)
+                 for number, passage in enumerate(said, start=1))
     post.facts = facts
+    post.already_said = said
     post.examples = list(post.bundle.profile.example_posts)
+    post.notes = await anyio.to_thread.run_sync(learning.enabled_notes, ctx, brand_id)
+    post.approved = await anyio.to_thread.run_sync(learning.approved_examples, ctx, brand_id, list(request.channels))
+    post.used_hooks = await anyio.to_thread.run_sync(learning.used_openings, ctx, brand_id)
 
 
 def _reference_rows(ctx: TenantContext, brand_id: str, ids: list[str]) -> list[tuple[str, str, str, str | None, str]]:

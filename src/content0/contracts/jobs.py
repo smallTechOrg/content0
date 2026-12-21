@@ -6,7 +6,11 @@ from typing import Any, Literal
 
 from content0.contracts.base import ApiModel, ErrorInfo, UtcDateTime
 
-JobKind = Literal["brand_extract", "produce_post", "refine_post", "render_post"]  # later phases add kinds
+JobKind = Literal[
+    "brand_extract", "produce_post", "refine_post", "render_post",
+    # Phase 2
+    "weekly_batch", "gap_ideas", "repurpose_item", "property_refresh", "learn_notes",
+]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 TERMINAL_JOB_STATUSES: tuple[str, ...] = ("succeeded", "failed", "cancelled")
 StepStatus = Literal["pending", "running", "done", "skipped", "error"]
@@ -31,7 +35,7 @@ class UsageView(ApiModel):
 
 
 class JobSubject(ApiModel):
-    type: Literal["brand", "post"]
+    type: Literal["brand", "post", "weekly_batch", "property", "property_item"]
     id: str
 
 

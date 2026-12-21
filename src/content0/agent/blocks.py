@@ -141,10 +141,28 @@ def platform_rules(bundle: BrandBundle, channels: list[str]) -> str:
 
 # --- facts and direction --------------------------------------------------------------------------------
 
+FACT_ORIGINS = (            # ref letter -> where the fact comes from, in the order the heading names them
+    ("P", "the property item this post is made from [P] (its only source)"),
+    ("K", "the brand's knowledge [K]"),
+    ("R", "the attached references [R]"),
+    ("S", "what the brand already published on this subject [S] (build on it, never repeat it)"),
+)
+
+
+def facts_heading(facts: list[Fact]) -> str:
+    """Phase 1 facts (only [K] and [R]) keep their Phase 1 heading word for word."""
+    letters = {fact.ref[:1] for fact in facts}
+    if letters <= {"K", "R"}:
+        return "FACTS (from the brand's knowledge [K] and the attached references [R])"
+    named = [text for letter, text in FACT_ORIGINS if letter in letters]
+    listed = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
+    return f"FACTS (from {listed})"
+
+
 def facts_block(facts: list[Fact]) -> str:
     if not facts:
         return f"FACTS\n{NO_FACTS}"
-    return "FACTS (from the brand's knowledge [K] and the attached references [R])\n" + "\n\n".join(
+    return facts_heading(facts) + "\n" + "\n\n".join(
         f"[{fact.ref}] (from \"{clip(fact.title, 120)}\")\n{clip(fact.text, FACT_CHARS)}" for fact in facts)
 
 
@@ -185,7 +203,20 @@ def fixed_lines(post: PostState) -> list[str]:
 
 
 def direction_block(post: PostState) -> str:
-    """Precedence: explicit overrides, then the person's angle and notes, then brand defaults."""
+    """Precedence: explicit overrides, then the person's angle and notes, then learned brand notes (Phase 2),
+    then brand defaults. With no learned note the block is exactly the Phase 1 block."""
+    block = _direction_block(post)
+    if post.notes:
+        block += "\n" + _lines(LEARNED_HEADING, post.notes)
+    return block
+
+
+LEARNED_HEADING = ("WHAT THIS TEAM PREFERS (learned from earlier approvals and edits; the creative direction above "
+                   "comes first)")
+APPROVED_HEADING = "POSTS THIS TEAM APPROVED (newest first: match the taste, never copy)"
+
+
+def _direction_block(post: PostState) -> str:
     direction: Direction = post.request.direction
     parts = []
     fixed = fixed_lines(post)
@@ -222,6 +253,10 @@ def writing_context(post: PostState) -> str:
     """The shared context of the caption prompts of one post: topic, plan, direction, given facts, facts."""
     parts = [f"TOPIC\n{post.request.topic.strip()}", f"PLAN\n{plan_lines(post)}" if post.plan else "",
              direction_block(post), known_facts(post)]
+    if post.approved:
+        parts.append(_lines(APPROVED_HEADING, [f"({channel_info(example.channel).label}) "
+                                               f"{clip(example.text, EXAMPLE_CHARS)}"
+                                               for example in post.approved if example.text.strip()]))
     if post.used_hooks:
         parts.append(_lines("OPENINGS ALREADY USED (do not repeat)", post.used_hooks))
     return "\n\n".join(part for part in parts if part)

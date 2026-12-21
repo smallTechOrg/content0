@@ -16,6 +16,7 @@ import type { PostPanelProps } from "./context";
 import { DirectionPanel } from "./DirectionPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { PackPanel } from "./pack/PackPanel";
+import { PostReview } from "./review";
 import { PlanPanel } from "./PlanPanel";
 import { channelName, CheckChip, formatName, formatWhen, linkButtonClass, Loading, Section, StatusBadge } from "./shared";
 
@@ -501,6 +502,7 @@ export default function PostPage() {
       <DirectionPanel {...panel} design={design} />
       <CaptionsPanel {...panel} />
       <AssetPanel {...panel} design={design} />
+      <PostReview post={post} onChanged={() => void refetchPost()} />
       <PackPanel post={post} />
       <HistoryPanel {...panel} />
     </div>

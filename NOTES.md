@@ -108,3 +108,18 @@
   and that needs one test with the real renderer, the real preflight and a real imported brand.
 - Dumping a failing test's full output into the terminal once cost a large amount of reading for three
   identical tracebacks. Failures are read through `grep -E "^E  |FAILED" | cut -c1-300` first.
+
+## Phase 2, slice 0: contracts — 2026-12-21
+
+- Incident: a worker chained `start-throwaway-postgres && export CONTENT0_DATABASE_URL=... ; uv run alembic ...`.
+  Postgres failed to start (its socket path under the scratchpad exceeded the 103-byte Unix limit), the `export`
+  never ran, and the commands after `;` ran against the default developer database: `alembic downgrade base`
+  dropped every table and `upgrade head` recreated them empty. Only one tenant row and three `llm_call` rows were
+  lost (no brands or posts existed); the files were copied before the server checkpointed the WAL, and a
+  pre-incident copy was rebuilt from the WAL up to the last commit before the drop
+  (`data/local-recovery-20261221/restored-pre-incident.sqlite3`). Lessons: set the database URL inline on every
+  command that touches a database, never through `export` in a chain; use short socket paths (`/tmp/pg-x`); and
+  the code now refuses: `migrations/env.py` rejects any downgrade of the developer database unless
+  `CONTENT0_ALLOW_DEV_DOWNGRADE=1` (A62).
+- The usage limit stopped the contracts worker mid-slice twice. The orchestrator finished it from the files left
+  in the tree; the only gap was one Phase 1 test that pinned the list of mounted routers.

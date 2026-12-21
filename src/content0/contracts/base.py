@@ -11,7 +11,8 @@ from content0.clock import ensure_utc, iso_z
 
 Channel = Literal["linkedin", "x", "instagram"]
 Format = Literal["image", "carousel", "video"]
-PostStatus = Literal["draft", "in_review", "approved"]
+# Phase 2 adds "changes_requested" and "archived"; Phase 4 adds "scheduled" and "published".
+PostStatus = Literal["draft", "in_review", "changes_requested", "approved", "archived"]
 
 # Timezone-aware UTC in Python; ISO 8601 ending in "Z" in JSON (A57).
 UtcDateTime = Annotated[
