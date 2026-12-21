@@ -1,0 +1,205 @@
+// Month and week views of the slots, with themes as bands. Below 768 px the week view becomes a list of days;
+// the month view keeps seven narrow columns and shows each slot as a small chip.
+import { useState } from "react";
+
+import type { CalendarSlot, Theme } from "../../api/types";
+import { channelName } from "../posts/shared";
+import { cellClass, dayLabel, IDEA_DRAG_TYPE, shownLabel, shownStatus, WEEKDAYS } from "./model";
+
+export type CalendarView = "month" | "week";
+
+const CHANNEL_SHORT: Record<CalendarSlot["channel"], string> = { linkedin: "in", x: "X", instagram: "IG" };
+
+type CellProps = {
+  slot: CalendarSlot;
+  compact: boolean;
+  droppable: boolean;
+  onOpen: (slot: CalendarSlot) => void;
+  onDropIdea: (slotId: string, ideaId: string) => void;
+};
+
+function SlotCell({ slot, compact, droppable, onOpen, onDropIdea }: CellProps) {
+  const [over, setOver] = useState(false);
+  const status = shownStatus(slot);
+  const accepts = droppable && !slot.post_id;
+  const label = `${slot.local_time} ${channelName(slot.channel)}: ${shownLabel(status)}${slot.topic ? `, ${slot.topic}` : ""}`;
+  return (
+    <button
+      type="button"
+      data-testid="slot-cell"
+      data-slot-id={slot.id}
+      data-status={status}
+      data-date={slot.local_date}
+      data-time={slot.local_time}
+      data-channel={slot.channel}
+      title={label}
+      aria-label={label}
+      onClick={() => onOpen(slot)}
+      onDragOver={(event) => {
+        if (!accepts || !event.dataTransfer.types.includes(IDEA_DRAG_TYPE)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        setOver(false);
+        const ideaId = event.dataTransfer.getData(IDEA_DRAG_TYPE);
+        if (!accepts || !ideaId) return;
+        event.preventDefault();
+        onDropIdea(slot.id, ideaId);
+      }}
+      className={`block w-full min-w-0 rounded border text-left text-xs text-slate-800 hover:ring-2 hover:ring-indigo-300 focus-visible:outline-2 focus-visible:outline-indigo-600 ${cellClass(status)} ${over ? "ring-2 ring-indigo-500" : ""} ${compact ? "px-1 py-0.5" : "px-2 py-1.5"}`}
+    >
+      {compact ? (
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="shrink-0 font-semibold">{CHANNEL_SHORT[slot.channel]}</span>
+          <span className="hidden shrink-0 sm:inline">{slot.local_time}</span>
+          <span className="hidden min-w-0 truncate lg:inline">{slot.topic ?? shownLabel(status)}</span>
+        </span>
+      ) : (
+        <span className="block min-w-0">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+            <span className="font-semibold">{slot.local_time}</span>
+            <span>{channelName(slot.channel)}</span>
+            <span className="ml-auto text-[11px] font-medium" data-testid="slot-cell-status">
+              {shownLabel(status)}
+            </span>
+          </span>
+          <span className="mt-0.5 line-clamp-3 block break-words text-slate-700">{slot.topic ?? (slot.status === "open" ? "No topic yet" : "")}</span>
+          {slot.error ? <span className="mt-0.5 block truncate text-rose-700">{slot.error.message}</span> : null}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** The themes that touch a week, as bands spanning their days (columns 1-7). */
+function ThemeBands({ week, themes, className = "" }: { week: string[]; themes: Theme[]; className?: string }) {
+  const first = week[0] ?? "";
+  const last = week[week.length - 1] ?? "";
+  const touching = themes.filter((theme) => theme.starts_on <= last && theme.ends_on >= first);
+  if (touching.length === 0) return null;
+  return (
+    <div className={`grid min-w-0 grid-cols-7 gap-x-1 gap-y-0.5 ${className}`}>
+      {touching.map((theme) => {
+        const start = Math.max(0, week.findIndex((day) => day >= theme.starts_on));
+        const endIndex = week.findIndex((day) => day > theme.ends_on);
+        const end = endIndex === -1 ? week.length : endIndex;
+        return (
+          <div
+            key={theme.id}
+            data-testid="theme-band"
+            data-theme-id={theme.id}
+            title={theme.notes ? `${theme.name}: ${theme.notes}` : theme.name}
+            style={{ gridColumn: `${start + 1} / ${end + 1}` }}
+            className="min-w-0 truncate rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900"
+          >
+            {theme.name}
+            {theme.pillar ? <span className="font-normal"> · {theme.pillar}</span> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type GridProps = {
+  view: CalendarView;
+  days: string[]; // whole weeks, Monday first
+  month: string; // first of the shown month (month view)
+  today: string;
+  slots: CalendarSlot[];
+  themes: Theme[];
+  droppable: boolean;
+  onOpen: (slot: CalendarSlot) => void;
+  onDropIdea: (slotId: string, ideaId: string) => void;
+};
+
+export function CalendarGrid({ view, days, month, today, slots, themes, droppable, onOpen, onDropIdea }: GridProps) {
+  const byDay = new Map<string, CalendarSlot[]>();
+  for (const slot of slots) {
+    const list = byDay.get(slot.local_date) ?? [];
+    list.push(slot);
+    byDay.set(slot.local_date, list);
+  }
+  for (const list of byDay.values()) list.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const weeks: string[][] = [];
+  for (let index = 0; index < days.length; index += 7) weeks.push(days.slice(index, index + 7));
+
+  if (view === "week") {
+    const week = weeks[0] ?? [];
+    return (
+      <div data-testid="calendar-week" className="min-w-0">
+        <ThemeBands week={week} themes={themes} className="mb-1 hidden md:grid" />
+        <ol className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-7 md:gap-1">
+          {week.map((day) => {
+            const list = byDay.get(day) ?? [];
+            const dayThemes = themes.filter((theme) => theme.starts_on <= day && theme.ends_on >= day);
+            return (
+              <li key={day} data-testid="calendar-day" data-date={day} className={`min-w-0 rounded-md border p-2 ${day === today ? "border-indigo-400 bg-indigo-50/40" : "border-slate-200 bg-white"}`}>
+                <p className={`text-xs font-semibold ${day === today ? "text-indigo-700" : "text-slate-700"}`}>{dayLabel(day)}</p>
+                {dayThemes.length > 0 ? (
+                  <p className="mt-1 flex flex-wrap gap-1 md:hidden">
+                    {dayThemes.map((theme) => (
+                      <span key={theme.id} className="min-w-0 truncate rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
+                        {theme.name}
+                      </span>
+                    ))}
+                  </p>
+                ) : null}
+                <div className="mt-1.5 grid min-w-0 gap-1">
+                  {list.length === 0 ? <p className="text-xs text-slate-400">No slot</p> : null}
+                  {list.map((slot) => (
+                    <SlotCell key={slot.id} slot={slot} compact={false} droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} />
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    );
+  }
+
+  const monthKey = month.slice(0, 7);
+  return (
+    <div data-testid="calendar-month" className="min-w-0">
+      <div className="grid min-w-0 grid-cols-7 gap-1 pb-1 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        {WEEKDAYS.map((day) => (
+          <span key={day.key} className="min-w-0 truncate">
+            {day.short}
+          </span>
+        ))}
+      </div>
+      <div className="grid min-w-0 gap-1">
+        {weeks.map((week) => (
+          <div key={week[0]} className="min-w-0">
+            <ThemeBands week={week} themes={themes} className="mb-0.5" />
+            <div className="grid min-w-0 grid-cols-7 gap-1">
+              {week.map((day) => {
+                const list = byDay.get(day) ?? [];
+                const inMonth = day.slice(0, 7) === monthKey;
+                return (
+                  <div
+                    key={day}
+                    data-testid="calendar-day"
+                    data-date={day}
+                    className={`min-h-16 min-w-0 rounded border p-0.5 sm:min-h-24 sm:p-1 ${day === today ? "border-indigo-400" : "border-slate-200"} ${inMonth ? "bg-white" : "bg-slate-50 text-slate-400"}`}
+                  >
+                    <p className={`text-[11px] font-semibold ${day === today ? "text-indigo-700" : ""}`}>{Number(day.slice(8))}</p>
+                    <div className="mt-0.5 grid min-w-0 gap-0.5">
+                      {list.map((slot) => (
+                        <SlotCell key={slot.id} slot={slot} compact droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

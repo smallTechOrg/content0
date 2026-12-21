@@ -1,8 +1,257 @@
-// Calendar and backlog (spec/ui.md › Later phases › Calendar). Placeholder landed by the contracts slice P2-0;
-// slice P2-F replaces this file (and adds its own modules under features/calendar/). The real screen's root
-// carries data-testid="calendar-page". The placeholder calls no API.
-import { StubPage } from "../../ui";
+// Calendar and backlog (spec/ui.md › Later phases › Calendar; capability calendar-planning; slice P2-F).
+// Month and week views of the slots with themes as bands, the idea backlog as a side panel, the weekly batch
+// (propose, curate, produce), the cadence editor, themes and calendar settings. Role-aware: admins plan,
+// editors add ideas, viewers look.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+
+import { api } from "../../api/client";
+import { useJob } from "../../api/jobs";
+import type { CalendarSlot, SlotUpdate } from "../../api/types";
+import { useBrands, useSession } from "../../app/session";
+import { Button, EmptyState, ErrorNote, Select, StepProgress, Tabs, useToast } from "../../ui";
+import type { TabItem } from "../../ui";
+import { linkButtonClass, Loading } from "../posts/shared";
+import { calendarKeys, useCalendarSettings, useSlots, useThemes } from "./api";
+import { BacklogPanel } from "./BacklogPanel";
+import { BatchPanel } from "./BatchPanel";
+import { CadencePanel } from "./CadencePanel";
+import type { CalendarView } from "./CalendarGrid";
+import { CalendarGrid } from "./CalendarGrid";
+import { addDays, addMonths, dayLabel, daysBetween, firstOfMonth, isDate, lastOfMonth, mondayOf, monthLabel, shownLabel, todayIn } from "./model";
+import type { ShownStatus } from "./model";
+import { useErrorToast } from "./parts";
+import { SettingsPanel, TimeZonePrompt } from "./SettingsPanel";
+import { AddSlotDialog, SlotDialog } from "./SlotDialogs";
+import { ThemesPanel } from "./ThemesPanel";
+
+type TabKey = "calendar" | "batch" | "cadence" | "themes" | "settings";
+
+const TABS: TabItem<TabKey>[] = [
+  { key: "calendar", label: "Calendar" },
+  { key: "batch", label: "Weekly batch" },
+  { key: "cadence", label: "Cadence" },
+  { key: "themes", label: "Themes" },
+  { key: "settings", label: "Settings" },
+];
+
+const LEGEND: ShownStatus[] = ["open", "proposed", "accepted", "produced", "in_review", "approved", "skipped", "failed"];
+
+function defaultView(): CalendarView {
+  try {
+    return window.matchMedia("(max-width: 767px)").matches ? "week" : "month";
+  } catch {
+    return "month";
+  }
+}
+
+function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { brandId: string; timezone: string; today: string; anchor: string; view: CalendarView; setParam: (key: string, value: string) => void }) {
+  const { can } = useSession();
+  const admin = can("admin");
+  const toast = useToast();
+  const showError = useErrorToast();
+  const client = useQueryClient();
+  const [open, setOpen] = useState<CalendarSlot | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [retryJobId, setRetryJobId] = useState<string | null>(null);
+
+  const from = view === "week" ? mondayOf(anchor) : mondayOf(firstOfMonth(anchor));
+  const to = view === "week" ? addDays(from, 6) : addDays(mondayOf(lastOfMonth(anchor)), 6);
+  const days = daysBetween(from, to);
+  const retry = useJob(retryJobId, (job) => {
+    void client.invalidateQueries({ queryKey: calendarKeys.all });
+    toast.show(job.status === "succeeded" ? "The slot is produced" : "The slot could not be produced. See the slot for the reason.", job.status === "succeeded" ? "success" : "error");
+  });
+  const slots = useSlots(brandId, from, to, retry.running);
+  const themes = useThemes(brandId);
+  const items = slots.data?.items ?? [];
+
+  const assign = useMutation({
+    mutationFn: ({ slotId, ideaId }: { slotId: string; ideaId: string }) => api.patch<CalendarSlot>(`/calendar/slots/${encodeURIComponent(slotId)}`, { idea_id: ideaId } satisfies SlotUpdate),
+    onSuccess: () => {
+      toast.show("Idea put on the slot", "success");
+      void client.invalidateQueries({ queryKey: calendarKeys.all });
+    },
+    onError: showError,
+  });
+
+  const step = (direction: 1 | -1) => setParam("date", view === "week" ? addDays(mondayOf(anchor), 7 * direction) : addMonths(anchor, direction));
+  const rangeLabel = view === "week" ? `${dayLabel(from)} – ${dayLabel(to, true)}` : monthLabel(anchor);
+
+  return (
+    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <section className="min-w-0" data-testid="calendar-main">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5" role="group" aria-label="View">
+            {(["month", "week"] as CalendarView[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                data-testid={`view-${key}`}
+                aria-pressed={view === key}
+                onClick={() => setParam("view", key)}
+                className={`rounded px-3 py-1 text-sm font-medium ${view === key ? "bg-indigo-600 text-white" : "text-slate-700 hover:bg-slate-100"}`}
+              >
+                {key === "month" ? "Month" : "Week"}
+              </button>
+            ))}
+          </div>
+          <div className="inline-flex items-center gap-1">
+            <Button variant="secondary" size="sm" data-testid="calendar-prev" aria-label={view === "week" ? "Previous week" : "Previous month"} onClick={() => step(-1)}>
+              ‹
+            </Button>
+            <Button variant="secondary" size="sm" data-testid="calendar-today" onClick={() => setParam("date", "")}>
+              Today
+            </Button>
+            <Button variant="secondary" size="sm" data-testid="calendar-next" aria-label={view === "week" ? "Next week" : "Next month"} onClick={() => step(1)}>
+              ›
+            </Button>
+          </div>
+          <h2 className="min-w-0 text-base font-semibold text-slate-900" data-testid="calendar-range">
+            {rangeLabel}
+          </h2>
+          {admin ? (
+            <Button size="sm" className="ml-auto" data-testid="slot-add" onClick={() => setAdding(true)}>
+              Add slot
+            </Button>
+          ) : null}
+        </div>
+
+        {retry.job && (retry.running || retry.job.status !== "succeeded") ? (
+          <div className="mt-3 grid gap-2">
+            <p className="text-sm font-medium text-slate-800">Producing the slot again</p>
+            <StepProgress steps={retry.job.steps} testId="slot-retry-progress" />
+          </div>
+        ) : null}
+
+        <div className="mt-3">
+          {slots.isPending ? (
+            <Loading label="Loading slots…" />
+          ) : slots.error ? (
+            <ErrorNote error={slots.error} onRetry={() => void slots.refetch()} />
+          ) : (
+            <>
+              <CalendarGrid
+                view={view}
+                days={days}
+                month={firstOfMonth(anchor)}
+                today={today}
+                slots={items}
+                themes={themes.data?.items ?? []}
+                droppable={admin}
+                onOpen={setOpen}
+                onDropIdea={(slotId, ideaId) => assign.mutate({ slotId, ideaId })}
+              />
+              {items.length === 0 ? (
+                <p className="mt-3 text-sm text-slate-600" data-testid="calendar-no-slots">
+                  No slots in these dates. {admin ? "Add a cadence rule to get slots every week, or add a slot by hand." : "An admin sets the cadence that makes slots."}
+                </p>
+              ) : null}
+            </>
+          )}
+          {themes.error ? (
+            <div className="mt-2">
+              <ErrorNote error={themes.error} onRetry={() => void themes.refetch()} />
+            </div>
+          ) : null}
+        </div>
+        <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600" aria-label="Slot statuses" data-testid="calendar-legend">
+          {LEGEND.map((key) => (
+            <li key={key}>{shownLabel(key)}</li>
+          ))}
+        </ul>
+      </section>
+
+      <BacklogPanel brandId={brandId} slots={items} assigning={assign.isPending} onAssign={(slotId, ideaId) => assign.mutate({ slotId, ideaId })} />
+
+      {open ? <SlotDialog key={open.id} slot={items.find((slot) => slot.id === open.id) ?? open} themes={themes.data?.items ?? []} timezone={timezone} onClose={() => setOpen(null)} onRetryStarted={setRetryJobId} /> : null}
+      <AddSlotDialog open={adding} brandId={brandId} date={anchor < today ? today : anchor} onClose={() => setAdding(false)} />
+    </div>
+  );
+}
 
 export default function CalendarPage() {
-  return <StubPage title="Calendar" phase={2} text="Themes, cadence, slots and the weekly batch." />;
+  const { brands, current, setCurrent, loading, error, refetch } = useBrands();
+  const settings = useCalendarSettings();
+  const [params, setParams] = useSearchParams();
+  const brandId = current?.id ?? "";
+
+  const tabParam = params.get("tab");
+  const tab: TabKey = TABS.some((item) => item.key === tabParam) ? (tabParam as TabKey) : "calendar";
+  const viewParam = params.get("view");
+  const [initialView] = useState<CalendarView>(defaultView);
+  const view: CalendarView = viewParam === "week" || viewParam === "month" ? viewParam : initialView;
+  const timezone = settings.data?.effective_timezone ?? "UTC";
+  const today = todayIn(timezone);
+  const dateParam = params.get("date");
+  const anchor = isDate(dateParam) ? dateParam : today;
+
+  const setParam = (key: string, value: string) =>
+    setParams(
+      (currentParams) => {
+        const next = new URLSearchParams(currentParams);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+
+  let body;
+  if (loading || settings.isPending) {
+    body = <Loading label="Loading the calendar…" />;
+  } else if (error) {
+    body = <ErrorNote error={error} onRetry={() => void refetch()} />;
+  } else if (brands.length === 0) {
+    body = (
+      <EmptyState
+        testId="calendar-no-brand"
+        title="Set up a brand first"
+        text="Each brand has its own calendar, cadence and backlog."
+        action={
+          <Link to="/setup" className={linkButtonClass("primary")}>
+            Set up a brand
+          </Link>
+        }
+      />
+    );
+  } else if (settings.error || !settings.data) {
+    body = <ErrorNote error={settings.error} onRetry={() => void settings.refetch()} />;
+  } else {
+    body = (
+      <div className="grid min-w-0 gap-4">
+        <TimeZonePrompt settings={settings.data} />
+        <Tabs tabs={TABS} active={tab} onChange={(key) => setParam("tab", key === "calendar" ? "" : key)} testIdPrefix="calendar-tab" label="Calendar sections" />
+        {tab === "calendar" ? <CalendarTab brandId={brandId} timezone={timezone} today={today} anchor={anchor} view={view} setParam={setParam} /> : null}
+        {tab === "batch" ? <BatchPanel brandId={brandId} timezone={timezone} today={today} /> : null}
+        {tab === "cadence" ? <CadencePanel brandId={brandId} /> : null}
+        {tab === "themes" ? <ThemesPanel brandId={brandId} today={today} /> : null}
+        {tab === "settings" ? <SettingsPanel settings={settings.data} /> : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0" data-testid="calendar-page">
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h1 className="text-xl font-semibold text-slate-900">Calendar</h1>
+        {brands.length > 0 ? (
+          <Select aria-label="Brand" data-testid="calendar-brand" className="!w-auto max-w-full" value={brandId} onChange={(event) => setCurrent(event.target.value || null)}>
+            {brands.map((brand) => (
+              <option key={brand.id} value={brand.id}>
+                {brand.name}
+              </option>
+            ))}
+          </Select>
+        ) : null}
+        {settings.data && brands.length > 0 ? (
+          <p className="text-xs text-slate-500" data-testid="calendar-timezone">
+            Time zone: {timezone}
+          </p>
+        ) : null}
+      </div>
+      {body}
+    </div>
+  );
 }

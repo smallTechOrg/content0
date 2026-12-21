@@ -197,3 +197,15 @@
   retried slot by slot.
 - The coverage test no longer tolerates the P2-0 empty matrix: P2-D's `compute_coverage` is in and matches the
   fixture's independently computed counts, targets and gaps.
+
+## Phase 2, slice F
+
+- There are no frontend component tests in the repo (no test runner in `frontend/package.json`), so the calendar
+  slice is gated by typecheck, lint, build, the real-browser shell test, and a manual Playwright walk against a
+  throwaway server (real calendar and ideas routes; weekly-batch routes mocked with `page.route` because a real
+  proposal needs a ready brand and an LLM run).
+- Playwright's `locator.drag_to()` did not fire the HTML5 `drop` on a slot (too few intermediate moves). A
+  `page.mouse` drag with `steps` works, as does dispatching `dragstart`/`dragover`/`drop` with one shared
+  `DataTransfer` handle. The e2e journey should use one of those, or the `idea-use` control.
+- `ThemeUpdate.pillar` and `SlotUpdate.pillar` are `string`, with no way to clear a pillar once set; the UI only
+  sends a pillar when one is given.

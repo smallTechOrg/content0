@@ -200,6 +200,53 @@ count, a "working" indicator. Filters: brand, status (`filter-status`), channel,
 | Post › Publish | 4 | On the pack panel of an approved post: schedule per channel; per channel a publication row with its status (scheduled, ready to post, publishing, published, failed); "Mark as published" (replaces the Phase 1 stub) asks for the live link and the time and is the normal path; where a publisher is connected and the channel is set to it, the row shows the hand-off instead, with "Retry" and "Post by hand instead" on failure. |
 | Performance | 4 | Per post and per channel; top and bottom posts; totals by pillar, format and visual type; manual entry per publication and CSV import, each number showing its origin; "Refresh" only while a performance source is connected. |
 
+### Calendar (Phase 2, slice P2-F)
+
+`/calendar` (`calendar-page`): brand picker `calendar-brand` (the shell's current brand), `calendar-timezone`,
+the first-use prompt `tz-prompt` with `tz-use-browser` (admin), and tabs `calendar-tab-<key>` (calendar, batch,
+cadence, themes, settings; the tab, `view` and `date` live in the URL). Calendar tab: `view-month`, `view-week`,
+`calendar-prev`, `calendar-today`, `calendar-next`, `calendar-range`, `calendar-day` (`data-date`), `slot-cell`
+(`data-slot-id`, `data-status`, `data-date`, `data-time`, `data-channel`), `theme-band`, `slot-add` (admin) and
+its dialog `slot-add-dialog` (`slot-add-date`, `-time`, `-channel`, `-format`, `-pillar`, `-topic`, `-save`); a
+slot opens `slot-dialog` (`slot-status`, `slot-post-link`, `slot-error`, `slot-retry`, `slot-topic`,
+`slot-pillar`, `slot-format`, `slot-save`, `slot-idea`, `slot-idea-use`, `slot-remove`, `slot-remove-confirm`,
+`slot-close`). Backlog `backlog-panel`: `idea-add`, form `idea-text`, `idea-link`, `idea-pillar`, `idea-format`,
+`idea-priority`/`idea-pinned` (admin), `idea-save`; `backlog-search`, `backlog-filter`; `idea-row`
+(`data-idea-id`, `data-status`, `data-pinned`, `data-priority`; draggable for admins) with `idea-pin`,
+`idea-priority-select`, `idea-status`, `idea-dismiss`, `idea-restore`, `idea-use` → `idea-use-slot`,
+`idea-use-confirm`, `idea-delete`, `idea-post-link`. Batch tab: `propose-week`, `batch-progress`, `propose-retry`,
+`batch-week`, `batch-view`, `batch-summary`, `batch-not-connected`, `batch-produce`, `batch-produce-progress`,
+`batch-slot` (`data-item-id`, `data-slot-id`, `data-state`, `data-decision`, `data-choice`) with
+`batch-candidate`, `batch-alt`, `batch-chosen`/`batch-topic`, `batch-accept`, `batch-alternative`, `batch-idea` →
+`batch-idea-select`, `batch-idea-use`, `batch-rewrite` → `batch-rewrite-text`, `batch-rewrite-save`,
+`batch-direction` → `batch-direction-angle`, `batch-direction-notes`, `batch-direction-save`, `batch-skip`,
+`batch-reset`, `batch-post-link`, `batch-post-status`, `batch-item-error`, `batch-retry`. Cadence:
+`cadence-add`, `cadence-row`, `cadence-channel`, `-weekday`, `-time`, `-format`, `-pillar`, `cadence-save`,
+`cadence-edit`, `cadence-active`, `cadence-delete`. Themes: `theme-add`, `theme-row`, `theme-name`, `-pillar`,
+`theme-starts`, `theme-ends`, `theme-notes`, `theme-save`, `theme-edit`, `theme-delete`. Settings:
+`settings-timezone`, `settings-use-browser-tz`, `settings-run-enabled`, `settings-run-weekday`,
+`settings-run-time`, `settings-save`.
+
+> **Assumed (A110):** a slot shows its own status until it has a post, then its post's status ("Produced" for a
+> draft, "In review", "Changes requested", "Approved", "Archived"); a slot with a production error and no post
+> shows "Failed". The slot status set of the API stays as it is.
+
+> **Assumed (A111):** the calendar screen is one page with tabs (Calendar with the backlog beside it, Weekly
+> batch, Cadence, Themes, Settings) rather than one long page; the month view stays seven narrow columns on a
+> phone (slots as channel chips), the week view becomes a list of days below 768 px. Phones open on the week view.
+
+> **Assumed (A112):** the batch tab shows the coming week's batch (else the newest) with a week picker for older
+> ones; "Propose next week" always sends no `week_start` (the coming week). A run still going on after a reload
+> is picked up from the batch's `job_id` / `produce_job_id`.
+
+> **Assumed (A113):** retrying a failed slot (from the slot dialog or the batch item) is `produce` with that one
+> item id (A77). Assigning an idea to a slot, by drag or "Use for slot", is admin only, because `PATCH` of a slot
+> is admin; editors add ideas and delete their own unused ones.
+
+> **Assumed (A114):** "Add creative direction" in curation edits angle and notes only (the other `Direction`
+> fields are brand- and format-specific and stay on the post's own direction form); the rest of an item's
+> direction is kept.
+
 ### Review (Phase 2, slice P2-G)
 
 `/review` (`review-page`): the queue (`queue-row`, oldest submission first; filters `queue-filter-status`,
