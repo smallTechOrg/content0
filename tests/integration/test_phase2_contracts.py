@@ -332,6 +332,7 @@ def test_the_weekly_run_is_due_from_its_weekday_and_time_in_the_tenant_zone(alph
 def test_a_tick_asks_each_slice_once_and_a_second_tick_starts_nothing(
         monkeypatch: pytest.MonkeyPatch, alpha: TenantContext, beta: TenantContext) -> None:
     from content0.agent.planning import service as planning
+    from content0.properties import service as properties_service
 
     brand_id = _ready_brand_with_cadence(alpha)
     _ready_brand_with_cadence(beta)
@@ -350,12 +351,21 @@ def test_a_tick_asks_each_slice_once_and_a_second_tick_starts_nothing(
             started.append((ctx.tenant, brand, week))
             return row.id, "job_fake"
 
+    reads: list[str] = []
+
+    def fake_refresh(ctx: TenantContext, property_id: str, urls: list[str] | None = None) -> str:
+        reads.append(property_id)                       # no real web in this test
+        return "job_read"
+
     monkeypatch.setattr(planning, "start_weekly_batch", fake_start)
+    monkeypatch.setattr(properties_service, "start_refresh", fake_refresh)
     first = schedule.tick(FRIDAY_LATE)
     assert sorted(tenant for tenant, _, _ in started) == ["alpha", "beta"]
     assert {week for _, _, week in started} == {dt.date(2027, 1, 11)}
     assert first.weekly_batches == ["job_fake", "job_fake"]
-    assert "property_refresh" in first.not_built and first.property_reads == [] and first.errors == 0
+    assert first.property_reads == ["job_read"] and len(reads) == 1      # the blog; a LinkedIn page is never read
+    assert first.not_built == set() or "property_refresh" not in first.not_built
+    assert first.errors == 0
     second = schedule.tick(FRIDAY_LATE + dt.timedelta(minutes=5))
     assert second.weekly_batches == [] and len(started) == 2
 

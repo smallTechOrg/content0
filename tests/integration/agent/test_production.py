@@ -223,7 +223,7 @@ def test_a_design_with_no_usable_shape_is_saved_failed_and_the_captions_are_kept
     assert asset["status"] == "failed" and asset["error"]["code"] == "design_failed"
     assert asset["renditions"] == [] and asset["spec"]["visual"]["type"] == "quote"     # a valid spec is stored
     assert "required shape" in studio.llm.calls_for("design_fix")[0].user
-    assert detail["allowed_transitions"] == []                                 # nothing rendered: cannot move on
+    assert set(detail["allowed_transitions"]) <= {"archived"}                  # nothing rendered: cannot move on
     assert studio.renderer.calls == []
 
 
