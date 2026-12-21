@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from content0.agent.planning.collect import HAND_NOTE
 from content0.brands import service as brand_service
 from content0.calendar.common import brand_for_read, brand_for_write, current_time
+from content0.clock import ensure_utc, utc_now
 from content0.contracts.api import PostCreate, PostOrigin
 from content0.contracts.base import ErrorInfo
 from content0.contracts.planning import (
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
 
 ITEM_STATES = ("open", "curating", "producing", "produced", "failed", "skipped")
 LOCKED_STATES = ("producing", "produced")
+CLAIM_TIMEOUT = dt.timedelta(minutes=10)
 NOTHING_SAVED = ErrorInfo(code="production_failed", message="The post could not be produced.",
                           hint="Produce this slot again, or change its topic first.")
 
@@ -232,6 +234,11 @@ def _job_errors(job: Job | None) -> dict[str, ErrorInfo]:
     return found
 
 
+def _claim_stale(item: ItemRow) -> bool:
+    """A claim (``producing`` without a post) older than ``CLAIM_TIMEOUT`` was abandoned by a crashed request."""
+    return ensure_utc(item.updated_at) < utc_now() - CLAIM_TIMEOUT
+
+
 def _sync(session: Session, ctx: TenantContext, batch: BatchRow) -> None:
     """Bring producing items up to date with their posts, and the batch with its items."""
     producing = [item for item in batch.items if item.state == "producing"]
@@ -239,6 +246,8 @@ def _sync(session: Session, ctx: TenantContext, batch: BatchRow) -> None:
         job = session.get(Job, batch.produce_job_id) if batch.produce_job_id else None
         errors = _job_errors(job)
         for item in producing:
+            if not item.post_id and not _claim_stale(item):
+                continue                        # claimed by ``produce_batch``; its post is being created
             post = session.get(Post, item.post_id) if item.post_id else None
             slot = session.get(SlotRow, item.slot_id)
             if post is not None and post_service.is_working(session, ctx, post.id):
@@ -249,6 +258,7 @@ def _sync(session: Session, ctx: TenantContext, batch: BatchRow) -> None:
                     slot.error = None
                 continue
             error = errors.get(item.post_id or "") or (
+                NOTHING_SAVED if not item.post_id else
                 ErrorInfo(code="not_found", message="The post of this slot was deleted.",
                           hint="Produce this slot again.") if post is None else NOTHING_SAVED)
             item.state, item.error = "failed", error.model_dump(mode="json", exclude_none=True)
@@ -400,6 +410,20 @@ def _clear_failed_post(session: Session, ctx: TenantContext, item: ItemRow, slot
     return stale
 
 
+def _release_claim(ctx: TenantContext, batch_id: str, previous: dict[str, tuple[str, Any]],
+                   previous_status: str) -> None:
+    """Creating the posts failed: the claimed items go back to the state they had, the batch to its status."""
+    with tenant_session(ctx) as session:
+        batch = session.get(BatchRow, batch_id)
+        for item_id, (state, error) in previous.items():
+            item = session.get(ItemRow, item_id)
+            if item is not None and item.state == "producing" and not item.post_id:
+                item.state, item.error = state, error
+        if batch is not None and batch.status == "producing" and not any(
+                item.state == "producing" for item in batch.items):
+            batch.status = previous_status
+
+
 def produce_batch(ctx: TenantContext, batch_id: str, body: BatchProduce) -> BatchProduced:
     """Every accepted item not produced yet (or those named) becomes a ``draft`` linked to its slot and idea,
     all in ONE ``produce_post`` job with the batch as subject. A failed item is retried the same way."""
@@ -421,12 +445,23 @@ def produce_batch(ctx: TenantContext, batch_id: str, body: BatchProduce) -> Batc
             raise Conflict(message="No slot of this batch is accepted and waiting to be produced.",
                            hint="Accept at least one slot first.")
     _require_llm()
+    ready_ids = [item.id for item in ready]
     with tenant_session(ctx) as session:
-        batch = _batch_row(session, batch_id)
-        items = [session.get(ItemRow, item.id) for item in ready]
+        # The claim (review fix 2): re-read the items under a row lock, keep the ones still waiting, mark them
+        # and the batch ``producing`` and commit, so a concurrent call finds nothing left to produce (409).
+        batch = session.scalar(select(BatchRow).where(BatchRow.id == batch_id).with_for_update())
+        if batch is None:
+            raise NotFound("This weekly batch does not exist.")
+        rows = session.scalars(select(ItemRow).where(ItemRow.id.in_(ready_ids)).with_for_update()).all()
+        by_id = {row.id: row for row in rows}
+        items = [by_id[item_id] for item_id in ready_ids if item_id in by_id
+                 and by_id[item_id].decision == "accepted" and by_id[item_id].state in ("curating", "failed")]
+        if not items:
+            raise Conflict(message="This batch is already being produced.", hint="Wait for it to finish.")
+        previous_status = batch.status
+        previous = {item.id: (item.state, item.error) for item in items}
         new_posts: list[post_service.NewPost] = []
         for item in items:
-            assert item is not None
             slot = session.get(SlotRow, item.slot_id)
             if slot is None:
                 raise NotFound("The slot of this item no longer exists.")
@@ -438,8 +473,14 @@ def produce_batch(ctx: TenantContext, batch_id: str, body: BatchProduce) -> Batc
                 body=PostCreate(brand_id=brand_id, topic=item.topic or "", channels=[slot.channel],  # type: ignore[list-item]
                                 format=fmt, direction=direction),  # type: ignore[arg-type]
                 origin=PostOrigin(slot_id=slot.id, idea_id=item.idea_id), pillar=item.pillar))
-    order = [item.id for item in items if item is not None]
-    post_ids, job_id = post_service.create_linked_posts(ctx, new_posts, subject=("weekly_batch", batch_id))
+            item.state, item.post_id = "producing", None
+        batch.status = "producing"
+    order = [item.id for item in items]
+    try:
+        post_ids, job_id = post_service.create_linked_posts(ctx, new_posts, subject=("weekly_batch", batch_id))
+    except BaseException:
+        _release_claim(ctx, batch_id, previous, previous_status)
+        raise
     with tenant_session(ctx) as session:
         batch = _batch_row(session, batch_id)
         for item_id, post_id in zip(order, post_ids, strict=True):

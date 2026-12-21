@@ -112,6 +112,15 @@ def is_working(session: Session, ctx: TenantContext, post_id: str) -> bool:
     return session.scalar(select(Job.id).where(Job.id == job_id, Job.status.in_(("queued", "running")))) is not None
 
 
+ARCHIVED_MESSAGE = "This post is archived. Restore it to change it."
+
+
+def refuse_if_archived(post: Post) -> None:
+    """A70: an archived post is read-only until an admin restores it (comments stay allowed, A82)."""
+    if post.status == "archived":
+        raise Conflict("conflict", ARCHIVED_MESSAGE, hint="Restore it from the archive first.")
+
+
 def refuse_while_working(session: Session, ctx: TenantContext, post_id: str) -> None:
     if is_working(session, ctx, post_id):
         raise Conflict("conflict", WORKING_MESSAGE)
@@ -312,6 +321,7 @@ def regenerate(ctx: TenantContext, post_id: str, body: RegenerateBody) -> str:
         raise ValidationFailed("channels must not repeat.")
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
+        refuse_if_archived(post)
         refuse_while_working(session, ctx, post_id)
         brand_id = post.brand_id
         channels = list(body.channels) if body.channels is not None else list(post.channels or [])
@@ -321,6 +331,7 @@ def regenerate(ctx: TenantContext, post_id: str, body: RegenerateBody) -> str:
     _require_video(requested)
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
+        refuse_if_archived(post)
         refuse_while_working(session, ctx, post_id)
         issues = _direction_issues(session, bundle, body.direction, channels)
         if issues:
@@ -342,6 +353,7 @@ def submit_refine(ctx: TenantContext, post_id: str, body: RefineRequest) -> str:
     require_role(ctx, "editor")
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
+        refuse_if_archived(post)
         refuse_while_working(session, ctx, post_id)
         if body.target == "caption" and body.channel not in (post.channels or []):
             raise _invalid([{"path": "channel", "message": "This post has no caption for that channel."}])
@@ -546,6 +558,7 @@ def update_post(ctx: TenantContext, post_id: str, body: PostPatch) -> PostDetail
     require_role(ctx, "editor")
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
+        refuse_if_archived(post)
         refuse_while_working(session, ctx, post_id)
         if body.title is not None:
             title = " ".join(body.title.split())
@@ -584,6 +597,7 @@ def set_caption(ctx: TenantContext, post_id: str, channel: Channel, text: str) -
         raise ValidationFailed(f"A caption can have at most {MAX_CAPTION_CHARS} characters.")
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
+        refuse_if_archived(post)
         if channel not in (post.channels or []):
             raise NotFound("This post has no caption for that channel.")
         refuse_while_working(session, ctx, post_id)
@@ -663,6 +677,7 @@ def set_asset_spec(ctx: TenantContext, post_id: str, asset_id: str, body: AssetS
     require_role(ctx, "editor")
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
+        refuse_if_archived(post)
         asset = _asset_row(session, post, asset_id)
         refuse_while_working(session, ctx, post_id)
         bundle = brand_service.load_bundle(ctx, post.brand_id)
@@ -688,6 +703,7 @@ def select_asset(ctx: TenantContext, post_id: str, asset_id: str) -> PostDetail:
     require_role(ctx, "editor")
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
+        refuse_if_archived(post)
         chosen = _asset_row(session, post, asset_id)
         refuse_while_working(session, ctx, post_id)
         if not chosen.selected:

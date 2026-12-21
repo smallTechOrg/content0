@@ -72,12 +72,14 @@ def restore_revision(ctx: TenantContext, post_id: str, number: int) -> str:
     An approved post returns to ``draft`` (A13). ``Conflict`` while a job is running on the post.
     """
     from content0.jobs import runner
+    from content0.posts.service import is_working, refuse_if_archived
 
     with tenant_session(ctx) as session:
         post = session.get(Post, post_id)
         if post is None:
             raise NotFound("This post does not exist.")
-        if runner.active_job_id(ctx, "post", post_id, session):
+        refuse_if_archived(post)
+        if is_working(session, ctx, post_id):
             raise Conflict("conflict", WORKING_MESSAGE)
         revision = session.scalar(
             select(PostRevision).where(PostRevision.post_id == post_id, PostRevision.number == number)
