@@ -55,6 +55,20 @@ produced.
 > **Assumed (A49):** weeks start on Monday; the time zone is a tenant setting; the weekly run is scheduled for
 > Friday 09:00 in that time zone and can be changed by the admin.
 
+> **Assumed (A72):** slice P2-A's calendar rules. (1) Cadence slots are made only for dates from today (tenant
+> zone) on: reading a past range shows what exists and makes nothing new. (2) One cadence rule per brand,
+> channel, weekday and time (a second is 409 `conflict`), and one visible slot per brand, channel and instant: a
+> slot added by hand at a taken moment is 409, and the cadence does not make a slot where a hand-made one
+> already sits. (3) Themes may overlap; a slot's theme is the one in effect on its local date that started last,
+> then the shorter one; creating, changing or deleting a theme re-themes the slots of the dates it covered.
+> (4) "Untouched" open future slots (no topic, idea, post or batch) are what a changed rule re-makes and a
+> deleted rule removes. (5) `PATCH` of a slot with `post_id` links that post of the same brand (one post fills
+> one slot, 409 otherwise) and moves the slot to `produced`; the post's own `slot_id` is not changed (set at
+> creation only, data.md). An idea put on a slot also gives its pillar when the slot has none. (6) In the
+> backlog, an editor's `pinned`, `priority` or `status` equal to the stored value is not a change (no 403);
+> an editor edits text, link, pillar and format only of ideas they created. Deleting an idea clears it from the
+> slots that held it; they keep their topic.
+
 ## Success Criteria
 - [ ] A cadence of two LinkedIn slots and seven X slots a week yields nine open slots for the coming week at the
       configured times in the tenant's time zone.
