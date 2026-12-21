@@ -33,11 +33,11 @@ def test_a_post_goes_from_draft_through_review_to_approved_and_back(alpha, wirin
     assert submitted.json()["data"]["allowed_transitions"] == ["draft"]      # an editor cannot approve
 
     as_admin = client_as(alpha).get(f"/api/posts/{seeded.id}").json()["data"]
-    assert as_admin["allowed_transitions"] == ["draft", "approved"]
+    assert as_admin["allowed_transitions"] == ["draft", "approved", "changes_requested", "archived"]
     approved = _move(client_as(alpha), seeded.id, "approved")
     assert approved.status_code == 200, approved.text
     data = approved.json()["data"]
-    assert data["status"] == "approved" and data["allowed_transitions"] == ["draft"]
+    assert data["status"] == "approved" and data["allowed_transitions"] == ["draft", "archived"]
     assert data["approval"]["by"] == alpha.actor.sub and data["approval"]["at"].endswith("Z")
     assert "override_reason" not in data["approval"]
 
@@ -130,7 +130,8 @@ def test_a_post_without_a_rendered_selected_visual_cannot_be_submitted_or_approv
         response = _move(api, post_id, target, **extra)
         assert response.status_code == 409, response.text
         assert "visual" in response.json()["error"]["message"]
-    assert api.get(f"/api/posts/{failed_in_review.id}").json()["data"]["allowed_transitions"] == ["draft"]
+    assert api.get(f"/api/posts/{failed_in_review.id}").json()["data"]["allowed_transitions"] == [
+        "draft", "changes_requested", "archived"]
 
 
 def test_a_flagged_visual_can_be_submitted(alpha, wiring, jobs, client_as):

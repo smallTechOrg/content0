@@ -50,7 +50,7 @@ def test_creating_a_post_stores_a_draft_row_and_submits_one_production_job(alpha
     assert detail["preflight"] is None and "thumbnail" not in detail
     assert detail["direction"] == direction
     assert detail["brand_version"] == 1 and detail["revision"] == 0
-    assert detail["allowed_transitions"] == []      # nothing rendered yet: it cannot be submitted
+    assert detail["allowed_transitions"] == ["archived"]   # nothing rendered yet: it cannot be submitted (A70)
     assert detail["approval"] is None
 
 
@@ -207,7 +207,7 @@ def test_the_detail_of_an_image_post_carries_captions_assets_files_and_checks(al
     stored = client_as(alpha).get(slide["image"]["url"])
     assert stored.content == seeded.files[(seeded.asset_id, "portrait", 0)]
     assert detail["revision"] == 1 and detail["job"] is None
-    assert detail["allowed_transitions"] == ["in_review"]
+    assert detail["allowed_transitions"] == ["in_review", "archived"]      # an admin may archive (A70)
     assert detail["created_at"].endswith("Z") and detail["updated_at"].endswith("Z")
 
 
@@ -257,7 +257,7 @@ def test_a_failed_asset_shows_its_error_and_an_unreadable_spec_does_not_break_th
     assert first["status"] == "failed"
     assert first["error"] == {"code": "render_failed", "message": "The image could not be rendered.", "hint": "Retry."}
     assert second["status"] == "failed" and second["error"]["code"] == "spec_unreadable"
-    assert detail["allowed_transitions"] == []
+    assert detail["allowed_transitions"] == ["archived"]
 
 
 def test_a_running_job_is_reported_on_the_post(alpha, wiring, jobs, client_as):

@@ -14,9 +14,14 @@ from tests.unit.posts.helpers import make_brand, post_row, running_job, seed_pos
 
 
 @pytest.mark.parametrize(("post_status", "role", "expected"), [
-    ("draft", "viewer", []), ("draft", "editor", ["in_review"]), ("draft", "admin", ["in_review"]),
-    ("in_review", "viewer", []), ("in_review", "editor", ["draft"]), ("in_review", "admin", ["draft", "approved"]),
-    ("approved", "viewer", []), ("approved", "editor", ["draft"]), ("approved", "admin", ["draft"]),
+    ("draft", "viewer", []), ("draft", "editor", ["in_review"]), ("draft", "admin", ["in_review", "archived"]),
+    ("in_review", "viewer", []), ("in_review", "editor", ["draft"]),
+    ("in_review", "admin", ["draft", "approved", "changes_requested", "archived"]),
+    ("approved", "viewer", []), ("approved", "editor", ["draft"]), ("approved", "admin", ["draft", "archived"]),
+    # Phase 2 (api.md › Status rules, A70, A80)
+    ("changes_requested", "viewer", []), ("changes_requested", "editor", ["in_review", "draft"]),
+    ("changes_requested", "admin", ["in_review", "draft", "archived"]),
+    ("archived", "viewer", []), ("archived", "editor", []), ("archived", "admin", ["draft"]),
 ])
 def test_allowed_transitions_follow_the_status_table(alpha, wiring, jobs, make_ctx, post_status, role, expected):
     brand_id = make_brand(alpha, wiring)

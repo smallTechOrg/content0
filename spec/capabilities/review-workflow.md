@@ -65,6 +65,31 @@ will be published.
 
 > **Assumed (A56):** role capabilities are as in `architecture.md` › Roles; the content head is the admin.
 
+> **Assumed (A80):** a post's `allowed_transitions` lists `changes_requested` for an admin while it is in review
+> (and `archived` for an admin from any other status); the UI reaches `changes_requested` only through
+> "request changes" with its comment, and `POST /api/posts/{id}/status` with it answers 409.
+
+> **Assumed (A81):** the status changes that notify are submit and resubmit (`submitted`), request changes
+> (`changes_requested`, the comment as body) and approve (`approved`, the override reason as body when there is
+> one). Back to draft, archive and restore notify nobody: there is no notification kind for them.
+
+> **Assumed (A82):** a slide anchor's `slide_index` must be below the asset's number of slides or scenes (422
+> otherwise). Comments can be written in any status, archived included, and while a job runs: they do not
+> change the post.
+
+> **Assumed (A83):** a reply to a reply joins the thread of its first comment (one level of threads); a reply
+> must be on the same post. `include_resolved=false` hides resolved comments and the replies of a resolved
+> thread. Resolving and reopening notify nobody.
+
+> **Assumed (A84):** the queue's `submitted_at` is the post's last move into `in_review` in the audit trail (a
+> post without one sorts by its creation); `author_name` is the author's name in `app_user`, else the `sub`.
+> Bulk approve handles each id once, each post in its own transaction; the skip reasons are "This post is not
+> in review.", "The agent is still working on this post.", a failed check (an unrendered visual counts as one)
+> and "not found" for an unknown id or one of another tenant.
+
+> **Assumed (A85):** the `system` actor of scheduled work is nobody to notify: a post made by the weekly run
+> has no author to tell about changes requested or an approval.
+
 ## Success Criteria
 - [ ] Editing a caption saves the text, recomputes its limit flags and adds a revision "edit".
 - [ ] Refining one caption with "shorter" yields a shorter text for that channel only, a revision "refine", and
