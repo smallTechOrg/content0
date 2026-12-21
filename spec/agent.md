@@ -499,6 +499,49 @@ Job `weekly_batch` per brand, on demand and on the tenant's weekly schedule.
 | curation | person (admin) | Accept, swap for the alternative or any backlog idea, edit the topic, add creative direction per slot, skip | Nothing is produced until the content head confirms. |
 | `produce` | LLM pipeline | `run_production` over the accepted slots, 3-4 posts per call as above; posts land in `draft`, linked to their slots | Per-post failures are shown on the slot; the rest continue. |
 
+> **Assumed (A73):** a batch covers the open slots of its week that start after the run (made from the cadence
+> first, A65) plus the slots it proposed earlier; proposing again reuses the week's batch and forgets its earlier
+> proposal while no item has a post. A slot whose topic was set by hand on the calendar is carried as `accepted`
+> (choice `custom`, note "The topic was set on the calendar.") and is not asked about; its topic and idea count as
+> taken for the week. An idea held by another slot that is not produced yet, a `used` and a `dismissed` idea are
+> never offered to the model.
+
+> **Assumed (A74):** every open pinned idea is in the week. A pinned idea the model did not propose enters with its
+> own text as the topic and the idea as origin; it goes on the free fitting slot where it scores best (a slot the
+> model answered before one it did not), else it displaces the lowest-scoring choice that is not pinned, which
+> stays on that slot as its alternative when nothing better is left. A slot the model did not answer stays open
+> unless a pinned idea needs it.
+
+> **Assumed (A75):** the score of a candidate on a slot = 100 for a pinned idea + 3 x the missing share of its
+> coverage cell (pillar, the slot's channel, the format it would count as: `auto` counts as image; mean of the 30
+> and 90 day gaps, 0..1) + backlog priority (high 1, normal 0.6, low 0.2; a property item or activity 0.6, the
+> strategy 0.3) + freshness 0..1 (an idea's age over 90 days, an item's over 60, activity 1, strategy 0.2) - 2 x
+> its largest word overlap with the topics and openings of the last 30 days' posts, + 0.5 when it serves the
+> slot's pillar and + 0.3 the pillar of the theme in effect. Two topics are one topic when their words are the
+> same or their content words overlap by 80% (Jaccard); no two items of a week share a topic or an idea, so no two
+> share a pillar-and-topic pair. The alternative is the slot's own next candidate, else the best unused one of
+> another slot. The format to produce is the slot's when fixed; on an `auto` slot the suggestion when it is image
+> or carousel, else `auto` (video only when the slot or the person asks).
+
+> **Assumed (A76):** candidates are asked for 4 slots per call (output budget 6000 tokens), 2 per slot; JSON is
+> repaired once; a call that is still unusable, cut off, unavailable or that leaves a slot without a usable
+> candidate is asked again slot by slot, once (at most 1 + 4 calls per group); a slot whose own call fails stays
+> open with "No candidate: the model did not answer for this slot (reason)." A rejected key or a missing
+> configuration fails the job and the batch (`failed`). Code checks every source id against what the model was
+> shown and drops a candidate that names another; a pillar that is not one of the profile's is replaced by the
+> slot's pillar or none. Company activity is the provider's last 14 days, at most 20 items, shown as `A1..` with
+> the provider's id as the origin id; a provider that is not connected is named "Company activity was not
+> connected."; one that fails, "Company activity could not be read." Either way the proposal stands.
+
+> **Assumed (A77):** curation is stored on the item and mirrored on the calendar slot (`accepted` with the topic,
+> idea and direction; `skipped`; back to `proposed` on reset). `direct` alone leaves the decision pending;
+> `accept` with no earlier choice takes the candidate; `rewrite` keeps the idea of the topic it rewrites (the idea
+> is marked used when the post is made). A produced item's state is read from its post: a post with a saved
+> revision is `produced`; a post whose `produce_post` run ended without one is `failed`, with the reason from the
+> job's per-post failures (else the job's error), shown on the item and on the calendar slot. Producing the item
+> again is the retry: the failed post (which holds nothing) is deleted and a new draft takes the slot.
+
+
 ## Repurposing and gap spotting (Phase 2)
 
 - **Properties** are ingested by code (sitemap, RSS, URL; pasted or imported post history). Each item's text is

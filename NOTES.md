@@ -181,3 +181,19 @@
 - No frontend unit-test runner exists; checked with typecheck, lint, build, the shell browser test and a manual
   headless-Chrome run against a throwaway database (queue, bulk approve, notifications, comment, reply,
   resolve, reopen, request changes, 390 px with no overflow, no console errors or dialogs).
+
+## Phase 2, slice B
+
+- Picked up from a worker that stopped mid-way; the five red integration tests were four test bugs and one fake
+  bug: `client_as()` switches the context of the one app, so a "beta" client turned alpha after a later
+  `client_as(alpha)`; `WeeklyBatchItem.error` is optional and left out of the JSON when null; `LLMAuthError()`
+  takes no message; a produced topic rightly reappears under "POSTED IN THE LAST 90 DAYS", so "not proposed
+  again" is checked in the IDEAS section only; the fake's strategy topics ("What our Product work taught us
+  this month, part 4/7") were one topic by the 80% word-overlap rule once numbers were dropped as short words.
+- Code fixes found by the new tests: an alternative is taken from the slot's own candidates for every slot before
+  any slot borrows another's (a displaced candidate went to the wrong slot); an activity origin carries the
+  provider's id, not the prompt key `A1`; a pillar the model made up is dropped instead of kept.
+- A rejected key still costs one call per group of 4 (the groups start together in `gather_limited`); none is
+  retried slot by slot.
+- The coverage test no longer tolerates the P2-0 empty matrix: P2-D's `compute_coverage` is in and matches the
+  fixture's independently computed counts, targets and gaps.
