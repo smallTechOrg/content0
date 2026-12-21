@@ -199,3 +199,34 @@ count, a "working" indicator. Filters: brand, status (`filter-status`), channel,
 | Connections | 3-4 | Phase 3: Google Drive and Figma: state, what it is used for, a link to the Zer0 page where an admin connects it. Phase 4 adds two rows that are not Zer0 connections: Publisher and Performance source, each with its state and reason ("No publisher is connected. Post from the ready-to-post pack and mark the post as published."), and the channel accounts per brand (handle, page address, posting mode "by hand" or "through the publisher"; the second is selectable only while a publisher is connected). No entry per network. |
 | Post › Publish | 4 | On the pack panel of an approved post: schedule per channel; per channel a publication row with its status (scheduled, ready to post, publishing, published, failed); "Mark as published" (replaces the Phase 1 stub) asks for the live link and the time and is the normal path; where a publisher is connected and the channel is set to it, the row shows the hand-off instead, with "Retry" and "Post by hand instead" on failure. |
 | Performance | 4 | Per post and per channel; top and bottom posts; totals by pillar, format and visual type; manual entry per publication and CSV import, each number showing its origin; "Refresh" only while a performance source is connected. |
+
+### Review (Phase 2, slice P2-G)
+
+`/review` (`review-page`): the queue (`queue-row`, oldest submission first; filters `queue-filter-status`,
+`queue-filter-brand`, `queue-filter-channel`, `queue-filter-author`; admin: `queue-select`, `queue-select-all`,
+`bulk-approve`, result `bulk-result` with `bulk-skipped-row`), and the caller's notifications
+(`notifications-panel`, `notifications-unread`, `notification-row`, `notification-mark-read`,
+`notifications-mark-all`). On the post page, between the visual and the pack, `post-review`: the
+`changes-requested-note` with its comment, `request-changes` (admin, post in review) and the comment threads
+(`comment-thread`, `comment-anchor`, `comment-input`, `comment-submit`, `comment-reply-open`, `comment-resolve`,
+`comment-reopen`, `comments-show-resolved`).
+
+> **Assumed (A115):** "Approve" on a reviewed post is the Phase 1 header action (`post-approve`, with the
+> override dialog when a check failed); the review panel adds no second Approve button. Bulk approve offers only
+> rows with `bulk_approvable`; the other rows show why (a failed check, a running job), and the API's skip
+> reasons are listed after the run.
+
+> **Assumed (A116):** there is no route that lists the tenant's people, so the queue's author filter offers the
+> authors seen in the queue so far (plus the one in the link). Filters live in the page address.
+
+> **Assumed (A117):** the shell has no notifications mount point, so the notifications panel (unread count, list,
+> mark one or all read, unread only) sits on the review page; opening a notification marks it read and goes to
+> the post (a weekly batch opens the calendar). A shell bell with the unread count needs a change to the shell.
+
+> **Assumed (A118):** "Request changes" is an inline form (comment of 3-2000 characters and what it is about),
+> validated on submit with an inline message, never a dialog. The panel shows the latest change request while
+> the post is in "changes requested". Comments of an earlier revision say "on revision N".
+
+> **Assumed (A119):** "Show resolved" is off by default; all comments are loaded once (`include_resolved=true`) and
+> resolved threads are hidden in the page, so the toggle needs no request. A new comment can point at the post,
+> one caption of the post's channels, or one slide (image, scene) of the selected visual.

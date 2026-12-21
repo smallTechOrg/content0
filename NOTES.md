@@ -166,3 +166,18 @@
 - Outside this slice, `tests/integration/agent/test_production.py::test_a_design_with_no_usable_shape...` fails
   because `allowed_transitions` now offers `archived` (slice C), and the tick contract test expects
   `property_refresh` to be not built (slice D has landed).
+
+## Phase 2, slice G
+
+- `StatusActions` of `features/posts/index.tsx` is not exported, so the review panel cannot reuse it; Approve stays
+  the header action (A115). The header's status actions sit beside the title, which squeezes the title into a
+  narrow column at 390 px (no overflow, but cramped): a Phase 1 layout, not changed here.
+- No notifications mount in the shell (`app/shell.tsx`): the panel lives on `/review` (A117). A shell bell needs a
+  shared change.
+- `app/query.ts` has no review keys; the slice keeps its own in `features/review/keys.ts`. Other features that
+  change a post's status (the header's Approve, Submit) do not invalidate the review queue; the queue's 5 s
+  stale time covers it on the next visit.
+- The queue's `open_comments` counts every unresolved comment, replies included (a thread with one reply counts 2).
+- No frontend unit-test runner exists; checked with typecheck, lint, build, the shell browser test and a manual
+  headless-Chrome run against a throwaway database (queue, bulk approve, notifications, comment, reply,
+  resolve, reopen, request changes, 390 px with no overflow, no console errors or dialogs).
