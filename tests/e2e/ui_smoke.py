@@ -22,6 +22,8 @@ Exits non-zero on any JS console error, page error, ``dialog`` event, failed ste
 
 from __future__ import annotations
 
+import argparse
+import datetime as dt
 import io
 import json
 import re
@@ -65,13 +67,26 @@ VIDEO_TOPIC = ("68% of enterprises moved at least one AI pilot into production i
                "model, it is the workflow around it.")
 PASTED = ("Company facts. We run a yearly survey called State of AI. The 2026 edition covered 420 enterprises. "
           "Our workshops run for two days and take at most 12 people.")
-STUBS = {
-    "calendar": ("Calendar", "Coming in phase 2"),
-    "review": ("Review", "Coming in phase 2"),
-    "properties": ("Properties", "Coming in phase 2"),
+STUBS = {                       # Calendar, Review and Properties are real pages since Phase 2
     "performance": ("Performance", "Coming in phase 4"),
     "connections": ("Connections", "Coming in phase 3"),
 }
+
+# Phase 2
+JOURNEYS = ("phase1", "phase2", "all")
+ZONE = "Europe/Berlin"              # the browser's zone; "Use my time zone" takes it
+CADENCE = [("linkedin", 1, "09:00"), ("linkedin", 3, "09:00"), *[("x", day, "12:30") for day in range(7)]]
+THEME = "Pilots that reach production"
+IDEAS = [("How a two-day workshop turns one workflow into a measured AI pilot", True),
+         ("Three numbers from State of AI 2026 that surprised our clients", False)]
+REWRITE = "Why the baseline weeks decide whether an AI pilot reaches production"
+ANGLE = "Open with the 68% figure, then name the one step most teams skip"
+COMMENT = "Smoke run: can this caption name the survey in its first line?"
+CHANGES = "Smoke run: please lead with the number and cut the last sentence."
+HISTORY = REPO_ROOT / "tests" / "fixtures" / "e2e" / "linkedin_history.txt"
+PROPOSE_TIMEOUT_MS = 600_000        # one batched model call for the week
+BATCH_PRODUCE_TIMEOUT_MS = 1_500_000    # two real posts, one after the other
+REPURPOSE_TIMEOUT_MS = 300_000
 
 
 class Run:
@@ -154,10 +169,10 @@ def wait_for_revision(page: Page, after: int, timeout_ms: int) -> None:
     wait_for_run(page, timeout_ms)
 
 
-def journey(run: Run, server: Server, page: Page) -> dict[str, str]:  # noqa: C901, PLR0915 - one long story
+def set_up_brand(run: Run, server: Server, page: Page, ids: dict[str, str]) -> None:  # noqa: PLR0915
+    """The wizard, from "/" with no brand to a saved brand (version 1); its id goes into ``ids["brand"]``."""
     base = server.base_url
     t = page.get_by_test_id
-    ids: dict[str, str] = {}
 
     # ---------------------------------------------------------------- the wizard
     def name_the_brand() -> None:
@@ -293,6 +308,14 @@ def journey(run: Run, server: Server, page: Page) -> dict[str, str]:  # noqa: C9
                          ("wizard: save; the brand page shows version 1", save_the_brand)):
         if not run.step(name, action):
             raise RuntimeError("the brand could not be set up; the rest of the journey needs it")
+
+
+def journey(run: Run, server: Server, page: Page) -> dict[str, str]:  # noqa: C901, PLR0915 - one long story
+    """Phase 1: the wizard, an image post through approval and its pack, the library, a carousel, a video and
+    the stub pages."""
+    t = page.get_by_test_id
+    ids: dict[str, str] = {}
+    set_up_brand(run, server, page, ids)
 
     design = api(server, f"/api/brands/{ids['brand']}")["design_system"]
     options_wanted = 2 if int(design["process"]["design_options"]) >= 2 else 1
@@ -521,22 +544,422 @@ def journey(run: Run, server: Server, page: Page) -> dict[str, str]:  # noqa: C9
         run.skip("create a video", "ffmpeg is not available")
 
     # ---------------------------------------------------------------- the stubs
-    def stubs() -> None:
-        for key, (title, phase) in STUBS.items():
-            t("sidebar").get_by_test_id(f"nav-{key}").click()
-            stub = t("stub-page")
-            expect(stub.get_by_role("heading", name=title)).to_be_visible()
-            expect(stub.get_by_test_id("stub-phase")).to_have_text(phase)
-            run.visited.append(f"/{key}")
-        expect(t("connection-google")).to_contain_text("Not connected")
-        expect(t("connection-figma")).to_contain_text("Not connected")
-        listed = t("connections-list").inner_text().lower()
-        assert not any(network in listed for network in ("linkedin", "instagram", "twitter")), listed
-        expect(t("publisher-line")).to_contain_text("Publisher: none connected")
-        run.shot(page, "stub-connections")
-
-    run.step("the five stub pages show their labels; Connections lists no network", stubs)
+    run.step("the stub pages show their labels; Connections lists no network", lambda: stub_pages(run, page))
     return ids
+
+
+def stub_pages(run: Run, page: Page, record: bool = True) -> None:
+    """Performance and Connections are labelled stubs; Connections lists no social network."""
+    t = page.get_by_test_id
+    for key, (title, phase) in STUBS.items():
+        t("sidebar").get_by_test_id(f"nav-{key}").click()
+        stub = t("stub-page")
+        expect(stub.get_by_role("heading", name=title)).to_be_visible()
+        expect(stub.get_by_test_id("stub-phase")).to_have_text(phase)
+        if record:
+            run.visited.append(f"/{key}")
+    expect(t("connection-google")).to_contain_text("Not connected")
+    expect(t("connection-figma")).to_contain_text("Not connected")
+    listed = t("connections-list").inner_text().lower()
+    assert not any(network in listed for network in ("linkedin", "instagram", "twitter")), listed
+    expect(t("publisher-line")).to_contain_text("Publisher: none connected")
+    run.shot(page, "stub-connections")
+
+# ==================================================================== Phase 2
+
+def chain(run: Run, steps: list[tuple[str, Callable[[], None]]]) -> bool:
+    """Run steps in order; once one fails, the ones after it (which need it) are listed as not run."""
+    for index, (name, action) in enumerate(steps):
+        if not run.step(name, action):
+            for later, _ in steps[index + 1:]:
+                run.skip(later, f"\"{name}\" failed")
+            return False
+    return True
+
+
+def phase2_journey(run: Run, server: Server, page: Page, ids: dict[str, str]) -> None:  # noqa: C901, PLR0915
+    """Phase 2 on the brand in ``ids["brand"]``: calendar, backlog, weekly batch, review, properties, notes."""
+    base = server.base_url
+    t = page.get_by_test_id
+    brand = ids["brand"]
+    batch: dict[str, Any] = {}
+    chosen: dict[str, dict[str, Any]] = {}
+
+    def calendar(query: str = "") -> None:
+        page.goto(f"{base}/calendar{query}")
+        expect(t("calendar-page")).to_be_visible()
+        expect(t("calendar-timezone")).to_be_visible(timeout=20_000)
+        expect(t("calendar-brand")).to_have_value(brand)
+
+    def item_row(item: dict[str, Any]) -> Any:
+        return page.locator(f"[data-testid=batch-slot][data-item-id='{item['id']}']")
+
+    # ---------------------------------------------------------------- calendar set-up
+    def time_zone() -> None:
+        calendar()
+        expect(t("tz-prompt")).to_be_visible()             # first use: no zone yet
+        t("tz-use-browser").click()
+        expect(t("calendar-timezone")).to_have_text(f"Time zone: {ZONE}", timeout=20_000)
+        expect(t("tz-prompt")).to_have_count(0)
+        # the weekly run stays off so "Propose next week" makes the only batch of the run (A127)
+        t("calendar-tab-settings").click()
+        expect(t("settings-timezone")).to_have_value(ZONE)
+        t("settings-run-enabled").set_checked(False)
+        t("settings-save").click()
+        expect(t("toast").filter(has_text="Calendar settings saved").last).to_be_visible()
+        settings = api(server, "/api/calendar/settings")
+        assert settings["timezone"] == ZONE and settings["weekly_run"]["enabled"] is False, settings
+
+    def cadence() -> None:
+        t("calendar-tab-cadence").click()
+        expect(t("cadence-panel")).to_be_visible()
+        for channel, weekday, at in CADENCE:
+            t("cadence-add").click()
+            form = t("cadence-form")
+            form.get_by_test_id("cadence-channel").select_option(channel)
+            form.get_by_test_id("cadence-weekday").select_option(str(weekday))
+            form.get_by_test_id("cadence-time").fill(at)
+            form.get_by_test_id("cadence-save").click()
+            expect(t("cadence-form")).to_have_count(0)
+        expect(t("cadence-row")).to_have_count(len(CADENCE))
+        rules = api(server, f"/api/calendar/cadence?brand_id={brand}")["items"]
+        assert sorted((rule["channel"], rule["weekday"], rule["time"]) for rule in rules) == sorted(CADENCE), rules
+        run.shot(page, "p2-cadence")
+
+    def theme() -> None:
+        t("calendar-tab-themes").click()
+        t("theme-add").click()
+        today = dt.date.today()
+        t("theme-name").fill(THEME)
+        t("theme-starts").fill(today.isoformat())
+        t("theme-ends").fill((today + dt.timedelta(days=30)).isoformat())
+        t("theme-notes").fill("Stories of teams that took one workflow from pilot to production.")
+        t("theme-save").click()
+        expect(t("theme-row")).to_have_count(1)
+        expect(t("theme-row")).to_contain_text(THEME)
+
+    def ideas() -> None:
+        calendar()
+        expect(t("backlog-panel")).to_be_visible()
+        for text, pinned in IDEAS:
+            t("idea-add").click()
+            t("idea-text").fill(text)
+            t("idea-pinned").set_checked(pinned)
+            t("idea-save").click()
+            expect(t("idea-form")).to_have_count(0)
+            expect(t("idea-row").filter(has_text=text)).to_have_count(1)
+        expect(page.locator("[data-testid=idea-row][data-pinned=true]")).to_have_count(1)
+
+    # ---------------------------------------------------------------- the weekly batch
+    def propose() -> None:
+        calendar("?tab=batch")
+        expect(t("batch-empty")).to_be_visible()
+        t("propose-week").click()
+        expect(t("batch-progress")).to_be_visible(timeout=20_000)
+        run.shot(page, "p2-batch-proposing")
+        page.wait_for_function(
+            "(() => { const v = document.querySelector('[data-testid=batch-view] [data-batch-id]');"
+            " return (v && v.dataset.status !== 'proposing')"
+            " || document.querySelector('[data-testid=batch-job-error]'); })()",
+            timeout=PROPOSE_TIMEOUT_MS)
+        if t("batch-job-error").count():
+            raise AssertionError("the proposal failed: " + t("batch-job-error").inner_text()[:600])
+        batch_id = t("batch-view").locator("[data-batch-id]").get_attribute("data-batch-id") or ""
+        batch.update(api(server, f"/api/weekly-batches/{batch_id}"))
+        ids["batch"], ids["week"] = batch_id, batch["week_start"]
+        assert batch["status"] == "proposed", batch["status"]
+        assert len(batch["items"]) == len(CADENCE), f"{len(batch['items'])} slots in the batch"
+        unfilled = [item["starts_at"] for item in batch["items"] if item["candidate"] is None]
+        assert not unfilled, f"slots left open: {unfilled}"
+        expect(t("batch-slot")).to_have_count(len(CADENCE))
+        expect(t("batch-unfilled")).to_have_count(0)
+        expect(t("batch-summary")).to_contain_text(f"{len(CADENCE)} of {len(CADENCE)} open slots")
+        pinned = [idea["id"] for idea in api(server, f"/api/ideas?brand_id={brand}&pinned=true")["items"]]
+        origins = {(entry or {}).get("origin", {}).get("id") for item in batch["items"]
+                   for entry in (item["candidate"], item["alternative"])}
+        assert set(pinned) <= origins, f"the pinned idea {pinned} is not proposed"
+        run.shot(page, "p2-batch-proposed")
+
+    def curate() -> None:
+        items = batch["items"]
+        with_alternative = [item for item in items if item["alternative"]]
+        assert with_alternative, "no slot has an alternative"
+        first = with_alternative[0]
+        second = next(item for item in items if item["id"] != first["id"])
+        chosen.update({"alternative": first, "rewritten": second})
+        row = item_row(first)
+        row.get_by_test_id("batch-alternative").click()
+        expect(row).to_have_attribute("data-choice", "alternative")
+        expect(row).to_have_attribute("data-decision", "accepted")
+        expect(row.get_by_test_id("batch-topic")).to_have_text(first["alternative"]["topic"])
+        row = item_row(second)
+        row.get_by_test_id("batch-rewrite").click()
+        row.get_by_test_id("batch-rewrite-text").fill(REWRITE)
+        row.get_by_test_id("batch-rewrite-save").click()
+        expect(row).to_have_attribute("data-choice", "custom")
+        expect(row.get_by_test_id("batch-topic")).to_have_text(REWRITE)
+        row.get_by_test_id("batch-direction").click()
+        row.get_by_test_id("batch-direction-angle").fill(ANGLE)
+        row.get_by_test_id("batch-direction-save").click()
+        expect(row.get_by_test_id("batch-direction-shown")).to_contain_text(ANGLE)
+        expect(row).to_have_attribute("data-decision", "accepted")
+        for item in items:
+            if item["id"] in (first["id"], second["id"]):
+                continue
+            row = item_row(item)
+            row.get_by_test_id("batch-skip").click()
+            expect(row).to_have_attribute("data-decision", "skipped")
+        expect(t("batch-produce")).to_have_text("Produce accepted (2)")
+        saved = {item["id"]: item for item in api(server, f"/api/weekly-batches/{ids['batch']}")["items"]}
+        assert saved[second["id"]]["topic"] == REWRITE and saved[second["id"]]["direction"].get("angle") == ANGLE
+        assert saved[first["id"]]["topic"] == first["alternative"]["topic"]
+        assert sum(item["decision"] == "skipped" for item in saved.values()) == len(items) - 2
+        run.shot(page, "p2-batch-curated")
+
+    def produce() -> None:
+        t("batch-produce").click()
+        expect(t("batch-produce-progress")).to_be_visible(timeout=20_000)
+        run.shot(page, "p2-batch-producing")
+        wanted = [chosen["alternative"]["id"], chosen["rewritten"]["id"]]
+        page.wait_for_function(
+            "(ids) => ids.every(id => {"
+            " const row = document.querySelector(`[data-testid=batch-slot][data-item-id='${id}']`);"
+            " return row && (row.dataset.state === 'produced' || row.dataset.state === 'failed'); })",
+            arg=wanted, timeout=BATCH_PRODUCE_TIMEOUT_MS)
+        saved = {item["id"]: item for item in api(server, f"/api/weekly-batches/{ids['batch']}")["items"]}
+        for key, item_id in zip(("alternative", "rewritten"), wanted, strict=True):
+            item = saved[item_id]
+            assert item["state"] == "produced" and item["post_id"], f"{key}: {item['state']} {item.get('error')}"
+            ids[f"post_{key}"] = item["post_id"]
+            chosen[key] = item
+            row = item_row(item)
+            expect(row.get_by_test_id("batch-post-link")).to_have_attribute("href", f"/posts/{item['post_id']}")
+        post = api(server, f"/api/posts/{ids['post_rewritten']}")
+        assert post["topic"] == REWRITE, post["topic"]
+        run.shot(page, "p2-batch-produced")
+
+    def linked_on_slots() -> None:
+        calendar(f"?view=week&date={ids['week']}")
+        for key in ("alternative", "rewritten"):
+            item = chosen[key]
+            cell = page.locator(f"[data-testid=slot-cell][data-slot-id='{item['slot_id']}']")
+            expect(cell).to_have_attribute("data-status", "produced")
+            cell.click()
+            expect(t("slot-dialog")).to_be_visible()
+            expect(t("slot-post-link")).to_have_attribute("href", f"/posts/{item['post_id']}")
+            t("slot-close").click()
+            expect(t("slot-dialog")).to_have_count(0)
+        expect(page.locator("[data-testid=slot-cell][data-status=skipped]")).to_have_count(len(CADENCE) - 2)
+        run.shot(page, "p2-calendar-week")
+        calendar(f"?view=month&date={ids['week']}")
+        expect(t("view-month")).to_have_attribute("aria-pressed", "true")
+        for key in ("alternative", "rewritten"):
+            expect(page.locator(f"[data-testid=slot-cell][data-slot-id='{chosen[key]['slot_id']}']")).to_be_visible()
+        expect(t("theme-band").first).to_be_visible()
+        run.shot(page, "p2-calendar-month")
+
+    # ---------------------------------------------------------------- review
+    def submit_both() -> None:
+        for key in ("alternative", "rewritten"):
+            page.goto(f"{base}/posts/{ids[f'post_{key}']}")
+            expect(t("post-page")).to_be_visible(timeout=20_000)
+            wait_for_run(page, PRODUCE_TIMEOUT_MS)
+            expect(t("post-status")).to_have_attribute("data-status", "draft")
+            t("post-submit").click()
+            expect(t("post-status")).to_have_attribute("data-status", "in_review", timeout=20_000)
+        page.goto(f"{base}/review")
+        expect(t("review-page")).to_be_visible()
+        for key in ("alternative", "rewritten"):
+            row = page.locator(f"[data-testid=queue-row][data-post-id='{ids[f'post_{key}']}']")
+            expect(row).to_have_attribute("data-status", "in_review", timeout=20_000)
+        run.shot(page, "p2-review-queue")
+
+    def comment_and_request_changes() -> None:
+        post_id = ids["post_alternative"]
+        page.goto(f"{base}/posts/{post_id}")
+        expect(t("post-review")).to_be_visible(timeout=20_000)
+        channel = api(server, f"/api/posts/{post_id}")["channels"][0]
+        t("comment-anchor").select_option(f"caption:{channel}")
+        t("comment-input").fill(COMMENT)
+        t("comment-submit").click()
+        thread = t("comment-thread").filter(has_text=COMMENT)
+        expect(thread).to_have_count(1)
+        expect(thread.get_by_test_id("comment-thread-anchor")).to_contain_text("Caption")
+        t("request-changes").click()
+        t("request-changes-comment").fill(CHANGES)
+        t("request-changes-submit").click()
+        expect(t("post-status")).to_have_attribute("data-status", "changes_requested", timeout=20_000)
+        expect(t("changes-requested-note")).to_contain_text(CHANGES)
+        comments = api(server, f"/api/review/posts/{post_id}/comments")["items"]
+        anchored = [c for c in comments if c["body"] == COMMENT]
+        assert anchored and anchored[0]["anchor"] == {"kind": "caption", "channel": channel}, comments
+        assert any(c["kind"] == "change_request" and c["body"] == CHANGES for c in comments), comments
+        run.shot(page, "p2-post-comments-changes")
+
+    def approve_the_other() -> None:
+        page.goto(f"{base}/posts/{ids['post_rewritten']}")
+        expect(t("post-status")).to_have_attribute("data-status", "in_review", timeout=20_000)
+        t("post-approve").click()
+        page.wait_for_selector("[data-testid=approve-override-dialog], [data-testid=post-status][data-status=approved]",
+                               timeout=20_000)
+        if t("approve-override-reason").count():
+            t("approve-override-reason").fill("Smoke run: the flagged check was looked at and is acceptable here.")
+            t("approve-override-confirm").click()
+            print("          (the approval asked for an override reason)", flush=True)
+        expect(t("post-status")).to_have_attribute("data-status", "approved", timeout=20_000)
+
+    def notifications() -> None:
+        page.goto(f"{base}/review")
+        panel = t("notifications-panel")
+        expect(panel).to_be_visible()
+        listed = api(server, "/api/notifications")
+        if listed["total"] == 0:
+            expect(t("notifications-empty")).to_be_visible()
+        else:
+            expect(t("notification-row")).to_have_count(min(listed["total"], 20))
+        expect(t("notifications-unread")).to_have_attribute(
+            "data-count", str(api(server, "/api/notifications/unread-count")["unread"]))
+        t("queue-filter-status").select_option("changes_requested")
+        row = page.locator(f"[data-testid=queue-row][data-post-id='{ids['post_alternative']}']")
+        expect(row).to_have_attribute("data-status", "changes_requested")
+        expect(page.locator(f"[data-testid=queue-row][data-post-id='{ids['post_rewritten']}']")).to_have_count(0)
+        run.shot(page, "p2-review-changes-requested")
+
+    # ---------------------------------------------------------------- properties
+    def a_property_with_items() -> None:
+        page.goto(f"{base}/properties?brand={brand}")
+        expect(t("properties-page")).to_be_visible()
+        t("property-add").click()
+        t("property-kind").select_option("linkedin")
+        t("property-url").fill("https://www.linkedin.com/company/smoke-brand")
+        t("property-name").fill("Smoke brand on LinkedIn")
+        t("property-save").click()
+        expect(t("property-row")).to_have_count(1)
+        ids["property"] = t("property-detail").get_attribute("data-property-id") or ""
+        expect(t("history-panel")).to_be_visible()
+        t("history-mode-paste").click()
+        t("history-text").fill(HISTORY.read_text(encoding="utf-8"))
+        t("history-import").click()
+        expect(t("history-imported")).to_have_attribute("data-count", "3", timeout=20_000)
+        expect(t("history-error-row")).to_have_count(0)
+        expect(t("item-row")).to_have_count(3)
+        expect(t("item-row").first.get_by_test_id("item-title")).to_contain_text("five steps")
+        run.shot(page, "p2-properties-items")
+
+    def repurpose() -> None:
+        item = t("item-row").first
+        item.get_by_test_id("item-repurpose").click()
+        expect(item.get_by_test_id("repurpose-progress")).to_be_visible(timeout=20_000)
+        page.wait_for_selector("[data-testid=candidate-row], [data-testid=repurpose-progress-error]",
+                               timeout=REPURPOSE_TIMEOUT_MS)
+        if t("repurpose-progress-error").count():
+            raise AssertionError("repurposing failed: " + t("repurpose-progress-error").inner_text()[:600])
+        rows = item.get_by_test_id("candidate-row")
+        assert rows.count() >= 1
+        history = " ".join(HISTORY.read_text(encoding="utf-8").split())
+        for index in range(rows.count()):
+            passage = " ".join(rows.nth(index).get_by_test_id("candidate-passage").inner_text().split())
+            assert passage and passage.strip("“”\"") in history, f"a passage not in the item: {passage[:200]!r}"
+        first = rows.first
+        candidate_id = first.get_attribute("data-candidate-id")
+        first.get_by_test_id("candidate-make-idea").click()
+        picked = page.locator(f"[data-testid=candidate-row][data-candidate-id='{candidate_id}']")
+        expect(picked.get_by_test_id("candidate-idea-link")).to_be_visible(timeout=20_000)
+        expect(picked).to_have_attribute("data-status", "picked")
+        made = api(server, f"/api/ideas?brand_id={brand}&source=property")["items"]
+        assert made, "no idea was made from the candidate"
+        run.shot(page, "p2-properties-candidates")
+
+    def coverage() -> None:
+        matrix = t("coverage-matrix")
+        matrix.scroll_into_view_if_needed()
+        expect(matrix).to_be_visible()
+        assert t("coverage-cell").count() > 0, "the coverage matrix has no cell"
+        t("coverage-window-90").click()
+        expect(matrix).to_have_attribute("data-period", "90")
+        run.shot(page, "p2-properties-coverage")
+
+    # ---------------------------------------------------------------- learned notes, stubs
+    def learned_notes() -> None:
+        page.goto(f"{base}/brands/{brand}")
+        memory = t("brand-memory")
+        memory.scroll_into_view_if_needed()
+        expect(memory).to_be_visible()
+        expect(memory.get_by_test_id("memory-learn")).to_be_enabled()        # there, and not pressed
+        notes = api(server, f"/api/brands/{brand}/memory")
+        if notes["total"] == 0:
+            expect(t("memory-empty")).to_be_visible()
+            expect(t("memory-empty")).to_contain_text("No learned notes yet")
+        else:                                                                # a scheduled learning run (A127)
+            print(f"          (the scheduled learning run wrote {notes['total']} notes)", flush=True)
+            expect(t("memory-note")).to_have_count(notes["total"])
+            expect(t("memory-empty")).to_have_count(0)
+            for index in range(notes["total"]):
+                expect(t("memory-note").nth(index).get_by_test_id("memory-evidence")).to_be_visible()
+        run.shot(page, "p2-brand-learned-notes")
+
+    chain(run, [("phase 2: set the time zone (weekly run off)", time_zone),
+                ("phase 2: cadence LinkedIn Tue and Thu, X daily", cadence),
+                ("phase 2: add a theme", theme),
+                ("phase 2: add ideas, one pinned", ideas),
+                ("phase 2: propose next week with live steps; every slot filled, the pinned idea in", propose),
+                ("phase 2: curate: the alternative on one, a rewritten topic and direction on another, skip the "
+                 "rest", curate),
+                ("phase 2: produce accepted; the posts link from their batch items", produce),
+                ("phase 2: the posts are linked on their calendar slots (week and month)", linked_on_slots),
+                ("phase 2: submit both; the review queue shows them", submit_both),
+                ("phase 2: a comment on a caption, then request changes", comment_and_request_changes),
+                ("phase 2: approve the other", approve_the_other),
+                ("phase 2: the review page's notifications panel and the changes-requested filter", notifications)])
+    chain(run, [("phase 2: a LinkedIn property with items from a pasted history", a_property_with_items),
+                ("phase 2: repurpose an item: candidates with passages; make an idea of one", repurpose),
+                ("phase 2: the coverage matrix", coverage)])
+    run.step("phase 2: the brand's learned notes (Learn now not pressed)", learned_notes)
+    run.step("phase 2: Performance and Connections are still stubs; Connections lists no network",
+             lambda: stub_pages(run, page, record=False))
+
+
+def phase2_phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]) -> None:
+    """The Phase 2 screens again at 390 px: a screenshot of each and no horizontal scroll anywhere."""
+    t = phone.get_by_test_id
+    base = server.base_url
+    brand, week = ids["brand"], ids.get("week", "")
+
+    def visit(name: str, path: str, ready: str) -> None:
+        phone.goto(base + path)
+        expect(t(ready).first).to_be_visible(timeout=20_000)
+        check_and_shoot(name, path)
+
+    def check_and_shoot(name: str, where: str) -> None:
+        phone.wait_for_timeout(500)
+        extra = overflow(phone)
+        if extra > 0:
+            run.problems.append(f"horizontal overflow of {extra} px at 390 px on {where}")
+        run.shot(phone, name)
+
+    def screens() -> None:
+        date = f"&date={week}" if week else ""
+        visit("p2-phone-calendar-month", f"/calendar?view=month{date}", "calendar-main")
+        visit("p2-phone-calendar-week", f"/calendar?view=week{date}", "calendar-main")
+        visit("p2-phone-batch", "/calendar?tab=batch", "batch-panel")
+        visit("p2-phone-cadence", "/calendar?tab=cadence", "cadence-panel")
+        visit("p2-phone-themes", "/calendar?tab=themes", "themes-panel")
+        visit("p2-phone-settings", "/calendar?tab=settings", "settings-timezone")
+        visit("p2-phone-review-queue", "/review", "review-queue")
+        for key in ("post_alternative", "post_rewritten"):
+            if ids.get(key):
+                visit(f"p2-phone-{key.replace('_', '-')}", f"/posts/{ids[key]}", "post-review")
+        visit("p2-phone-properties-items", f"/properties?brand={brand}", "properties-page")
+        if t("item-candidates").count():
+            t("item-candidates").first.click()
+            expect(t("candidate-row").first).to_be_visible(timeout=20_000)
+            check_and_shoot("p2-phone-properties-candidates", "/properties (candidates)")
+        if t("coverage-matrix").count():
+            t("coverage-matrix").scroll_into_view_if_needed()
+            check_and_shoot("p2-phone-properties-coverage", "/properties (coverage)")
+        visit("p2-phone-brand-learned-notes", f"/brands/{brand}", "brand-memory")
+
+    run.step("phase 2 screens at 390 px: screenshots, no horizontal scroll", screens)
 
 
 def phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]) -> None:
@@ -591,8 +1014,18 @@ def phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]) -> No
     run.step("the wizard at 390 px has no horizontal scroll", wizard)
 
 
-def main() -> int:
-    out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="content0-ui-smoke-"))
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="The browser journeys with the real LLM.")
+    parser.add_argument("out", nargs="?", help="screenshot directory (a temporary one by default)")
+    parser.add_argument("--journey", choices=JOURNEYS, default="phase1",
+                        help="phase1 (the default), phase2 (sets up its own brand first) or all (phase1, then phase2 "
+                             "on its brand)")
+    return parser.parse_args(argv)
+
+
+def main() -> int:  # noqa: C901, PLR0912, PLR0915
+    args = parse_args(sys.argv[1:])
+    out = Path(args.out).resolve() if args.out else Path(tempfile.mkdtemp(prefix="content0-ui-smoke-"))
     out.mkdir(parents=True, exist_ok=True)
     for stale in out.glob("*.png"):
         stale.unlink()
@@ -601,7 +1034,7 @@ def main() -> int:
         return 2
     run = Run(out)
     expect.set_options(timeout=15_000)
-    print(f"ui_smoke: screenshots in {out}", flush=True)
+    print(f"ui_smoke: journey {args.journey}; screenshots in {out}", flush=True)
     with running_server({"CONTENT0_LOG_LEVEL": "INFO"}) as server:
         session = api(server, "/api/session")
         if not session["llm_configured"]:
@@ -611,12 +1044,27 @@ def main() -> int:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel="chrome", headless=True)
             try:
-                context = browser.new_context(viewport=DESKTOP, permissions=["clipboard-read", "clipboard-write"])
+                context = browser.new_context(viewport=DESKTOP, timezone_id=ZONE,
+                                              permissions=["clipboard-read", "clipboard-write"])
                 page = context.new_page()
                 run.watch(page, "desktop")
                 ids: dict[str, str] = {}
+                phase2_ran = False
                 try:
-                    ids = journey(run, server, page)
+                    if args.journey in ("phase1", "all"):
+                        print("ui_smoke: phase 1", flush=True)
+                        ids = journey(run, server, page)
+                    else:
+                        print("ui_smoke: phase 2 needs a brand: the wizard first", flush=True)
+                        set_up_brand(run, server, page, ids)
+                    if args.journey in ("phase2", "all"):
+                        print("ui_smoke: phase 2", flush=True)
+                        if page.is_closed():                 # phase1's page crashed: phase2 gets its own
+                            run.problems.append("the desktop page closed during phase 1; phase 2 opened a new one")
+                            page = context.new_page()
+                            run.watch(page, "desktop")
+                        phase2_ran = True
+                        phase2_journey(run, server, page, ids)
                 except Exception as error:  # noqa: BLE001 - reported below; the run fails
                     run.problems.append(f"THE JOURNEY STOPPED: {str(error)[:800]}")
                     run.not_run.append("everything after the step that stopped the journey")
@@ -624,18 +1072,21 @@ def main() -> int:
                         run.shot(page, "stopped-here")
                     except Exception:  # noqa: BLE001
                         pass
-                if not ids:
+                if not ids.get("brand"):
                     match = re.search(r"/(?:setup|brands)/(br_\w+)", page.url)
                     ids = {"brand": match.group(1)} if match else {}
                 phone = context.new_page()
                 phone.set_viewport_size(PHONE)
                 run.watch(phone, "phone")
                 phone_pass(run, server, phone, ids)
+                if phase2_ran and ids.get("brand"):
+                    phase2_phone_pass(run, server, phone, ids)
                 context.close()
             finally:
                 browser.close()
         if run.problems:
             log = server.log()
+            (out / "server.log").write_text(log, encoding="utf-8")     # the server's workdir is removed
             errors = [line for line in log.splitlines() if '"level": "error"' in line or "Traceback" in line]
             if errors:
                 print("server log (errors):\n" + "\n".join(errors[-15:]))

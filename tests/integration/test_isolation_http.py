@@ -2,9 +2,11 @@
 
 Alpha owns a full world built through the normal path: an imported brand (sources, bundled fonts, logos, an
 applied proposal, a saved version), references, an approved image post with its files and pack, and the jobs
-that made them. Beta, an admin of another tenant with a ready brand of its own, then calls every route of the
-API with alpha's ids. Nothing of alpha may be read, listed, changed, downloaded or zipped, and no answer may
-contain an alpha id or alpha's text.
+that made them; and its Phase 2 world: a time zone, a theme, cadence rules, a slot by hand, ideas (one pinned), a
+proposed weekly batch with its items, a comment anchored to a caption, a notification, a social property with
+imported items and a repurpose candidate, and a learned memory note. Beta, an admin of another tenant with a
+ready brand of its own (and a theme and an idea), then calls every route of the API with alpha's ids. Nothing
+of alpha may be read, listed, changed, downloaded or zipped, and no answer may contain an alpha id or alpha's text.
 
 The routes are enumerated from the application itself: a route that is mounted and has no probe here fails
 the test, so a new route cannot be forgotten.
@@ -12,6 +14,7 @@ the test, so a new route cannot be forgotten.
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import io
 import json
@@ -31,6 +34,7 @@ from content0.fonts.catalog import bundled_catalog
 from content0.tenancy.context import TenantContext
 from tests.fakes import replies_brand, replies_production
 from tests.fakes.fake_llm import FakeLLM
+from tests.fakes.replies_planning import candidates_reply
 from tests.fixtures.smalltech import demo
 from tests.unit.posts.helpers import install_deps
 
@@ -39,43 +43,6 @@ pytestmark = pytest.mark.browser
 SECRET = "zebraquartz"                       # a word only alpha's material contains
 ALPHA_BRAND = "Alpha Confidential"
 NOT_API = {"/api/openapi.json", "/api/docs", "/api/{path:path}"}
-
-# TEMPORARY (slice P2-0): the Phase 2 routes are mounted with their final paths and roles and answer 501
-# `not_built` until their slices land, so they have no isolation probe yet. P2-I replaces this allowance with
-# real probes (alpha's calendar, ideas, batches, comments, notifications, properties, items and notes) and
-# deletes it. Exactly the new routes: nothing else may hide here.
-PHASE2_PENDING_ROUTES: frozenset[tuple[str, str]] = frozenset({
-    ("GET", "/api/calendar/settings"), ("PUT", "/api/calendar/settings"),
-    ("GET", "/api/calendar/themes"), ("POST", "/api/calendar/themes"),
-    ("PATCH", "/api/calendar/themes/{theme_id}"), ("DELETE", "/api/calendar/themes/{theme_id}"),
-    ("GET", "/api/calendar/cadence"), ("POST", "/api/calendar/cadence"),
-    ("PATCH", "/api/calendar/cadence/{rule_id}"), ("DELETE", "/api/calendar/cadence/{rule_id}"),
-    ("GET", "/api/calendar/slots"), ("POST", "/api/calendar/slots"),
-    ("PATCH", "/api/calendar/slots/{slot_id}"), ("DELETE", "/api/calendar/slots/{slot_id}"),
-    ("GET", "/api/ideas"), ("POST", "/api/ideas"), ("GET", "/api/ideas/{idea_id}"),
-    ("PATCH", "/api/ideas/{idea_id}"), ("DELETE", "/api/ideas/{idea_id}"),
-    ("POST", "/api/weekly-batches"), ("GET", "/api/weekly-batches"), ("GET", "/api/weekly-batches/{batch_id}"),
-    ("POST", "/api/weekly-batches/{batch_id}/items/{item_id}/curate"),
-    ("POST", "/api/weekly-batches/{batch_id}/produce"),
-    ("GET", "/api/review/queue"), ("GET", "/api/review/posts/{post_id}/comments"),
-    ("POST", "/api/review/posts/{post_id}/comments"), ("POST", "/api/review/comments/{comment_id}/resolve"),
-    ("POST", "/api/review/posts/{post_id}/request-changes"), ("POST", "/api/review/bulk-approve"),
-    ("GET", "/api/notifications"), ("GET", "/api/notifications/unread-count"), ("POST", "/api/notifications/read"),
-    ("GET", "/api/properties/coverage"), ("POST", "/api/properties/gaps"),
-    ("GET", "/api/properties"), ("POST", "/api/properties"), ("GET", "/api/properties/{property_id}"),
-    ("PATCH", "/api/properties/{property_id}"), ("DELETE", "/api/properties/{property_id}"),
-    ("POST", "/api/properties/{property_id}/read"), ("POST", "/api/properties/{property_id}/links"),
-    ("POST", "/api/properties/{property_id}/history"), ("GET", "/api/properties/{property_id}/items"),
-    ("GET", "/api/properties/{property_id}/items/{item_id}"),
-    ("DELETE", "/api/properties/{property_id}/items/{item_id}"),
-    ("POST", "/api/properties/{property_id}/items/{item_id}/repurpose"),
-    ("GET", "/api/properties/{property_id}/items/{item_id}/candidates"),
-    ("POST", "/api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/pick"),
-    ("POST", "/api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/dismiss"),
-    ("GET", "/api/brands/{brand_id}/memory"), ("PATCH", "/api/brands/{brand_id}/memory/{note_id}"),
-    ("DELETE", "/api/brands/{brand_id}/memory/{note_id}"), ("POST", "/api/brands/{brand_id}/memory/learn"),
-})
-
 
 # --- which routes exist ---------------------------------------------------------------------------------------
 
@@ -122,10 +89,26 @@ class World:
     profile: dict[str, Any] = field(default_factory=dict)
     design: dict[str, Any] = field(default_factory=dict)
     spec: dict[str, Any] = field(default_factory=dict)
+    # Phase 2
+    theme: str = ""
+    rule: str = ""
+    slot: str = ""
+    idea: str = ""
+    batch: str = ""
+    batch_item: str = ""
+    week: dt.date | None = None
+    comment: str = ""
+    notification: str = ""
+    property: str = ""
+    item: str = ""
+    candidate: str = ""
+    note: str = ""
 
     def ids(self) -> list[str]:
         return [self.brand, self.version, self.source, self.proposal, self.font, self.reference, self.post,
-                self.asset, *self.jobs, *self.files]
+                self.asset, *self.jobs, *self.files, self.theme, self.rule, self.slot, self.idea, self.batch,
+                self.batch_item, self.comment, self.notification, self.property, self.item, self.candidate,
+                self.note]
 
 
 def _rows(ctx: TenantContext, model: Any) -> list[Any]:
@@ -171,6 +154,76 @@ def build_world(client: TestClient, llm: FakeLLM, ctx: TenantContext, name: str,
     return world
 
 
+def _data(response: Any, status: int = 200) -> Any:
+    assert response.status_code == status, response.text
+    return response.json()["data"]
+
+
+def build_phase2(client: TestClient, llm: FakeLLM, world: World) -> None:
+    """Alpha's calendar, backlog, weekly batch, review thread, notification, property and memory, made through
+    the API where the API makes them; the candidate and the memory note (each the output of a model job) and
+    the notification (sent to another person) are stored directly."""
+    ctx, brand = world.ctx, world.brand
+    _data(client.put("/api/calendar/settings", json={"timezone": "Europe/Berlin"}))
+    world.theme = _data(client.post("/api/calendar/themes", json={
+        "brand_id": brand, "name": f"Launch month {SECRET}", "starts_on": "2027-01-01", "ends_on": "2027-12-31",
+        "notes": f"Everything about the {SECRET} launch."}), 201)["id"]
+    world.rule = _data(client.post("/api/calendar/cadence", json={
+        "brand_id": brand, "channel": "linkedin", "weekday": 1, "time": "09:00"}), 201)["id"]
+    _data(client.post("/api/calendar/cadence", json={"brand_id": brand, "channel": "x", "weekday": 3,
+                                                     "time": "12:30", "format": "image"}), 201)
+    world.idea = _data(client.post("/api/ideas", json={
+        "brand_id": brand, "text": f"The {SECRET} pricing story, told by the finance lead", "pinned": True,
+        "priority": "high"}), 201)["id"]
+    _data(client.post("/api/ideas", json={"brand_id": brand, "text": f"Five lessons from the {SECRET} pilot"}), 201)
+
+    llm.replies["candidates"] = candidates_reply()
+    started = _data(client.post("/api/weekly-batches", json={"brand_id": brand}), 202)
+    assert _data(client.get(f"/api/jobs/{started['job_id']}"))["status"] == "succeeded"
+    batch = _data(client.get(f"/api/weekly-batches/{started['batch_id']}"))
+    assert batch["items"] and all(item["candidate"] for item in batch["items"]), batch
+    world.batch, world.batch_item = batch["id"], batch["items"][0]["id"]
+    world.week = dt.date.fromisoformat(batch["week_start"])
+    _data(client.post(f"/api/weekly-batches/{world.batch}/items/{world.batch_item}/curate",
+                      json={"action": "rewrite", "topic": f"The {SECRET} launch, week one"}))
+    world.slot = _data(client.post("/api/calendar/slots", json={
+        "brand_id": brand, "date": (world.week + dt.timedelta(days=5)).isoformat(), "time": "10:00",
+        "channel": "linkedin", "topic": f"A hand-made {SECRET} slot", "idea_id": world.idea}), 201)["id"]
+
+    world.comment = _data(client.post(f"/api/review/posts/{world.post}/comments", json={
+        "body": f"The {SECRET} figure needs a source", "anchor": {"kind": "caption", "channel": "linkedin"}}),
+        201)["id"]
+
+    world.property = _data(client.post("/api/properties", json={
+        "brand_id": brand, "kind": "linkedin", "url": "https://www.linkedin.com/company/alpha-confidential",
+        "name": f"Alpha {SECRET} page"}), 201)["id"]
+    imported = _data(client.post(f"/api/properties/{world.property}/history", json={
+        "format": "paste", "text": f"2026-11-02\nOur {SECRET} tier launched today with three plans.\n---\n"
+                                   f"2026-11-09\nWhat the {SECRET} pilot taught us about onboarding."}))
+    assert imported["imported"] == 2, imported
+    world.item = _data(client.get(f"/api/properties/{world.property}/items"))["items"][0]["id"]
+
+    with tenant_session(ctx) as session:
+        item = session.get(models.PropertyItem, world.item)
+        candidate = models.RepurposeCandidate(item_id=world.item, point=f"The {SECRET} tier has three plans",
+                                              passage=item.text[:40], format="image", slide_points=[])
+        note = models.BrandMemory(brand_id=brand, kind="preference", text=f"Headlines name the {SECRET} tier",
+                                  evidence={"summary": "2 of 3 posts", "count": 2, "total": 3,
+                                            "post_ids": [world.post]})
+        notice = models.Notification(recipient_sub=ctx.actor.sub, kind="commented", subject_type="post",
+                                     subject_id=world.post, title=f"New comment on {SECRET}",
+                                     body=f"The {SECRET} figure needs a source", actor_name="Alpha lead")
+        session.add_all([candidate, note, notice])
+        session.flush()
+        world.candidate, world.note, world.notification = candidate.id, note.id, notice.id
+    world.jobs = [row.id for row in _rows(ctx, models.Job)]
+
+
+PHASE2_MODELS = (models.CalendarTheme, models.CadenceRule, models.CalendarSlot, models.Idea, models.WeeklyBatch,
+                 models.WeeklyBatchItem, models.ReviewComment, models.Notification, models.Property,
+                 models.PropertyItem, models.RepurposeCandidate, models.BrandMemory)
+
+
 def snapshot(client: TestClient, world: World) -> dict[str, Any]:
     """Everything alpha can see of its own world, plus the bytes of every file."""
     def get(path: str) -> Any:
@@ -184,12 +237,21 @@ def snapshot(client: TestClient, world: World) -> dict[str, Any]:
              f"{brand}/fonts", f"{brand}/proposals/latest", f"{brand}/proposals/{world.proposal}",
              "/api/posts", post, f"{post}/revisions", f"{post}/revisions/1", f"{post}/pack", f"{post}/pack.zip",
              "/api/usage", *(f"/api/jobs/{job_id}" for job_id in world.jobs)]
+    assert world.week is not None
+    week, end = world.week.isoformat(), (world.week + dt.timedelta(days=6)).isoformat()
+    on, item = f"brand_id={world.brand}", f"/api/properties/{world.property}/items/{world.item}"
+    paths += ["/api/calendar/settings", f"/api/calendar/themes?{on}", f"/api/calendar/cadence?{on}",
+              f"/api/calendar/slots?{on}&from={week}&to={end}", f"/api/ideas?{on}", f"/api/ideas/{world.idea}",
+              f"/api/weekly-batches?{on}", f"/api/weekly-batches/{world.batch}", "/api/review/queue",
+              f"/api/review/posts/{world.post}/comments", "/api/notifications", "/api/notifications/unread-count",
+              f"/api/properties?{on}", f"/api/properties/{world.property}", f"/api/properties/{world.property}/items",
+              item, f"{item}/candidates", f"/api/properties/coverage?{on}", f"{brand}/memory"]
     seen = {path: get(path) for path in paths}
     seen["files"] = {file_id: get(f"/api/files/{file_id}") for file_id in world.files}
     seen["rows"] = {model.__tablename__: len(_rows(world.ctx, model))
                     for model in (models.Brand, models.BrandVersion, models.BrandSource, models.BrandFont,
                                   models.BrandLogo, models.BrandProposal, models.Post, models.PostCaption,
-                                  models.Asset, models.Job, models.AssetFile, models.Reference)}
+                                  models.Asset, models.Job, models.AssetFile, models.Reference, *PHASE2_MODELS)}
     return seen
 
 
@@ -342,6 +404,136 @@ def probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
                   files={"file": ("planted.txt", b"Planted", "text/plain")}),
             Probe("/api/references/upload", data={"brand_id": a.brand}, files={"file": ("planted.png", _png(),
                                                                                          "image/png")})],
+        **phase2_probes(a, b),
+    }
+
+
+def phase2_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
+    """The calendar, backlog, weekly batches, review, notifications, properties and memory routes."""
+    assert a.week is not None
+    week, end = a.week.isoformat(), (a.week + dt.timedelta(days=6)).isoformat()
+    on_a, on_b = f"brand_id={a.brand}", f"brand_id={b.brand}"
+    PP, IT = f"/api/properties/{a.property}", f"/api/properties/{a.property}/items/{a.item}"
+    C = f"{IT}/candidates/{a.candidate}"
+    A, B = f"/api/brands/{a.brand}", f"/api/brands/{b.brand}"
+    theme = {"name": "Planted", "starts_on": week, "ends_on": end}
+    rule = {"channel": "x", "weekday": 2, "time": "08:00"}
+    slot = {"date": week, "time": "08:00", "channel": "x"}
+
+    def beta_zone(body: Any) -> None:
+        assert body["data"]["timezone"] == "Asia/Tokyo", body
+
+    def slots_beta_only(body: Any) -> None:
+        assert body["data"]["items"] == [] and body["data"]["total"] == 0, body
+
+    def not_alphas_zone(body: Any) -> None:
+        assert body["data"]["timezone"] != "Europe/Berlin", body
+
+    def nothing_unread(body: Any) -> None:
+        assert body["data"]["unread"] == 0, body
+
+    def none_marked(body: Any) -> None:
+        assert body["data"]["marked"] == 0, body
+
+    def none_approved(body: Any) -> None:
+        assert body["data"]["approved"] == [] and [s["post_id"] for s in body["data"]["skipped"]] == [a.post], body
+
+    return {
+        ("GET", "/api/calendar/settings"): [Probe("/api/calendar/settings", "ok", check=not_alphas_zone)],
+        # beta sets its own zone; alpha's stays Europe/Berlin (the snapshot)
+        ("PUT", "/api/calendar/settings"): [Probe("/api/calendar/settings", "ok", json={"timezone": "Asia/Tokyo"},
+                                                  check=beta_zone)],
+        ("GET", "/api/calendar/themes"): [Probe(f"/api/calendar/themes?{on_a}"),
+                                          Probe(f"/api/calendar/themes?{on_b}", "ok", check=_only({b.theme}))],
+        ("POST", "/api/calendar/themes"): [Probe("/api/calendar/themes", json={**theme, "brand_id": a.brand})],
+        ("PATCH", "/api/calendar/themes/{theme_id}"): [Probe(f"/api/calendar/themes/{a.theme}",
+                                                             json={"name": "Taken over"})],
+        ("DELETE", "/api/calendar/themes/{theme_id}"): [Probe(f"/api/calendar/themes/{a.theme}")],
+        ("GET", "/api/calendar/cadence"): [Probe(f"/api/calendar/cadence?{on_a}"),
+                                           Probe(f"/api/calendar/cadence?{on_b}", "ok", check=_empty)],
+        ("POST", "/api/calendar/cadence"): [Probe("/api/calendar/cadence", json={**rule, "brand_id": a.brand})],
+        ("PATCH", "/api/calendar/cadence/{rule_id}"): [Probe(f"/api/calendar/cadence/{a.rule}",
+                                                             json={"active": False})],
+        ("DELETE", "/api/calendar/cadence/{rule_id}"): [Probe(f"/api/calendar/cadence/{a.rule}")],
+        ("GET", "/api/calendar/slots"): [
+            Probe(f"/api/calendar/slots?{on_a}&from={week}&to={end}"),
+            Probe(f"/api/calendar/slots?{on_b}&from={week}&to={end}", "ok", check=slots_beta_only)],
+        ("POST", "/api/calendar/slots"): [
+            Probe("/api/calendar/slots", json={**slot, "brand_id": a.brand}),
+            # alpha's idea on beta's own slot: it "does not exist"
+            Probe("/api/calendar/slots", json={**slot, "brand_id": b.brand, "idea_id": a.idea})],
+        ("PATCH", "/api/calendar/slots/{slot_id}"): [Probe(f"/api/calendar/slots/{a.slot}",
+                                                           json={"topic": "Taken over"})],
+        ("DELETE", "/api/calendar/slots/{slot_id}"): [Probe(f"/api/calendar/slots/{a.slot}")],
+        ("GET", "/api/ideas"): [Probe(f"/api/ideas?{on_a}"),
+                                Probe(f"/api/ideas?{on_b}", "ok", check=_only({b.idea})),
+                                Probe(f"/api/ideas?{on_b}&q={SECRET}", "ok", check=_empty),
+                                Probe(f"/api/ideas?{on_b}&pinned=true", "ok", check=_empty)],
+        ("POST", "/api/ideas"): [Probe("/api/ideas", json={"brand_id": a.brand, "text": "Planted idea"})],
+        ("GET", "/api/ideas/{idea_id}"): [Probe(f"/api/ideas/{a.idea}")],
+        ("PATCH", "/api/ideas/{idea_id}"): [Probe(f"/api/ideas/{a.idea}", json={"pinned": False})],
+        ("DELETE", "/api/ideas/{idea_id}"): [Probe(f"/api/ideas/{a.idea}")],
+        ("POST", "/api/weekly-batches"): [Probe("/api/weekly-batches", json={"brand_id": a.brand})],
+        ("GET", "/api/weekly-batches"): [Probe(f"/api/weekly-batches?{on_a}"),
+                                         Probe(f"/api/weekly-batches?{on_b}", "ok", check=_empty)],
+        ("GET", "/api/weekly-batches/{batch_id}"): [Probe(f"/api/weekly-batches/{a.batch}")],
+        ("POST", "/api/weekly-batches/{batch_id}/items/{item_id}/curate"): [
+            Probe(f"/api/weekly-batches/{a.batch}/items/{a.batch_item}/curate", json={"action": "skip"}),
+            Probe(f"/api/weekly-batches/{a.batch}/items/{a.batch_item}/curate",
+                  json={"action": "idea", "idea_id": a.idea})],
+        ("POST", "/api/weekly-batches/{batch_id}/produce"): [Probe(f"/api/weekly-batches/{a.batch}/produce",
+                                                                   json={})],
+        ("GET", "/api/review/queue"): [Probe("/api/review/queue", "ok", check=_empty),
+                                       Probe("/api/review/queue?status=changes_requested", "ok", check=_empty),
+                                       Probe(f"/api/review/queue?{on_a}", "ok", check=_empty)],
+        ("GET", "/api/review/posts/{post_id}/comments"): [Probe(f"/api/review/posts/{a.post}/comments")],
+        ("POST", "/api/review/posts/{post_id}/comments"): [
+            Probe(f"/api/review/posts/{a.post}/comments", json={"body": "Planted"}),
+            Probe(f"/api/review/posts/{a.post}/comments", json={"body": "Planted reply", "parent_id": a.comment})],
+        ("POST", "/api/review/comments/{comment_id}/resolve"): [Probe(f"/api/review/comments/{a.comment}/resolve",
+                                                                      json={"resolved": True})],
+        ("POST", "/api/review/posts/{post_id}/request-changes"): [
+            Probe(f"/api/review/posts/{a.post}/request-changes", json={"comment": "Change it all"})],
+        ("POST", "/api/review/bulk-approve"): [Probe("/api/review/bulk-approve", "ok", json={"post_ids": [a.post]},
+                                                     check=none_approved)],
+        ("GET", "/api/notifications"): [Probe("/api/notifications", "ok", check=_empty),
+                                        Probe("/api/notifications?unread=true", "ok", check=_empty)],
+        ("GET", "/api/notifications/unread-count"): [Probe("/api/notifications/unread-count", "ok",
+                                                           check=nothing_unread)],
+        ("POST", "/api/notifications/read"): [
+            Probe("/api/notifications/read", "ok", json={"ids": [a.notification]}, check=none_marked),
+            Probe("/api/notifications/read", "ok", json={"all": True}, check=none_marked)],
+        ("GET", "/api/properties/coverage"): [Probe(f"/api/properties/coverage?{on_a}")],
+        ("POST", "/api/properties/gaps"): [Probe("/api/properties/gaps", json={"brand_id": a.brand})],
+        ("GET", "/api/properties"): [Probe(f"/api/properties?{on_a}"),
+                                     Probe(f"/api/properties?{on_b}", "ok", check=_empty)],
+        ("POST", "/api/properties"): [Probe("/api/properties", json={"brand_id": a.brand, "kind": "x",
+                                                                     "url": "https://x.com/planted"})],
+        ("GET", "/api/properties/{property_id}"): [Probe(PP)],
+        ("PATCH", "/api/properties/{property_id}"): [Probe(PP, json={"name": "Taken over"})],
+        ("DELETE", "/api/properties/{property_id}"): [Probe(PP)],
+        ("POST", "/api/properties/{property_id}/read"): [Probe(f"{PP}/read")],
+        ("POST", "/api/properties/{property_id}/links"): [Probe(f"{PP}/links",
+                                                                json={"urls": ["https://example.com/a"]})],
+        ("POST", "/api/properties/{property_id}/history"): [Probe(f"{PP}/history",
+                                                                  json={"format": "paste", "text": "Planted"})],
+        ("GET", "/api/properties/{property_id}/items"): [Probe(f"{PP}/items"), Probe(f"{PP}/items?q={SECRET}")],
+        ("GET", "/api/properties/{property_id}/items/{item_id}"): [Probe(IT)],
+        ("DELETE", "/api/properties/{property_id}/items/{item_id}"): [Probe(IT)],
+        ("POST", "/api/properties/{property_id}/items/{item_id}/repurpose"): [Probe(f"{IT}/repurpose", json={})],
+        ("GET", "/api/properties/{property_id}/items/{item_id}/candidates"): [Probe(f"{IT}/candidates")],
+        ("POST", "/api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/pick"): [
+            Probe(f"{C}/pick", json={"to": "idea"}),
+            Probe(f"{C}/pick", json={"to": "post", "channels": ["linkedin"]})],
+        ("POST", "/api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/dismiss"): [
+            Probe(f"{C}/dismiss")],
+        ("GET", "/api/brands/{brand_id}/memory"): [Probe(f"{A}/memory"), Probe(f"{B}/memory", "ok", check=_empty)],
+        ("PATCH", "/api/brands/{brand_id}/memory/{note_id}"): [
+            Probe(f"{A}/memory/{a.note}", json={"enabled": False}),
+            Probe(f"{B}/memory/{a.note}", json={"text": "Taken over"})],
+        ("DELETE", "/api/brands/{brand_id}/memory/{note_id}"): [Probe(f"{A}/memory/{a.note}"),
+                                                                Probe(f"{B}/memory/{a.note}")],
+        ("POST", "/api/brands/{brand_id}/memory/learn"): [Probe(f"{A}/memory/learn")],
     }
 
 
@@ -358,19 +550,22 @@ def test_beta_cannot_reach_anything_of_alpha_on_any_route(
     a = build_world(client_as(alpha), llm, alpha, ALPHA_BRAND, with_post=True)
     b = build_world(client_as(beta), llm, beta, "Beta Co", with_post=False)
     assert len(a.files) >= 8 and len(a.jobs) == 2 and a.reference and a.post and a.asset
+    build_phase2(client_as(alpha), llm, a)
+    assert len(a.jobs) == 3 and a.batch and a.candidate and a.note and a.notification and a.comment
+    beta_client = client_as(beta)
+    b.theme = _data(beta_client.post("/api/calendar/themes", json={
+        "brand_id": b.brand, "name": "Beta season", "starts_on": "2027-01-01", "ends_on": "2027-01-31"}), 201)["id"]
+    b.idea = _data(beta_client.post("/api/ideas", json={"brand_id": b.brand, "text": "A beta idea"}), 201)["id"]
     assert not set(a.ids()) & set(b.ids())
     before = snapshot(client_as(alpha), a)
-    beta_rows_before = {model.__tablename__: len(_rows(beta, model))
-                        for model in (models.Post, models.Reference, models.BrandSource, models.Job,
-                                      models.BrandProposal, models.BrandVersion, models.AssetFile)}
+    beta_models = (models.Post, models.Reference, models.BrandSource, models.Job, models.BrandProposal,
+                   models.BrandVersion, models.AssetFile, *PHASE2_MODELS)
+    beta_rows_before = {model.__tablename__: len(_rows(beta, model)) for model in beta_models}
     calls_before = len(llm.calls)
 
     table = probes(a, b)
-    every = api_operations(app)
-    assert len(PHASE2_PENDING_ROUTES) == 54 and PHASE2_PENDING_ROUTES <= every
-    assert not PHASE2_PENDING_ROUTES & set(table), "a probed route is still listed as pending"
-    mounted = every - PHASE2_PENDING_ROUTES
-    assert len(mounted) >= 50
+    mounted = api_operations(app)
+    assert len(mounted) >= 100
     assert mounted - set(table) == set(), f"mounted routes with no isolation probe: {sorted(mounted - set(table))}"
     assert set(table) - mounted == set(), f"probes for routes that are not mounted: {sorted(set(table) - mounted)}"
 
@@ -401,14 +596,13 @@ def test_beta_cannot_reach_anything_of_alpha_on_any_route(
                 assert mark not in body, f"{where} answered with alpha's \"{mark}\""
             for header, value in response.headers.items():
                 assert not any(mark in value for mark in alpha_marks), f"{where}: header {header} leaks"
-    assert tried >= 80
+    assert tried >= 160
 
     # alpha's world is exactly as it was: same answers, same bytes, same rows
     assert snapshot(client_as(alpha), a) == before
-    # and beta gained nothing but the brand it legitimately created (no post, no reference, no job, no file)
-    assert {model.__tablename__: len(_rows(beta, model))
-            for model in (models.Post, models.Reference, models.BrandSource, models.Job, models.BrandProposal,
-                          models.BrandVersion, models.AssetFile)} == beta_rows_before
+    # and beta gained nothing but the brand it legitimately created (no post, no reference, no job, no file,
+    # no theme, idea, slot, batch, comment, notification, property, item, candidate or note)
+    assert {model.__tablename__: len(_rows(beta, model)) for model in beta_models} == beta_rows_before
     assert sorted(row.name for row in _rows(beta, models.Brand)) == [ALPHA_BRAND, "Beta Co"]
     assert len(llm.calls) == calls_before                       # nothing of the walk reached the model
     assert SECRET not in "\n".join(call.text for call in llm.calls if call.ctx.tenant == "beta")

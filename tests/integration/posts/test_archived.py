@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from sqlalchemy import func, select
 
+from content0.clock import utc_now
 from content0.db import models
 from content0.db.session import tenant_session
-from content0.clock import utc_now
 from tests.unit.posts.helpers import make_brand, post_row, seed_post, slide_spec
 
 ARCHIVED = "This post is archived. Restore it to change it."

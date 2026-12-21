@@ -133,7 +133,7 @@ export function PropertyList({ brandId, selectedId, onSelect }: Props) {
   const properties = query.data?.items ?? [];
 
   return (
-    <section className="grid min-w-0 gap-3" data-testid="property-list" aria-labelledby="property-list-title">
+    <section className="grid min-w-0 content-start gap-3" data-testid="property-list" aria-labelledby="property-list-title">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h2 id="property-list-title" className="text-base font-semibold text-slate-900">
           Properties

@@ -327,6 +327,45 @@ direction to another, produce, then review from the queue: comment, request chan
 Open a blog item and repurpose it into a carousel. Stubs left: Performance, Connections, scheduling and "Mark
 as published" (the pack itself is real since Phase 1).
 
+> **Assumed (A125):** history import is for social accounts only (A68; a website or blog is read from its pages)
+> and the browser journey must not depend on the public internet, so the `phase2` journey's property is a
+> LinkedIn account given its items by a pasted history (`tests/fixtures/e2e/linkedin_history.txt`). Reading a
+> blog is covered by `tests/integration/properties/` with a stand-in web.
+
+> **Assumed (A126):** developer mode is one person (`dev`) and nobody is notified of their own action (A71), so
+> the browser cannot show the author's "changes requested" notification. The journey checks that the review
+> page's notifications panel matches the API (its empty state when there is nothing), the change request on the
+> post and the queue's "changes requested" filter; the author's notification is asserted with two people in
+> `tests/integration/review/test_review_journey.py`.
+
+> **Assumed (A127):** the journey's server runs the weekly tick (A66) every 5 minutes. So that "Propose next
+> week" makes the only batch, the journey switches the weekly run off in Calendar › Settings when it sets the
+> time zone. Scheduled learning cannot be switched off and may run once a post is approved: the learned-notes
+> check expects the clean empty state when the brand has no note, else every note with its evidence; the journey
+> never presses "Learn now".
+
+> **Assumed (A128):** `--journey all` runs `phase1`, then `phase2` on phase1's brand; `--journey phase2` first
+> sets up a brand through the same wizard steps (no post); no flag keeps `phase1`. To bound time and cost the
+> batch is curated as two accepted slots (the alternative on one, a rewritten topic with an angle on another)
+> and the other slots skipped; the browser runs in the `Europe/Berlin` zone so "Use my time zone" is fixed.
+
+> **Assumed (A129):** the HTTP isolation walk seeds alpha's Phase 2 world through the API where the API makes it
+> (time zone, theme, cadence, a slot, ideas, a proposed batch with the fake LLM, a caption comment, a social
+> property with a pasted history) and stores directly what a model job or another person would make (a
+> repurpose candidate, a memory note, a notification to alpha). Tenant-wide routes answer beta with beta's own
+> data only: `PUT /calendar/settings` changes beta's zone, `notifications/read` marks nothing of alpha's, and
+> `bulk-approve` with alpha's post id skips it.
+
+> **Assumed (A130):** the owner cut Phase 2's scope on 2026-12-21 to save usage. Learning (P2-E) and its
+> learned-notes panel were already built, tested and committed when the cut arrived. They stay in, because
+> hiding the panel while notes still reach prompts would break A55, which says a person can see and switch off
+> every note. The gate's e2e journey only checks the panel's state; "Learn now" is not driven in the browser.
+> Deferred to a later phase: a notifications bell in the shell (notifications are on the Review page), the
+> "read these pages" form and property rename on the Properties screen, and these review findings, all minor:
+> whole-body DTD scan in `properties/reading.py`, 404 for another tenant's brand filter on the review queue, a
+> blank rewrite topic giving 422, the `pick_candidate` race, moving property-job database calls off the event
+> loop, http/https-only idea links, and a SQL pre-filter for `already_said`.
+
 ---
 
 ### Phase 3: Zer0 wiring

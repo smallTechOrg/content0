@@ -222,3 +222,35 @@
   import, and candidates and notes seeded in the database; the repurpose, gap, learn and "produce" calls were
   answered by the browser with fake jobs so nothing reached the model. The 9-column matrix scrolls in its box
   (672 px in a 330 px box) with the page at 0 px overflow.
+
+## Phase 2, slice I
+
+- The isolation walk passed on its first run once the Phase 2 world was seeded. A green first run is not strong
+  evidence, so each tenant-wide route also has a check of what beta gets back, not only its status:
+  `PUT /calendar/settings` leaves alpha's zone alone, `notifications/read` marks 0, and `bulk-approve` skips
+  alpha's post. Model outputs (a repurpose candidate, a memory note) and a notification from another person are
+  stored directly, so the walk makes no model call beyond the fake batch proposal (A129).
+- The roadmap's journey says "a blog property with items through the history import". The API refuses history
+  import on a website or blog (409, A68), and reading a blog needs the internet (local addresses are blocked
+  as `source_blocked`). The journey uses a LinkedIn account with a pasted history fixture instead (A125).
+- Developer mode is one person, and `notify` never notifies the actor, so "the author's notification appears
+  in the panel" cannot be seen in the browser. The journey checks that the panel matches the API, and the
+  two-person case stays with the integration test (A126). A second developer identity (for example a
+  dev-only header that is off outside `local`) would let the e2e cover it.
+- The weekly tick (A66) runs in the e2e server every 5 minutes. It runs scheduled learning for any brand with
+  an approved post, and nothing can switch that off, so after a long phase1 the learned-notes section may
+  already hold notes. The journey accepts either state and never presses "Learn now" (A127). It turns the
+  weekly batch run off so its own proposal is the only one.
+- Phase 1's stub step still listed Calendar, Review and Properties as "Coming in phase 2". It would have failed
+  on `--journey phase1` now that those pages are real; the step now covers only Performance and Connections.
+- Found in the screenshots, fixed in the front end: the property list column stretched to the height of the
+  open property (its header sat halfway down, the row box at the bottom; `content-start`). The coverage note
+  said "No gaps: every pillar meets its target" for a brand with no pillars while its cells were below target
+  (gaps are counted per pillar only, `coverage.py` skips the no-pillar row). It now says why there is nothing
+  to list.
+- The e2e server's throwaway directory follows `TMPDIR`, so gate runs here set `TMPDIR` inline to the
+  scratchpad to keep every database under it.
+- The first `--journey all` run failed at Phase 1's video step: the post stayed `working` at revision 0 for the
+  full 15 minutes, then the desktop page closed and every later step failed. The server log was lost with its
+  workdir, and the next run passed (video in 50 s), so the cause is unknown. ui_smoke now writes `server.log`
+  into the screenshot directory on any failure, and phase2 opens a new page if phase1's page closed.

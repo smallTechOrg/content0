@@ -96,11 +96,16 @@ function Matrix({ matrix, period }: { matrix: CoverageMatrix; period: Period }) 
   );
 }
 
-function GapList({ gaps }: { gaps: CoverageGap[] }) {
+function GapList({ gaps, hasPillars }: { gaps: CoverageGap[]; hasPillars: boolean }) {
   if (gaps.length === 0) {
-    return (
+    // gaps are counted per pillar only: a brand without pillars has none to show, whatever the cells say
+    return hasPillars ? (
       <p className="text-sm text-emerald-800" data-testid="coverage-no-gaps">
         No gaps: every pillar meets its target.
+      </p>
+    ) : (
+      <p className="text-sm text-slate-600" data-testid="coverage-no-gaps">
+        No gaps to list: gaps are counted per content pillar, and this brand has none. Add pillars to its profile.
       </p>
     );
   }
@@ -212,7 +217,7 @@ export function CoveragePanel({ brandId }: { brandId: string }) {
           <>
             <Matrix matrix={matrix} period={period} />
             <p className="text-xs text-slate-500">Each cell: posts / target. Highlighted cells are below target.</p>
-            <GapList gaps={matrix.gaps} />
+            <GapList gaps={matrix.gaps} hasPillars={matrix.pillars.length > 0} />
           </>
         ) : null}
         {matrix && can("editor") ? (

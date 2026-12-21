@@ -11,11 +11,13 @@ The product and the build plan are in `spec/` (`vision.md`, `roadmap.md`, `archi
 
 ## Where the build is
 
-**Phase 1: brand setup and great posts, in local developer mode.**
+**Phase 2: calendar, backlog, weekly batch, review and approval, properties, on top of Phase 1, in local
+developer mode.** What Phase 2 adds is in [Phase 2](#phase-2-calendar-weekly-batch-review-properties) below;
+this table is Phase 1's.
 
 | Real now | Labelled stub (says so on screen) |
 |---|---|
-| Brand setup by import: sources by paste, upload (PDF, TXT, MD), link and whole website; extraction with live steps; review and edit of the profile and the design system with provenance; bundled and uploaded fonts; logos for light and dark grounds; versions and restore; refresh from sources as a diff | Calendar, Review, Properties ("Coming in phase 2") |
+| Brand setup by import: sources by paste, upload (PDF, TXT, MD), link and whole website; extraction with live steps; review and edit of the profile and the design system with provenance; bundled and uploaded fonts; logos for light and dark grounds; versions and restore; refresh from sources as a diff | Calendar, Review and Properties were stubs in Phase 1; they are real since Phase 2 |
 | Production: topic, creative direction and references to a caption per channel and a single image, a carousel or a motion video, rendered in a real browser from the brand's design system data only | Connections ("Coming in phase 3"): Google Drive and Figma show "Not connected" |
 | Preflight: every rule of the design system per slide, pass or fail, failures flagged and never hidden | Performance ("Coming in phase 4") |
 | Review basics: edit, refine by instruction, change mode, size and on-image text, history and restore, `draft → in_review → approved` | "Mark as published" on the pack: a disabled button labelled "Coming in phase 4" |
@@ -66,7 +68,7 @@ this app is `data/local/content0.sqlite3`.
    ```
    uv run alembic upgrade head
    ```
-   Verify: `uv run alembic current` prints `0001 (head)`.
+   Verify: `uv run alembic current` prints `0002 (head)`.
 
 ## Run
 
@@ -96,6 +98,73 @@ server refuses to start without Zer0.
 The server migrates the database at start (`CONTENT0_AUTO_MIGRATE=true`). Settings are read at start: restart
 after changing `.env`.
 
+## Phase 2: calendar, weekly batch, review, properties
+
+What is new (all real, with the real LLM where a model is involved):
+
+- **Calendar** (`/calendar`): the tenant's time zone (asked once, "Use my time zone"), month and week views,
+  cadence rules per channel, weekday and time (each makes an open slot every week), themes over date ranges,
+  slots added by hand, and the **idea backlog** beside the calendar (priority, pin, dismiss, "Use for slot").
+- **Weekly batch** (Calendar › Weekly batch): "Propose next week" fills every open slot of the coming week with
+  a topic and an alternative from the backlog (pinned ideas first), the properties and the brand's strategy, with
+  live steps. Per slot: accept, take the alternative, pick a backlog idea, rewrite the topic, add direction, skip.
+  "Produce accepted" makes the posts through the Phase 1 pipeline; each slot then links to its post.
+- **Review** (`/review`): the queue of posts in review (filters, bulk approve of posts whose every check passes),
+  comment threads on the post page anchored to the post, one caption or one slide (reply, resolve, reopen),
+  "Request changes" with a required comment (`changes_requested`), and the caller's notifications.
+- **Properties** (`/properties`): the brand's website, blog and social accounts. A website or blog is read from
+  its pages (sitemap, feed, links given by hand); a social account takes its history by paste or CSV. Each item
+  can be repurposed into candidates that quote the item verbatim; a candidate becomes a backlog idea or a post.
+  The coverage matrix shows posts per pillar, channel and format against the brand's targets, with gap ideas.
+- **Learned notes** (brand page, below the tabs): what the agent learned from approvals and edits, with the
+  evidence, switchable on and off; only switched-on notes reach the agent.
+
+How to run: as in [Run](#run), `uv run content0 serve` and open http://127.0.0.1:8010/. The server migrates the
+database to `0002` at start.
+
+How a person tests it:
+
+1. Set up a brand as in Phase 1 (or use one you have).
+2. Calendar: press "Use my time zone". Cadence: add LinkedIn Tuesday and Thursday and X every day. Themes: add
+   one. In the backlog beside the calendar add a few ideas and pin one.
+3. Weekly batch: "Propose next week" and watch the steps; every slot gets a topic, the pinned idea is in. Take
+   the alternative on one slot, rewrite the topic or add direction on another, skip the rest, "Produce
+   accepted". Each produced slot links to its post, and the calendar shows the posts on their slots.
+4. Open each post and "Submit for review". `/review` lists them. On one, comment on a caption and "Request
+   changes"; approve the other.
+5. Properties: add the brand's blog (it is read from its pages) or a LinkedIn account and paste its past posts
+   (posts separated by a line `---`, a first line `YYYY-MM-DD` is the date). Press "Repurpose" on an item,
+   read the candidates and their quoted passages, "Make an idea" of one. Look at the coverage matrix.
+6. Brand page: "Learned notes" shows what was learned once posts are approved (or "No learned notes yet").
+
+Developer mode is one person (`dev`) and nobody is notified of their own action, so the notifications panel on
+`/review` shows only what the weekly run sends (a proposed batch); notifications between people (submitted, changes requested, approved, commented)
+are covered by `tests/integration/review/`.
+
+Real and stub after Phase 2:
+
+| Real | Labelled stub |
+|---|---|
+| Calendar, cadence, themes, slots, backlog, weekly batch and its production, review queue, comments, request changes, approval and bulk approval, in-app notifications, properties, reading, history import, repurposing, coverage and gap ideas, learned notes | Performance ("Coming in phase 4"); Connections ("Coming in phase 3", lists no social network); scheduling a post for a time (slots carry a time, nothing is posted at it); "Mark as published" on the pack ("Coming in phase 4") |
+
+**The weekly run (A66).** While `uv run content0 serve` runs (job mode `thread`), a sweeper calls the schedule
+every 5 minutes. As actor `system` it (1) proposes the coming week's batch for every brand with an active
+cadence rule and no batch for that week, once the tenant's weekly run time has passed (Calendar › Settings;
+Friday 09:00 by default, can be switched off); (2) reads every website and blog property not read in the last 24
+hours; (3) runs learning for every brand with an approved post and no learning run in the last 7 days. Each run
+calls the LLM. Nothing happens while no server runs: a batch that was due is made at the next tick of the same
+week; after Sunday the admin proposes by hand. Tests never tick by themselves.
+
+**The developer database is not downgraded (A62).** A migration downgrade drops tables with their rows, so
+`migrations/env.py` refuses any downgrade of the default developer database or of any SQLite file under `data/`
+unless `CONTENT0_ALLOW_DEV_DOWNGRADE=1` is set on that same command. Upgrades are never refused. Try migration
+work on a throwaway file, with the setting on the command itself:
+
+```
+CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic upgrade head
+CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic downgrade 0001
+```
+
 ## Settings
 
 Everything is an environment variable or a line in `.env`; `.env.example` documents every one. The ones that
@@ -116,9 +185,9 @@ matter in Phase 1:
 | `CONTENT0_DESIGN_FIX_ROUNDS`, `CONTENT0_MOTION_FIX_ATTEMPTS` | 1, 2 | How often a failed check goes back to the designer; how often failed motion is corrected before the default motion is used |
 | `CONTENT0_MAX_UPLOAD_MB`, `CONTENT0_FETCH_MAX_PAGES` | 20, 8 | Upload size limit; pages read from a website source |
 
-## Test: the Phase 1 gate
+## Test: the gate
 
-Run in this order; all must pass.
+Run in this order; all must pass (this is the Phase 2 gate; Phase 1's differs only in the e2e journey).
 
 ```
 uv sync
@@ -130,7 +199,7 @@ uv run ruff check src tests scripts
 uv run alembic upgrade head && uv run alembic current
 uv run pytest -q
 uv run pytest -q -m live
-uv run python tests/e2e/ui_smoke.py
+uv run python tests/e2e/ui_smoke.py --journey all
 uv run python scripts/contact_sheet.py --out data/contact-sheet
 uv run python scripts/boot_check.py
 test ! -e app && test ! -e legacy
@@ -139,16 +208,26 @@ test ! -e app && test ! -e legacy
 - `uv run pytest -q` (about three minutes): unit and integration tests on a throwaway database with a fake LLM,
   the real Chrome and the real ffmpeg. It never reads `.env`. It includes tenant isolation with two tenants at
   the session, file, job and HTTP layers (`tests/integration/test_isolation_http.py` walks every mounted
-  `/api` route; a new route without a probe fails it), the demo import and renders
+  `/api` route, Phase 2's calendar, ideas, batches, review, notifications, properties and memory included; a
+  new route without a probe fails it), the demo import and renders
   (`tests/integration/demo/`), the pack, XSS payloads, the "no brand values in code" scan, and the proof that
   `data/content0.db` is untouched.
 - `uv run pytest -q -m live` (about five minutes): the real LLM through `.env`: a real import of the demo
   guidelines whose design system is asserted value by value, a real image for LinkedIn and X, a real
-  carousel. It fails, it does not skip, when `CONTENT0_LLM_*` are missing.
-- `uv run python tests/e2e/ui_smoke.py [screenshot_dir]` (about five minutes): starts its own server on a free
-  port with a throwaway database and file directory and drives Chrome through the whole journey with the real
-  LLM, from the wizard to the pack, a carousel and a video, then every visited page at 390 px. It exits
-  non-zero on any JS console error, page error, blocking dialog, failed step or horizontal overflow.
+  carousel, and a real weekly proposal for the planning fixture brand (`tests/live/test_planning_live.py`).
+  It fails, it does not skip, when `CONTENT0_LLM_*` are missing.
+- `uv run python tests/e2e/ui_smoke.py [screenshot_dir] --journey all` (about thirty minutes): starts its own
+  server on a free port with a throwaway database and file directory and drives Chrome with the real LLM.
+  `phase1` (the default when `--journey` is not given) goes from the wizard to the pack, a carousel and a
+  video. `phase2` sets the time zone, the cadence (LinkedIn Tuesday and Thursday, X daily), a theme and ideas,
+  proposes the week, curates two slots (the alternative; a rewritten topic with direction) and skips the rest,
+  produces them, submits both, comments on a caption and requests changes on one, approves the other, adds a
+  LinkedIn account with a pasted history (`tests/fixtures/e2e/linkedin_history.txt`, no public internet),
+  repurposes an item and makes an idea of a candidate, and checks the coverage matrix, the learned notes and
+  the stubs; run alone it sets up its own brand through the wizard first. `all` runs `phase1`, then `phase2`
+  on its brand. Every visited page is checked again at 390 px, with a 1280 px and a 390 px screenshot of each
+  Phase 2 screen. It exits non-zero on any JS console error, page error, blocking dialog, failed step or
+  horizontal overflow.
 - `uv run python scripts/contact_sheet.py --out data/contact-sheet` (about one minute): imports the demo input
   with the real LLM, renders every allowed visual type in light and in dark, each once more in the two-column
   landscape flow, one carousel and six frames of one video, runs preflight and the oracle on each, prints a
@@ -183,8 +262,8 @@ built app served by the API process.
 
 | Path | What |
 |---|---|
-| `src/content0/` | The Python package: `config`, `contracts/`, `tenancy/`, `db/`, `storage/`, `llm/`, `jobs/`, `providers/`, `fonts/`, `design/`, `api/`, and the Phase 1 modules `brands/` (setup, sources, extraction), `render/`, `preflight/`, `agent/` (the production pipeline), `posts/` (posts, status, library, pack), `prompts/` |
-| `migrations/` | Alembic migrations (`0001` creates every Phase 1 table) |
+| `src/content0/` | The Python package: `config`, `contracts/`, `tenancy/`, `db/`, `storage/`, `llm/`, `jobs/`, `providers/`, `fonts/`, `design/`, `api/`, and the Phase 1 modules `brands/` (setup, sources, extraction), `render/`, `preflight/`, `agent/` (the production pipeline; Phase 2 adds `planning/` and `learning/`), `posts/` (posts, status, library, pack), `prompts/`, and the Phase 2 modules `calendar/`, `review/`, `properties/` |
+| `migrations/` | Alembic migrations (`0001` creates every Phase 1 table, `0002` the Phase 2 tables) |
 | `frontend/` | React + TypeScript + Vite + Tailwind web app, built to `frontend/dist` and served by the API process |
 | `tests/` | `unit/`, `integration/`, `live/`, `e2e/ui_smoke.py`, `fakes/` (the fake LLM and renderer), `fixtures/`, `support/` (the oracle) |
 | `scripts/` | `boot_check.py`, `contact_sheet.py` |
