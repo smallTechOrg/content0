@@ -85,12 +85,13 @@ def test_font_missing_is_a_warning_when_a_fallback_exists() -> None:
     assert "fallback_missing" in codes(issues_for(data, fonts=[]), "error")
 
 
-def test_a_mode_whose_logo_ground_has_no_logo_is_logo_missing_when_logos_are_checked() -> None:
+def test_a_mode_whose_logo_ground_has_no_logo_is_a_logo_missing_warning_when_logos_are_checked() -> None:
     only_light = {"light": logo_refs()["light"]}
     found = issues_for(design_dict(), logos=only_light)
     missing = [issue for issue in found if issue.code == "logo_missing"]
     assert [issue.path for issue in missing] == ["/modes/dark/logo_ground"]
-    assert missing[0].severity == "error"
+    assert missing[0].severity == "warning" and not has_errors(found)           # A132: never an error
+    assert "drawn as text" in missing[0].message
     assert "logo_missing" not in codes(issues_for(design_dict()))        # not checked without logos
 
 

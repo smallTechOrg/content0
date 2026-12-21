@@ -3,7 +3,17 @@
 from __future__ import annotations
 
 from content0.design.defaults import resolve_text_role
-from content0.preflight.common import Check, Outcome, area, box_dict, describe, intersection, shown_text, verdict
+from content0.preflight.common import (
+    Check,
+    Outcome,
+    area,
+    box_dict,
+    describe,
+    intersection,
+    region_of,
+    shown_text,
+    verdict,
+)
 from content0.preflight.text import case_problem
 
 
@@ -79,7 +89,7 @@ def text_case(check: Check) -> Outcome:
     checked = 0
     for layer in check.dom.texts:
         role = resolve_text_role(check.design, layer.text_role)
-        if role is None or role.case == "as_given":
+        if role is None or role.case == "as_given" or region_of(layer.part) == "logo":   # the wordmark: as given
             continue
         checked += 1
         problem = case_problem(shown_text(layer), role.case)

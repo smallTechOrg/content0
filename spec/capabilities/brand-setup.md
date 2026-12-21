@@ -37,7 +37,17 @@ field shown and a refresh on demand.
 
 ## Business Rules
 - Nothing is brand truth until a person saves. Extraction only proposes.
-- Setup also works fully by hand: every field can be typed in starting from neutral defaults.
+- Setup also works fully by hand: every field can be typed in starting from the starter design system, which is
+  complete and valid as it is (neutral light and dark modes, a bundled font on every text role, every channel
+  size, margins and an anatomy). "Start with defaults" saves it as version 1 in one click.
+- Extraction fills every gap the sources leave from the starter (too few colours, no mode, a mode without a
+  ground, text or highlight colour, no family, a family with no font file, a missing text style, size, layout part
+  or logo place, a margin that lets text touch the edge, an out-of-range option), so a proposal never carries a
+  validation error. Groups taken whole from the starter are "Default"; groups the sources described and the
+  starter completed are "Inferred" with a note naming what was added.
+- A missing logo is a warning, never an error. Until a logo is uploaded for a ground, the renderer draws the
+  brand name as a text wordmark in the logo's slot (the headline font and weight, the mode's text colour, about
+  the logo's height, one line); preflight's `logo` rule reports it as a warning.
 - The design system covers: palette with named colours, modes mapping roles to colours, colour rules, fonts and
   weights per text role, sizes per platform with a default per channel, margins, the layout anatomy, allowed
   visual types with when to use each, copy rules, preflight rules, and process defaults (`agent.md`).
@@ -47,8 +57,8 @@ field shown and a refresh on demand.
 - Refresh re-reads the sources and shows a diff against the current version. Fields a person edited keep their
   value unless the person takes the new one.
 - Saving is blocked only by errors (a role pointing at a colour that does not exist, a required font with no
-  file while the policy is to never substitute, a mode with no logo for its ground). Warnings are shown and do
-  not block.
+  file while the policy is to never substitute). Warnings (a mode with no logo for its ground, low contrast) are
+  shown and do not block.
 - Fonts used for rendering are real font files: uploaded by the tenant, or one of the bundled open-licence
   families chosen by name. When the design system names a bundled family it is attached on save.
 - Guidance the schema cannot express is listed for the reviewer, not dropped silently.
@@ -64,6 +74,21 @@ field shown and a refresh on demand.
 > **Assumed (A22):** when the sources say nothing about missing fonts, the policy is "stop and flag", never a
 > silent substitute.
 
+> **Assumed (A131):** the starter is neutral: white and near-black grounds and text, a slate muted text, a blue
+> highlight (a lighter blue on dark), light rules; Inter (bundled, OFL) on every text role; default mode light.
+> Its colours and family live in `design/starter.json` (data, not code), so no hex value or font name is in code.
+
+> **Assumed (A132):** with no logo uploaded for a mode's ground, the wordmark stands in. `logo_missing` is a
+> warning, `readiness.ready` no longer depends on logos (`logos_missing` stays as information) and preflight's
+> `logo` rule reports "warn" whatever its configured severity. The wordmark is held to the font, colour, margin and
+> fit rules, not to the copy rules (numbers, question marks, case): a brand name is as given.
+
+> **Assumed (A133):** "never carries a validation error" also covers a named family with no font file: the
+> proposal keeps the family and sets `on_missing: fallback` with the starter family as the fallback, so images
+> render until the files are uploaded. This relaxes A22 for proposals only; a person who sets "stop and flag"
+> and saves keeps it. An anatomy with no logo place gets the starter's (top, centred), and a safe margin under
+> 16 px is replaced by the starter's.
+
 > **Assumed (A43):** uploads are limited to 20 MB each; SVG logos are cleaned of scripts and external
 > references on upload.
 
@@ -78,7 +103,11 @@ field shown and a refresh on demand.
 - [ ] A design system naming a bundled family gets that family attached on save, and a preview renders with it.
 - [ ] A design system naming a family with no file and policy "stop and flag" cannot be saved; the issue names
       the family.
-- [ ] A mode whose ground has no uploaded logo blocks saving with an issue naming the ground.
+- [ ] A mode whose ground has no uploaded logo saves with a warning naming the ground; its images show the brand
+      name as a wordmark and pass preflight with the `logo` rule as a warning.
+- [ ] The starter design system validates with no error; "Start with defaults" gives a ready brand whose image
+      post passes preflight.
+- [ ] An extraction whose sources give no colours or fonts proposes a design system with no error.
 - [ ] Adding a Google Doc or Figma link without a connection returns a source in state "Needs a Zer0
       connection" with an alternative, and extraction over the remaining sources succeeds and lists it as skipped.
 - [ ] A website source with an unreachable start page is marked failed with a reason; extraction over other

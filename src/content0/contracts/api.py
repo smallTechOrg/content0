@@ -234,6 +234,12 @@ class ValidateResponse(ApiModel):
     readiness: Readiness
 
 
+class StarterResponse(ApiModel):
+    """The neutral starter a new brand begins with (A131): valid as it is, every group "default"."""
+
+    design_system: DesignSystem
+
+
 class PreviewRequest(ApiModel):
     design_system: DesignSystem | None = None               # the saved design system when omitted
     visual_type: str

@@ -13,6 +13,7 @@ from content0.brands import assets, extract, provenance, service
 from content0.contracts.api import SaveVersionRequest
 from content0.contracts.design_system import VISUAL_TYPES, DesignSystem
 from content0.deps import get_deps
+from content0.design.defaults import starter_design_system
 from content0.design.validate import has_errors, validate_design_system
 from content0.fonts.catalog import bundled_catalog, bundled_families
 from content0.llm.client import LLMAuthError, LLMReply, LLMUnavailable
@@ -236,8 +237,15 @@ def test_a_schema_problem_is_named_in_the_one_repair_turn_and_the_rest_is_salvag
     assert [colour["token"] for colour in proposal["design_system"]["palette"]] == ["night", "paper"]
     left_out = [issue for issue in proposal["issues"] if issue["code"] == "left_out"]
     assert left_out and left_out[0]["path"] == "/palette" and left_out[0]["severity"] == "warning"
-    # the mode's highlight now points at a colour that is not there: an error a person can see and fix
-    assert any(issue["code"] == "unknown_token" and issue["severity"] == "error" for issue in proposal["issues"])
+    # the mode's highlight pointed at a colour that is not there: the gap is filled from the palette (A133),
+    # so the proposal carries no error and the mode says it was completed
+    assert not [issue for issue in proposal["issues"] if issue["severity"] == "error"]
+    tokens = {colour["token"] for colour in proposal["design_system"]["palette"]}
+    assert all(set(mode["roles"].values()) <= tokens for mode in proposal["design_system"]["modes"].values())
+    completed = [entry for pointer, entry in proposal["provenance"].items()
+                 if pointer.startswith("/design_system/modes/")
+                 and entry["status"] == "inferred" and "starter defaults" in (entry.get("note") or "")]
+    assert completed, proposal["provenance"]
 
 
 def test_a_failed_tokens_step_proposes_neutral_defaults_marked_default(client: TestClient, llm: FakeLLM) -> None:
@@ -248,7 +256,12 @@ def test_a_failed_tokens_step_proposes_neutral_defaults_marked_default(client: T
     assert steps(job) == {"gather": "done", "profile": "done", "tokens": "skipped", "rules": "done",
                           "validate": "done"}
     assert "neutral defaults" in job["steps"][2]["detail"]
-    assert proposal["design_system"]["palette"] == [] and proposal["design_system"]["modes"] == {}
+    # nothing read for the colours: the starter palette and modes stand in, each marked "default" (A133)
+    starter = starter_design_system().model_dump(mode="json")
+    assert proposal["design_system"]["palette"] == starter["palette"]
+    assert proposal["design_system"]["modes"] == starter["modes"]
+    assert proposal["provenance"]["/design_system/palette/0"]["status"] == "default"
+    assert proposal["provenance"]["/design_system/modes/light"]["status"] == "default"
     not_read = {issue["path"] for issue in proposal["issues"] if issue["code"] == "not_read"}
     assert not_read == {f"/{group}" for group in extract.TOKEN_GROUPS}
     assert all("could not be read from the sources" in issue["message"]
@@ -256,8 +269,9 @@ def test_a_failed_tokens_step_proposes_neutral_defaults_marked_default(client: T
     assert proposal["provenance"]["/design_system/margins"]["status"] == "default"
     assert proposal["provenance"]["/design_system/copy_rules"]["status"] == "source"      # rules still read
     assert proposal["design_system"]["copy_rules"]["max_words"] == 20
-    assert any(issue["severity"] == "error" for issue in proposal["issues"])              # no palette: not savable
-    assert "validate" in steps(job) and "to fix before saving" in job["steps"][4]["detail"]
+    assert not [issue for issue in proposal["issues"] if issue["severity"] == "error"]     # savable as it is
+    assert any(issue["code"] == "filled_default" for issue in proposal["issues"])
+    assert job["steps"][4]["detail"] == "Ready to review"
 
     def cut_off(call: FakeCall) -> str:
         return '{"regions": [{"part": "head'
@@ -294,10 +308,14 @@ def test_validation_errors_a_model_can_fix_get_exactly_one_repair_call(client: T
     llm.replies["brand_repair"] = {"patches": [{"path": "/modes/dark/roles/highlight", "value": "still-unknown"}]}
     unfixed = proposal_of(client, brand, run(client, brand))
     assert len(llm.calls_for("brand_repair")) == 1                          # never a second attempt
-    codes = {issue["code"] for issue in unfixed["issues"] if issue["severity"] == "error"}
-    assert codes == {"unknown_token", "role_missing"}                      # shown to the person as they were
-    assert unfixed["design_system"]["modes"]["dark"]["roles"]["highlight"] == "ember"
-    assert unfixed["provenance"]["/design_system/modes/dark"]["status"] == "source"
+    # what the repair left is completed from the palette instead of shown as raw errors (A133)
+    assert not [issue for issue in unfixed["issues"] if issue["severity"] == "error"]
+    roles = unfixed["design_system"]["modes"]["dark"]["roles"]
+    tokens = {colour["token"] for colour in unfixed["design_system"]["palette"]}
+    assert {"ground", "text", "highlight"} <= set(roles) and set(roles.values()) <= tokens
+    assert roles["ground"] == "night"                                      # what the source said is kept
+    dark = unfixed["provenance"]["/design_system/modes/dark"]
+    assert dark["status"] == "inferred" and "highlight colour" in dark["note"] and "text colour" in dark["note"]
 
     llm.calls.clear()
     llm.replies["brand_tokens"] = replies_brand.acme_replies("src_x", FAMILY)["brand_tokens"]

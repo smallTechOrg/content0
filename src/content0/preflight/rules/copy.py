@@ -36,7 +36,7 @@ def _generated(layer: TextLayer, skip_roles: list[str]) -> bool:
 
 
 def numbers_match(check: Check) -> Outcome:
-    skip_parts = check.list_param("skip_parts", ["footer", "page_indicator"])
+    skip_parts = check.list_param("skip_parts", ["footer", "page_indicator", "logo"])   # logo: the wordmark
     skip_roles = check.list_param("skip_text_roles", _GENERATED_TEXT_ROLES)
     texts = [layer.text for layer in check.dom.texts
              if region_of(layer.part) not in skip_parts and not _generated(layer, skip_roles)]
@@ -128,7 +128,8 @@ def source_footer(check: Check) -> Outcome:
 
 def question_marks(check: Check) -> Outcome:
     problems = [f"The {describe(layer)} contains a question mark"
-                for layer in check.dom.texts if question_marks_in(layer.text)]
+                for layer in check.dom.texts
+                if region_of(layer.part) != "logo" and question_marks_in(layer.text)]
     return verdict(problems, "No question mark appears on the image.", {"texts_checked": len(check.dom.texts)})
 
 

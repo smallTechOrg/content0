@@ -80,7 +80,7 @@ def _evaluate(check: Check, config: PreflightRuleConfig) -> RuleResult:
 
 
 def _result(config: PreflightRuleConfig, outcome: Outcome) -> RuleResult:
-    status = "pass" if outcome.ok else config.severity
+    status = "pass" if outcome.ok else ("warn" if outcome.warn_only else config.severity)
     return RuleResult(rule=config.rule, label=RULES[config.rule][0], status=status, severity=config.severity,
                       message=outcome.message, details=outcome.details)
 

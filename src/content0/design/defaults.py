@@ -1,11 +1,17 @@
-"""The neutral starter design system and the generic fallbacks for optional roles.
+"""The neutral structure, the starter design system and the generic fallbacks for optional roles.
 
-Only structure lives here: no colour, no font family, no brand. A design system with no palette cannot
-render; ``validate_design_system`` says so.
+Only structure lives here: no colour, no font family, no brand. ``default_design_system`` is that structure
+alone (the base extraction merges over). ``starter_design_system`` adds the neutral starter colours, modes and
+font family from ``starter.json`` (data, not code; A131): a complete design system that validates with no
+error, the starting point of a new brand, "set up by hand" and the gaps extraction leaves.
 """
 
 from __future__ import annotations
 
+import copy
+import json
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from content0.contracts.brand import BrandProfile
@@ -152,6 +158,45 @@ def default_design_system() -> DesignSystem:
             if rule not in ("label_not_tagline", "question_marks", "max_words", "source_footer", "text_case")
         ],
     )
+
+
+STARTER_FILE = Path(__file__).resolve().parent / "starter.json"
+
+
+@lru_cache(maxsize=1)
+def _starter_data() -> dict[str, Any]:
+    return json.loads(STARTER_FILE.read_text(encoding="utf-8"))
+
+
+def starter_family() -> str:
+    """The bundled open-licence family every text role of the starter uses."""
+    return str(_starter_data()["family"])
+
+
+def starter_design_system() -> DesignSystem:
+    """The neutral structure with the starter palette, a light and a dark mode, and the starter family on
+    every text role: valid as it is (A131)."""
+    data = _starter_data()
+    design = default_design_system().model_dump(mode="json")
+    design["palette"] = copy.deepcopy(data["palette"])
+    design["modes"] = copy.deepcopy(data["modes"])
+    design["default_mode"] = data["default_mode"]
+    family = starter_family()
+    design["fonts"] = {"families": [family], "on_missing": "fail", "fallback_family": None}
+    for role in design["text_roles"].values():
+        role["family"] = family
+    return DesignSystem.model_validate(design)
+
+
+def starter_color(role: str, ground: str) -> str | None:
+    """The starter's ``#RRGGBB`` for a colour role in the starter mode of that logo ground (light or dark)."""
+    data = _starter_data()
+    hexes = {entry["token"]: entry["hex"] for entry in data["palette"]}
+    for mode in data["modes"].values():
+        if mode["logo_ground"] == ground:
+            token = mode["roles"].get(role)
+            return hexes.get(token) if token else None
+    return None
 
 
 def default_profile(name: str) -> BrandProfile:

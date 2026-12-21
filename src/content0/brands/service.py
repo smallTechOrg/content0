@@ -27,7 +27,7 @@ from content0.contracts.design_system import DesignIssue, DesignSystem
 from content0.db import models
 from content0.db.session import tenant_session
 from content0.deps import get_deps
-from content0.design.defaults import default_design_system, default_profile, resolve_text_role
+from content0.design.defaults import default_profile, resolve_text_role, starter_design_system
 from content0.design.validate import font_available, has_errors, validate_design_system
 from content0.errors import BrandNotReady, Conflict, NotFound, ValidationFailed
 from content0.fonts.catalog import FONT_MIMES, BundledFamily, bundled_families, find_bundled_family
@@ -382,6 +382,9 @@ def _insert_version(session: Session, brand: models.Brand, *, profile: dict[str,
 def save_version(ctx: TenantContext, brand_id: str, body: SaveVersionRequest) -> BrandDetail:
     """Validate, save a new immutable version and attach the bundled fonts the design system names.
 
+    The first version saved without a proposal starts from the starter design system: its untouched groups
+    are marked ``default``, the ones the person changed ``manual``.
+
     ``ValidationFailed`` with ``details.issues`` when any issue has severity ``error``."""
     new = {"profile": body.profile.model_dump(mode="json"),
            "design_system": body.design_system.model_dump(mode="json")}
@@ -411,7 +414,7 @@ def save_version(ctx: TenantContext, brand_id: str, body: SaveVersionRequest) ->
                                                    dict(current.provenance or {}), False)
         else:
             base = {"profile": default_profile(brand.name).model_dump(mode="json"),
-                    "design_system": default_design_system().model_dump(mode="json")}
+                    "design_system": starter_design_system().model_dump(mode="json")}
             base_provenance, default_base = {}, True
         source_count = session.scalar(
             select(func.count(models.BrandSource.id))
@@ -591,9 +594,7 @@ def preview_bundle(ctx: TenantContext, brand_id: str, design: DesignSystem | Non
                                                                        fonts, set()):
                 raise BrandNotReady(f"{role.family} has no font file for weight {role.weight}. "
                                     "Upload it or pick a bundled font.", details=details)
-    ground = chosen.modes[mode].logo_ground
-    if chosen.region("logo") is not None and ground not in logos:
-        raise BrandNotReady(f"The logo for {ground} grounds has not been uploaded.", details=details)
+    # no logo for this ground: the renderer draws the brand name as a wordmark in its place (A132)
     preview_design = chosen.model_copy(update={"default_mode": mode})
     return BrandBundle(brand_id=brand_id, brand_name=name, version_id=version_id or "preview", version=number,
                        profile=profile, design=preview_design, fonts=fonts, logos=logos)

@@ -8,6 +8,7 @@ import { Button, ErrorNote, Field, TextInput } from "../../ui";
 import { useBundledFonts, useDesignValidation } from "./api";
 import { DesignEditor, DesignIssues } from "./DesignEditor";
 import type { Draft } from "./model";
+import { splitIssues } from "./model";
 import { PreviewPanel } from "./PreviewPanel";
 
 type DesignPaneProps = {
@@ -29,7 +30,7 @@ export function DesignPane({ brand, draft, onChange, disabled = false, canCheck,
       <DesignEditor draft={draft} onChange={onChange} disabled={disabled} sourceTitle={sourceTitle} familySuggestions={suggestions} unmapped={draft.unmapped} />
       {canCheck ? (
         <div className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
-          <DesignIssues issues={validation.issues} pending={validation.pending} error={validation.error} onRetry={() => void validation.refetch()} />
+          <DesignIssues issues={validation.issues} pending={validation.pending} error={validation.error} onRetry={() => void validation.refetch()} draft={draft} />
           <PreviewPanel brandId={brand.id} design={draft.design} />
         </div>
       ) : null}
@@ -54,12 +55,15 @@ type SaveFormProps = {
   canSave: boolean;
   /** Known before asking the server: the live validation found errors. */
   readiness?: Readiness;
+  /** With a draft, errors on groups the person did not edit are summed up in one line, not listed. */
+  draft?: Draft;
   label: string;
   children?: ReactNode;
 };
 
-export function SaveForm({ note, onNote, onSave, saving, error, canSave, readiness, label, children }: SaveFormProps) {
+export function SaveForm({ note, onNote, onSave, saving, error, canSave, readiness, label, draft, children }: SaveFormProps) {
   const blocking = (readiness?.issues ?? []).filter((issue) => issue.severity === "error");
+  const { touched, untouched } = draft ? splitIssues(draft, blocking) : { touched: blocking, untouched: [] as DesignIssue[] };
   const refused = issuesOf(error);
   return (
     <div data-testid="save-form" className="min-w-0 space-y-3">
@@ -68,14 +72,17 @@ export function SaveForm({ note, onNote, onSave, saving, error, canSave, readine
       </Field>
       {blocking.length > 0 ? (
         <div data-testid="save-blocked" className="min-w-0 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
-          <p className="font-medium">{blocking.length === 1 ? "One error has to be fixed before saving:" : `${blocking.length} errors have to be fixed before saving:`}</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            {blocking.map((issue, index) => (
-              <li key={index} className="break-words">
-                {issue.message}
-              </li>
-            ))}
-          </ul>
+          <p className="font-medium">{blocking.length === 1 ? "One thing has to be fixed before saving." : `${blocking.length} things have to be fixed before saving.`}</p>
+          {touched.length > 0 ? (
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {touched.map((issue, index) => (
+                <li key={index} className="break-words">
+                  {issue.message}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {untouched.length > 0 ? <p className="mt-1">{untouched.length === 1 ? "One is on a value you have not changed" : `${untouched.length} are on values you have not changed`}: the design system step shows {untouched.length === 1 ? "it" : "them"}.</p> : null}
         </div>
       ) : null}
       {error ? (

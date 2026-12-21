@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -206,6 +206,22 @@ def _logo_view(region: Region, logo: LogoRef, size: Size, design: DesignSystem) 
             "clear_bottom": _num(outer if region.slot == "bottom" else inner), "clear_x": _num(outer)}
 
 
+WORDMARK_ROLE = "headline"
+
+
+def _wordmark_view(region: Region, name: str, size: Size, typo: Typography) -> dict[str, Any] | None:
+    """The brand name as text in the logo's place, while no logo is uploaded for this ground (A132): the
+    headline role's family and weight, the text colour, about as tall as the logo would be, one line."""
+    text = " ".join(name.split())
+    if not text:
+        return None
+    short = min(size.width, size.height)
+    height = max((region.height_ratio or 0.05) * short, float(region.min_height_px or 0))
+    style = replace(typo.style(WORDMARK_ROLE), start_px=height * 0.8, min_px=height * 0.4, max_lines=1)
+    item = TextItem(part="logo", layer="logo", style=style, text=text, color="text", kind="logo", max_lines=1)
+    return {"part": "wordmark", "align": region.align, "text": item}
+
+
 def _text_region(region: Region, item: TextItem) -> dict[str, Any]:
     return {"part": region.part, "align": region.align, "text": item}
 
@@ -223,6 +239,8 @@ def _slide_view(bundle: BrandBundle, slide: SlideSpec, size: Size, mode: str, ty
         if region.part == "logo":
             if logo is not None:
                 view = _logo_view(region, logo, size, design)
+            else:
+                view = _wordmark_view(region, bundle.brand_name, size, typo)
         elif region.part == "series_label":
             if slide.series_label.strip():
                 role = region.text_role or "label"

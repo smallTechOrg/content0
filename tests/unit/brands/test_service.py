@@ -112,17 +112,18 @@ def test_an_uploaded_font_satisfies_the_family_it_declares(alpha: TenantContext)
     assert "upload" in {font.source for font in detail.fonts}
 
 
-def test_a_mode_whose_ground_has_no_logo_blocks_saving_and_names_the_ground(alpha: TenantContext) -> None:
+def test_a_mode_whose_ground_has_no_logo_is_a_warning_that_names_the_ground_and_never_blocks_saving(
+        alpha: TenantContext) -> None:
     brand = service.create_brand(alpha, "Acme").id
     assets.upload_logo(alpha, brand, "light", "l.svg", SVG_LOGO)
-    with pytest.raises(ValidationFailed) as error:
-        service.save_version(alpha, brand, save_request())
-    missing = [issue for issue in error.value.details["issues"] if issue["code"] == "logo_missing"]
-    assert len(missing) == 1 and "dark grounds" in missing[0]["message"]
-    assert missing[0]["path"] == "/modes/dark/logo_ground"
     state = service.validate_design(alpha, brand, DesignSystem.model_validate(bundled_design()))
-    assert state.readiness.logos_missing == ["dark"] and state.readiness.logos.light and not state.readiness.ready
+    missing = [issue for issue in state.issues if issue.code == "logo_missing"]
+    assert len(missing) == 1 and missing[0].severity == "warning" and "dark backgrounds" in missing[0].message
+    assert missing[0].path == "/modes/dark/logo_ground"
+    assert state.readiness.logos_missing == ["dark"] and state.readiness.logos.light
     assert state.readiness.fonts_missing == []                                   # bundled: attached by the save
+    detail = service.save_version(alpha, brand, save_request())                  # A132: saved all the same
+    assert detail.version == 1 and detail.readiness.ready and detail.readiness.logos_missing == ["dark"]
 
 
 def test_a_role_pointing_at_an_unknown_colour_blocks_saving_but_warnings_do_not(alpha: TenantContext) -> None:
@@ -258,10 +259,9 @@ def test_load_bundle_refuses_a_brand_that_cannot_produce_with_the_readiness(alph
     assert service.readiness(alpha, brand).ready
     assets.delete_logo(alpha, brand, "dark")
     state = service.readiness(alpha, brand)
-    assert (state.ready, state.logos_missing, state.has_version) == (False, ["dark"], True)
-    with pytest.raises(BrandNotReady) as error:
-        service.load_bundle(alpha, brand)
-    assert error.value.details["logos_missing"] == ["dark"]
+    # a missing logo does not stop production: the wordmark stands in (A132)
+    assert (state.ready, state.logos_missing, state.has_version) == (True, ["dark"], True)
+    assert "dark" not in service.load_bundle(alpha, brand).logos
     assets.upload_logo(alpha, brand, "dark", "d.png", png_bytes())
 
     for font in assets.list_fonts(alpha, brand):

@@ -1,17 +1,19 @@
-// The setup wizard (/setup, /setup/:brandId): name, sources, extract, review the profile, review the design
-// system, fonts and logos, save (spec/ui.md). Nothing is brand truth until step 7 saves a version; until then
-// the work is a draft kept in this browser, so leaving and returning resumes where the person was.
+// Brand setup (spec/ui.md › Setup wizard). /setup opens the quick start (one screen: name, one source, "Build
+// my brand"; or "Start with defaults"); /setup/:brandId?quick=1 is its review. The 7-step wizard stays behind
+// "Advanced setup" (/setup?advanced=1, then /setup/:brandId): name, sources, extract, review the profile, review
+// the design system, fonts and logos, save. Nothing is brand truth until a version is saved; until then the
+// wizard's work is a draft kept in this browser, so leaving and returning resumes where the person was.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api } from "../../api/client";
 import type { BrandDetail, Proposal } from "../../api/types";
 import { keys } from "../../app/query";
 import { setCurrentBrandId, useSession } from "../../app/session";
 import { Button, ErrorNote, Field, Spinner, TextInput, useToast } from "../../ui";
-import { brandApi, useBrand, useDesignValidation, useSources, useSourceTitles } from "../brands/api";
+import { brandApi, useBrand, useDesignValidation, useSources, useSourceTitles, useStarter } from "../brands/api";
 import { ExtractPanel } from "../brands/ExtractPanel";
 import { FontsLogos, ReadinessList } from "../brands/FontsLogos";
 import type { Draft } from "../brands/model";
@@ -19,6 +21,7 @@ import { cleanDesign, cleanProfile, defaultDraft, draftChanged, makeDraft, propo
 import { ProfileEditor } from "../brands/ProfileEditor";
 import { DesignPane, SaveForm } from "../brands/ReviewPanes";
 import { SourcesPanel, usableSources } from "../brands/SourcesPanel";
+import { QuickReview, QuickStart } from "./QuickStart";
 
 const STEPS = ["Name", "Sources", "Extract", "Profile", "Design system", "Fonts and logos", "Save"] as const;
 
@@ -171,6 +174,7 @@ function WizardBody({ brand }: { brand: BrandDetail }) {
 
   const canEdit = can("editor");
   const admin = can("admin");
+  const starter = useStarter(step === 3 && !draft);
   const validation = useDesignValidation(brand.id, draft?.design, canEdit && step >= 6);
   const readiness = validation.readiness;
 
@@ -181,7 +185,10 @@ function WizardBody({ brand }: { brand: BrandDetail }) {
     window.scrollTo({ top: 0 });
   };
   const byHand = () => {
-    if (!draft) setDraft(defaultDraft(brand.name));
+    if (!draft) {
+      if (!starter.data) return;
+      setDraft(defaultDraft(brand.name, starter.data.design_system));
+    }
     setStep(4);
     window.scrollTo({ top: 0 });
   };
@@ -265,7 +272,7 @@ function WizardBody({ brand }: { brand: BrandDetail }) {
             blocked={sources.isPending || usable > 0 ? undefined : "There is no source that can be read. Add one in step 2, or set the brand up by hand."}
             sourceTitle={sourceTitle}
             actions={
-              <Button variant="secondary" data-testid="extract-skip" onClick={byHand}>
+              <Button variant="secondary" data-testid="extract-skip" loading={!draft && starter.isPending} disabled={!draft && !starter.data} onClick={byHand}>
                 {draft ? "Continue with what I have" : "Set up by hand"}
               </Button>
             }
@@ -301,7 +308,8 @@ function WizardBody({ brand }: { brand: BrandDetail }) {
               <Spinner /> Loading the last proposal…
             </p>
           ) : null}
-          <p className="mt-3 text-xs text-slate-500">Setting up by hand starts from neutral defaults: every group is marked “Default” until you change it.</p>
+          {starter.isError ? <ErrorNote error={starter.error} onRetry={() => void starter.refetch()} /> : null}
+          <p className="mt-3 text-xs text-slate-500">Setting up by hand starts from a complete starter design system (neutral colours, a bundled font, every size): it can be saved as it is, and every group is marked “Default” until you change it.</p>
         </div>
         <Footer onBack={() => go(2)} />
       </>,
@@ -380,7 +388,7 @@ function WizardBody({ brand }: { brand: BrandDetail }) {
             .
           </p>
         ) : null}
-        <SaveForm note={note} onNote={setNote} onSave={() => save.mutate(draft)} saving={save.isPending} error={save.error} canSave={admin} readiness={readiness} label="Save brand" />
+        <SaveForm note={note} onNote={setNote} onSave={() => save.mutate(draft)} saving={save.isPending} error={save.error} canSave={admin} readiness={readiness} label="Save brand" draft={draft} />
       </div>
       <Footer onBack={() => go(6)}>
         {brand.version !== null ? (
@@ -395,9 +403,11 @@ function WizardBody({ brand }: { brand: BrandDetail }) {
 
 export default function SetupPage() {
   const { brandId } = useParams();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const brand = useBrand(brandId);
 
+  if (!brandId && params.get("advanced") === null) return <QuickStart />;
   if (!brandId) {
     return (
       <Frame current={1} reachable={(step) => step === 1} onGo={() => undefined} title="Name your brand" intro="A brand holds the profile, the design system, the fonts and the logos your posts are made from.">
@@ -407,6 +417,12 @@ export default function SetupPage() {
             navigate(`/setup/${created.id}`);
           }}
         />
+        <p className="mt-4 text-sm text-slate-600">
+          In a hurry?{" "}
+          <Link to="/setup" data-testid="setup-quick" className="font-medium text-indigo-700 hover:underline">
+            Use the quick start
+          </Link>
+        </p>
       </Frame>
     );
   }
@@ -427,5 +443,6 @@ export default function SetupPage() {
       </div>
     );
   }
+  if (params.get("quick") !== null) return <QuickReview key={brand.data.id} brand={brand.data} jobId={params.get("job")} />;
   return <WizardBody key={brand.data.id} brand={brand.data} />;
 }

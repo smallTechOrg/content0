@@ -235,8 +235,8 @@ function LogoSlot({ brand, design, ground, needed }: Props & { ground: LogoGroun
         <label htmlFor={inputId} className="text-sm font-medium text-slate-800">
           {GROUND_TITLES[ground]}
         </label>
-        <Badge tone={logo ? "success" : needed ? "danger" : "neutral"} data-testid={`logo-${ground}-state`}>
-          {logo ? "Uploaded" : needed ? "Missing" : "Not needed yet"}
+        <Badge tone={logo ? "success" : needed ? "warning" : "neutral"} data-testid={`logo-${ground}-state`}>
+          {logo ? "Uploaded" : needed ? "Not uploaded yet" : "Not needed yet"}
         </Badge>
       </div>
       <div
@@ -289,7 +289,7 @@ function LogoSlot({ brand, design, ground, needed }: Props & { ground: LogoGroun
         </>
       ) : null}
       <ConfirmDialog open={confirming} title="Remove this logo?" confirmLabel="Remove" danger busy={remove.isPending} onConfirm={() => remove.mutate()} onCancel={() => setConfirming(false)}>
-        Modes that use this ground cannot be rendered without it.
+        Until another one is uploaded, images in the modes that use this ground show the brand name as text.
       </ConfirmDialog>
     </div>
   );
@@ -346,7 +346,12 @@ export function ReadinessList({ readiness, saving = false }: { readiness: Readin
         label="Fonts"
         detail={readiness.fonts_missing.length === 0 ? "Every font family has a file." : `No file for: ${readiness.fonts_missing.join(", ")}.`}
       />
-      <ReadinessRow testId="readiness-logos" state={readiness.logos_missing.length === 0 ? "ok" : "bad"} label="Logos" detail={readiness.logos_missing.length === 0 ? "Every mode has its logo." : `No logo for ${grounds}.`} />
+      <ReadinessRow
+        testId="readiness-logos"
+        state={readiness.logos_missing.length === 0 ? "ok" : "wait"}
+        label="Logos"
+        detail={readiness.logos_missing.length === 0 ? "Every mode has its logo." : `No logo for ${grounds} yet. Until you upload one, the brand name is drawn as text in its place.`}
+      />
       <ReadinessRow
         testId="readiness-issues"
         state={errors.length === 0 ? "ok" : "bad"}

@@ -349,7 +349,7 @@ function BrandBody({ brand }: { brand: BrandDetail }) {
   const saveForm =
     draft && editing ? (
       <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
-        <SaveForm note={note} onNote={setNote} onSave={() => save.mutate(draft)} saving={save.isPending} error={save.error} canSave={admin} readiness={validation.readiness} label="Save as new version" />
+        <SaveForm note={note} onNote={setNote} onSave={() => save.mutate(draft)} saving={save.isPending} error={save.error} canSave={admin} readiness={validation.readiness} label="Save as new version" draft={draft} />
       </div>
     ) : null;
 

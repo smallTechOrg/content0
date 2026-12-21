@@ -1,8 +1,9 @@
 // Pure helpers for the brand editors: the neutral starting values, the option lists of the schema, JSON
 // pointers, provenance grouping, contrast, and the draft a person edits before saving a version.
 //
-// The neutral defaults mirror `src/content0/design/defaults.py` (structure only: no colour, no family).
-// The API has no route that returns them, so "Set up by hand" builds them here.
+// The neutral structure mirrors `src/content0/design/defaults.py` (no colour, no family). "Set up by hand" and
+// "Start with defaults" begin from the starter design system the API returns (GET /api/design-system/starter),
+// which is complete and valid as it is (A131).
 import type {
   Align,
   AnatomyPart,
@@ -183,69 +184,6 @@ export function emptyRegion(part: AnatomyPart): Region {
 
 export function defaultTextRole(family: string, weight = 400): TextRole {
   return { family, weight, style: "normal", tracking_em: 0, case: "as_given", size: { start: 0.03, min: 0.022 }, line_height: 1.3, max_lines: 3 };
-}
-
-const DEFAULT_TEXT_ROLES: [TextRoleName, number, TextCase, number, number, number, number, number][] = [
-  ["headline", 700, "as_given", 0, 0.085, 0.045, 1.1, 3],
-  ["label", 600, "upper", 0.08, 0.024, 0.018, 1.2, 1],
-  ["body", 400, "as_given", 0, 0.03, 0.022, 1.35, 4],
-  ["footer", 400, "as_given", 0, 0.02, 0.016, 1.3, 2],
-  ["caption", 400, "as_given", 0, 0.026, 0.02, 1.3, 2],
-];
-
-const DEFAULT_SIZES: [string, string, Channel, number, number, Flow, boolean][] = [
-  ["linkedin_portrait", "LinkedIn portrait", "linkedin", 1080, 1350, "stack", true],
-  ["linkedin_square", "LinkedIn square", "linkedin", 1080, 1080, "stack", false],
-  ["linkedin_landscape", "LinkedIn landscape", "linkedin", 1200, 627, "split", false],
-  ["instagram_feed", "Instagram feed", "instagram", 1080, 1350, "stack", true],
-  ["instagram_story", "Instagram story", "instagram", 1080, 1920, "stack", false],
-  ["x_landscape", "X landscape", "x", 1600, 900, "split", true],
-];
-
-const OFF_BY_DEFAULT: PreflightRule[] = ["label_not_tagline", "question_marks", "max_words", "source_footer", "text_case"];
-
-export function defaultDesignSystem(): DesignSystem {
-  const text_roles: Partial<Record<TextRoleName, TextRole>> = {};
-  for (const [role, weight, textCase, tracking, start, min, lineHeight, maxLines] of DEFAULT_TEXT_ROLES) {
-    text_roles[role] = { family: "", weight, style: "normal", tracking_em: tracking, case: textCase, size: { start, min }, line_height: lineHeight, max_lines: maxLines };
-  }
-  return {
-    schema_version: 1,
-    palette: [],
-    modes: {},
-    default_mode: null,
-    color_rules: [],
-    effects: { gradients: false, shadows: false, outlines: false, photos: false },
-    shapes: { card: { border_width_px: 1, radius_px: 0 }, rule_width_px: 1, bar_radius_px: 0, dot: { shape: "circle", size_ratio: 0.022 } },
-    fonts: { families: [], on_missing: "fail", fallback_family: null },
-    text_roles,
-    sizes: DEFAULT_SIZES.map(([key, label, channel, width, height, flow, default_for_channel]) => ({ key, label, channel, width, height, flow, default_for_channel })),
-    default_size: "linkedin_portrait",
-    margins: { safe_px: 48, gutter_px: 24 },
-    anatomy: {
-      regions: [
-        { ...emptyRegion("logo"), slot: "top", align: "center", required: true, height_ratio: 0.05, min_height_px: 24, clear_space_ratio: 0.5 },
-        { ...emptyRegion("series_label"), slot: "top", align: "center", text_role: "label", forbid_tagline: true },
-        { ...emptyRegion("headline"), slot: "upper", required: true, text_role: "headline", max_lines: 3, highlight: { min: 0, max: 1, role: "highlight" } },
-        { ...emptyRegion("hero_visual"), slot: "middle", required: true },
-        { ...emptyRegion("footer"), slot: "bottom", align: "center", text_role: "footer", template: "Source: {source} · Data: {basis}", missing_text: "Source: [source not provided]" },
-      ],
-      carousel: { page_indicator: false },
-    },
-    visuals: { allowed: VISUAL_TYPES.map(defaultAllowedVisual), rules: { chart_when_numbers: true, only_numbers_from_copy: true, max_hero_visuals: 1 } },
-    copy_rules: {
-      max_words: null,
-      max_words_parts: ["headline", "hero_visual"],
-      forbid_question_marks: false,
-      case: "as_given",
-      one_idea: true,
-      never_add_claims: true,
-      numbers_verbatim: true,
-      forbidden_words: [],
-    },
-    preflight: PREFLIGHT_RULES.filter((rule) => !OFF_BY_DEFAULT.includes(rule)).map((rule) => ({ rule, severity: rule === "contrast" ? "warn" : "fail", params: {} })),
-    process: { design_options: 1, ask_mode: false, design_note: true },
-  };
 }
 
 // --- small utilities ----------------------------------------------------------------------------------
@@ -440,8 +378,32 @@ export function proposalDraft(proposal: Proposal): Draft {
   return { ...makeDraft(proposal.profile, proposal.design_system, proposal.provenance, "proposal", proposal.id), unmapped: proposal.unmapped };
 }
 
-export function defaultDraft(name: string): Draft {
-  return makeDraft(defaultProfile(name), defaultDesignSystem(), {}, "default");
+/** A draft that starts from the starter design system: every group "Default" until the person changes it. */
+export function defaultDraft(name: string, starter: DesignSystem): Draft {
+  return makeDraft(defaultProfile(name), starter, {}, "default");
+}
+
+/** The group a design-system issue path belongs to ("/modes/light/roles/text" -> "/design_system/modes/light"). */
+export function issueGroup(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length === 0) return "/design_system";
+  const perItem = ["palette", "modes", "text_roles", "sizes", "color_rules", "preflight"];
+  const nested = ["anatomy", "visuals"];
+  const [first, second, third] = parts;
+  if (first && perItem.includes(first) && second !== undefined) return `/design_system/${first}/${second}`;
+  if (first && nested.includes(first) && second !== undefined && third !== undefined) return `/design_system/${first}/${second}/${third}`;
+  return `/design_system/${parts.slice(0, 1).join("/")}`;
+}
+
+/**
+ * Split issues into the ones on groups the person edited (shown in full) and the rest (summed up in one line):
+ * people are never shown a list of rule failures for things they did not touch.
+ */
+export function splitIssues<T extends { path: string }>(draft: Draft, issues: T[]): { touched: T[]; untouched: T[] } {
+  const touched: T[] = [];
+  const untouched: T[] = [];
+  for (const issue of issues) (editedSince(draft, [issueGroup(issue.path)]) ? touched : untouched).push(issue);
+  return { touched, untouched };
 }
 
 export function draftDocument(draft: Draft): BrandDocument {

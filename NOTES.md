@@ -254,3 +254,22 @@
   full 15 minutes, then the desktop page closed and every later step failed. The server log was lost with its
   workdir, and the next run passed (video in 50 s), so the cause is unknown. ui_smoke now writes `server.log`
   into the screenshot directory on any failure, and phase2 opens a new page if phase1's page closed.
+
+## Phase 2, slice J
+
+- The spec rule "no hex value or font name in code" (and the Phase 1 source scan) left no place for a starter
+  palette and family in `design/defaults.py`; they went into `design/starter.json` (data), which the scan does not
+  read. `default_design_system()` stays the empty structure because extraction merges over it and provenance
+  compares against it; `starter_design_system()` is the new complete one.
+- Several Phase 1 tests pinned behaviour this slice reverses on purpose: "missing logo = error" (validation,
+  save, readiness, preview 409, the smallTech import before its logos) and "a proposal shows the model's errors as
+  they were" (three extraction API tests). They were rewritten to the new contract, not loosened.
+- Text measured by `Range.getClientRects()` (the font's content area) sticks out of its line box when a role's
+  line height is below the font's ascent plus descent (Lora at 1.1). At the top of the canvas with no logo above
+  it, a headline then fails `safe_margin` by a few pixels. The quick start avoids it (the starter's logo place is
+  filled in, and the wordmark has its own 1.3 line height), but the measurement itself is unchanged: a brand that
+  removes the logo place on purpose can still hit it.
+- The real model proposed `safe_px: 0` for a source that says nothing about margins; text touched the canvas
+  edge and every check passed. A margin under 16 px is now treated as a gap (A133).
+- The frontend kept a hand-written copy of the neutral design system for "Set up by hand"; it is gone, the
+  starter comes from `GET /api/design-system/starter`, so there is one source of truth.

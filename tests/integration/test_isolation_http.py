@@ -30,6 +30,7 @@ from sqlalchemy import select
 from content0.db import models
 from content0.db.session import tenant_session
 from content0.deps import reset_deps
+from content0.design.defaults import starter_design_system
 from content0.fonts.catalog import bundled_catalog
 from content0.tenancy.context import TenantContext
 from tests.fakes import replies_brand, replies_production
@@ -307,6 +308,10 @@ def probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
     def usage_is_beta_only(body: Any) -> None:       # beta ran one extraction; alpha's two jobs are not counted
         assert body["data"]["jobs"] == 1, body
 
+    def starter_only(body: Any) -> None:
+        assert set(body["data"]) == {"design_system"}
+        assert body["data"]["design_system"] == starter_design_system().model_dump(mode="json")
+
     def bundled_only(body: Any) -> None:
         assert body["data"]["total"] == len(bundled_catalog()) and all("key" in item for item in body["data"]["items"])
 
@@ -351,6 +356,8 @@ def probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
         ("DELETE", "/api/brands/{brand_id}/sources/{source_id}"): [
             Probe(f"{A}/sources/{a.source}"), Probe(f"{B}/sources/{a.source}")],
         ("GET", "/api/fonts/bundled"): [Probe("/api/fonts/bundled", "ok", check=bundled_only)],   # not tenant data
+        ("GET", "/api/design-system/starter"): [                                       # not tenant data either
+            Probe("/api/design-system/starter", "ok", check=starter_only)],
         ("GET", "/api/brands/{brand_id}/fonts"): [Probe(f"{A}/fonts")],
         ("POST", "/api/brands/{brand_id}/fonts/bundled"): [
             Probe(f"{A}/fonts/bundled", json={"key": bundled_catalog()[0].key})],

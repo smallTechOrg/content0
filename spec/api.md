@@ -161,7 +161,12 @@ Renders one sample image from an unsaved design system so a person can see what 
 Request `{design_system?: DesignSystem, visual_type: string, mode: string, size_key: string}` (the saved design
 system when omitted). Response `{image: FileRef, preflight: PreflightReport}` (file kind `preview`). Sample copy
 is neutral placeholder text built from the brand profile's name and series; it contains no claims.
-409 `brand_not_ready` when a font or the logo for that mode is missing.
+409 `brand_not_ready` when a font is missing. A mode with no logo for its ground renders with the brand name as a
+wordmark (A132).
+
+### `GET /api/design-system/starter` (viewer)
+`{design_system: DesignSystem}`: the neutral starter design system (A131), the same for every tenant. It
+validates with no error; "Set up by hand" and "Start with defaults" begin from it.
 
 ### `GET /api/brands/{id}/knowledge/search?q=…&k=6` (viewer)
 `{items: {source_id: string; title: string; text: string; score: number}[], total}`.

@@ -59,9 +59,11 @@ def test_the_guidelines_import_becomes_a_ready_brand_with_version_one(studio: De
     assert any("48 px safe margin" in hit["text"] for hit in hits.json()["data"]["items"])
 
 
-def test_a_brand_whose_anatomy_has_a_logo_cannot_be_saved_or_used_without_one(studio: Demo) -> None:
-    """An imported design system puts the logo at the top of every post: with no logo uploaded the validation
-    says so, the save is refused and no post can be made; uploading both logos clears it."""
+def test_a_brand_whose_anatomy_has_a_logo_can_be_saved_and_used_before_the_logos_are_uploaded(
+        studio: Demo) -> None:
+    """An imported design system puts the logo at the top of every post. Until the logos are uploaded the
+    validation warns (never an error, A132), the save goes through and posts can be made: the renderer draws
+    the brand name as a wordmark. Uploading both logos clears the warnings; removing one brings its back."""
     brand_id, source_id = demo.create_and_upload(studio.client, logos=False)
     replies_brand.install(studio.llm, source_id)
     _job, proposal = demo.extract(studio.client, brand_id)
@@ -72,39 +74,30 @@ def test_a_brand_whose_anatomy_has_a_logo_cannot_be_saved_or_used_without_one(st
                                  json={"brand_id": brand_id, "design_system": proposal["design_system"]})
     assert checked.status_code == 200, checked.text
     readiness = checked.json()["data"]["readiness"]
-    assert readiness["ready"] is False and readiness["logos"] == {"light": False, "dark": False}
+    assert readiness["logos"] == {"light": False, "dark": False}
     assert readiness["logos_missing"] == ["light", "dark"]
     missing = [issue for issue in checked.json()["data"]["issues"] if issue["code"] == "logo_missing"]
     assert {issue["path"] for issue in missing} == {"/modes/dark/logo_ground", "/modes/light/logo_ground"}
-    assert all(issue["severity"] == "error" for issue in missing)
+    assert all(issue["severity"] == "warning" for issue in missing)
+    assert all("drawn as text" in issue["message"] for issue in missing)
+    assert not [issue for issue in checked.json()["data"]["issues"] if issue["severity"] == "error"]
 
-    refused = studio.client.post(f"/api/brands/{brand_id}/versions", json=body)
-    assert refused.status_code == 422 and refused.json()["error"]["code"] == "validation_error"
-    assert {issue["code"] for issue in refused.json()["error"]["details"]["issues"]
-            if issue["severity"] == "error"} == {"logo_missing"}
-    assert studio.client.get(f"/api/brands/{brand_id}").json()["data"]["version"] is None
-    no_post = studio.client.post("/api/posts", json={"brand_id": brand_id, "topic": "A topic to write about",
-                                                      "channels": ["linkedin"], "format": "image"})
-    assert no_post.status_code == 409 and no_post.json()["error"]["code"] == "brand_not_ready"
-
-    # one logo is not enough: the other mode still needs its own
-    light = demo.LOGOS["light"]
-    studio.client.put(f"/api/brands/{brand_id}/logos/light",
-                      files={"file": (light.name, light.read_bytes(), "image/svg+xml")})
-    half = studio.client.post(f"/api/brands/{brand_id}/versions", json=body)
-    assert half.status_code == 422
-    assert [issue["path"] for issue in half.json()["error"]["details"]["issues"]
-            if issue["code"] == "logo_missing"] == ["/modes/dark/logo_ground"]
-
-    demo.upload_logos(studio.client, brand_id)
     saved = studio.client.post(f"/api/brands/{brand_id}/versions", json=body)
     assert saved.status_code == 201, saved.text
-    assert saved.json()["data"]["readiness"]["ready"] is True and saved.json()["data"]["version"] == 1
+    state = saved.json()["data"]["readiness"]
+    assert state["ready"] is True and state["logos_missing"] == ["light", "dark"]
+    can_post = studio.client.post("/api/posts", json={"brand_id": brand_id, "topic": "A topic to write about",
+                                                       "channels": ["linkedin"], "format": "image"})
+    assert can_post.status_code == 202, can_post.text
 
-    # taking a logo away afterwards makes the brand not ready again, and says which one
-    assert studio.client.delete(f"/api/brands/{brand_id}/logos/dark").status_code == 200
+    demo.upload_logos(studio.client, brand_id)
     after = studio.client.get(f"/api/brands/{brand_id}").json()["data"]["readiness"]
-    assert after["ready"] is False and after["logos_missing"] == ["dark"]
-    again = studio.client.post("/api/posts", json={"brand_id": brand_id, "topic": "A topic to write about",
-                                                    "channels": ["linkedin"], "format": "image"})
-    assert again.status_code == 409 and again.json()["error"]["details"]["logos_missing"] == ["dark"]
+    assert after["ready"] is True and after["logos_missing"] == []
+    assert not [issue for issue in after["issues"] if issue["code"] == "logo_missing"]
+
+    # taking a logo away afterwards brings back its warning, and says which one; the brand stays usable
+    assert studio.client.delete(f"/api/brands/{brand_id}/logos/dark").status_code == 200
+    again = studio.client.get(f"/api/brands/{brand_id}").json()["data"]["readiness"]
+    assert again["ready"] is True and again["logos_missing"] == ["dark"]
+    assert [issue["path"] for issue in again["issues"] if issue["code"] == "logo_missing"] == \
+        ["/modes/dark/logo_ground"]

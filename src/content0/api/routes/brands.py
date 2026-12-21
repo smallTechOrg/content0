@@ -22,11 +22,13 @@ from content0.contracts.api import (
     PreviewRequest,
     PreviewResponse,
     SaveVersionRequest,
+    StarterResponse,
     ValidateRequest,
     ValidateResponse,
 )
 from content0.contracts.preflight import PreflightContext
 from content0.deps import get_deps
+from content0.design.defaults import starter_design_system
 from content0.preflight import runner as preflight_runner
 from content0.render import visuals
 from content0.storage.files import to_file_ref
@@ -90,6 +92,12 @@ def save_version(brand_id: str, body: SaveVersionRequest,
              response_model=Envelope[BrandDetail])
 def restore_version(brand_id: str, version_id: str, ctx: TenantContext = Depends(require_admin)) -> JSONResponse:
     return ok(service.restore_version(ctx, brand_id, version_id), status=201)
+
+
+@router.get("/design-system/starter", response_model=Envelope[StarterResponse])
+def starter(ctx: TenantContext = Depends(require_viewer)) -> JSONResponse:
+    """The starter design system a new brand, "set up by hand" and "start with defaults" begin with."""
+    return ok(StarterResponse(design_system=starter_design_system()))
 
 
 @router.post("/design-system/validate", response_model=Envelope[ValidateResponse])

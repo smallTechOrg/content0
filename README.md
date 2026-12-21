@@ -81,10 +81,12 @@ Open http://127.0.0.1:8010/. With no brand yet the setup wizard opens. Verify fr
 
 Try it:
 
-1. Name a brand, add your guidelines (upload or paste) and your website, press Extract and watch the steps
-   (about a minute).
-2. Review the profile and the design system, change something, attach the fonts, upload the two logos, render
-   a preview, save. The brand page shows "Version 1" and "Ready for posts".
+1. Quick start (`/setup`): name a brand, add one source (your website, a document or pasted text) and press
+   "Build my brand"; watch the steps (about a minute), look over the one review screen and press Save. Or press
+   "Start with defaults" for a ready brand with neutral colours and a bundled font in one click. Logos are
+   optional: until you upload one, the brand name is drawn as text where the logo goes.
+2. Or "Advanced setup": several sources, review every field of the profile and the design system, attach the
+   fonts, upload the two logos, render a preview, save. The brand page shows "Version 1" and "Ready for posts".
 3. Create: a topic with a number or two, LinkedIn and X, format Auto, an angle. Watch the steps (about half a
    minute for an image). On the post: the plan, the captions, the image options, a tab per size, the checks.
 4. Edit a caption, refine it, change the mode and re-render, restore an older revision.
@@ -224,8 +226,10 @@ test ! -e app && test ! -e legacy
   produces them, submits both, comments on a caption and requests changes on one, approves the other, adds a
   LinkedIn account with a pasted history (`tests/fixtures/e2e/linkedin_history.txt`, no public internet),
   repurposes an item and makes an idea of a candidate, and checks the coverage matrix, the learned notes and
-  the stubs; run alone it sets up its own brand through the wizard first. `all` runs `phase1`, then `phase2`
-  on its brand. Every visited page is checked again at 390 px, with a 1280 px and a 390 px screenshot of each
+  the stubs; run alone it sets up its own brand through the wizard first. `quickstart` builds a brand from
+  pasted text with "Build my brand", checks the review screen has no error text, saves, makes an image post
+  (the wordmark's `logo` check is a warning) and makes a second brand with "Start with defaults". `all` runs
+  `phase1`, then `phase2` on its brand, then `quickstart`. Every visited page is checked again at 390 px, with a 1280 px and a 390 px screenshot of each
   Phase 2 screen. It exits non-zero on any JS console error, page error, blocking dialog, failed step or
   horizontal overflow.
 - `uv run python scripts/contact_sheet.py --out data/contact-sheet` (about one minute): imports the demo input

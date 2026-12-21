@@ -97,22 +97,25 @@ def test_save_list_read_and_restore_versions(client: TestClient) -> None:
 
 def test_saving_is_blocked_by_errors_with_the_issues_in_the_details(client: TestClient) -> None:
     brand = create(client)
-    no_logo = client.post(f"/api/brands/{brand}/versions", json=save_body())
-    assert no_logo.status_code == 422 and no_logo.json()["error"]["code"] == "validation_error"
-    issues = no_logo.json()["error"]["details"]["issues"]
-    assert {issue["code"] for issue in issues} == {"logo_missing"}
-    assert {"path", "code", "severity", "message"} == set(issues[0])
-    add_logos(client, brand)
     no_font = client.post(f"/api/brands/{brand}/versions", json=save_body(design_dict()))
-    assert no_font.status_code == 422
-    assert any(issue["code"] == "font_missing" and FAMILY in issue["message"]
-               for issue in no_font.json()["error"]["details"]["issues"])
+    assert no_font.status_code == 422 and no_font.json()["error"]["code"] == "validation_error"
+    issues = no_font.json()["error"]["details"]["issues"]
+    assert {"path", "code", "severity", "message"} == set(issues[0])
+    assert {issue["code"] for issue in issues if issue["severity"] == "error"} == {"font_missing"}
+    assert any(issue["code"] == "font_missing" and FAMILY in issue["message"] for issue in issues)
+    # no logo yet is a warning, never an error (A132)
+    assert {issue["severity"] for issue in issues if issue["code"] == "logo_missing"} == {"warning"}
     unknown = client.post(f"/api/brands/{brand}/versions", json=save_body(surprise=1))
     assert unknown.status_code == 422 and "surprise" in unknown.json()["error"]["message"]
     bad_schema = bundled_design()
     bad_schema["palette"][0]["hex"] = "not-a-colour"
     assert client.post(f"/api/brands/{brand}/versions", json=save_body(bad_schema)).status_code == 422
     assert client.get(f"/api/brands/{brand}").json()["data"]["version"] is None
+    no_logo = client.post(f"/api/brands/{brand}/versions", json=save_body())
+    assert no_logo.status_code == 201, no_logo.text                       # saved without a logo
+    readiness = no_logo.json()["data"]["readiness"]
+    assert readiness["ready"] is True and readiness["logos_missing"] == ["light", "dark"]
+    assert {issue["code"]: issue["severity"] for issue in readiness["issues"]} == {"logo_missing": "warning"}
 
 
 def test_validate_answers_issues_and_readiness_and_never_saves(client: TestClient) -> None:

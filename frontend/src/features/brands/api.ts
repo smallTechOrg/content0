@@ -23,6 +23,7 @@ import type {
   SaveVersionRequest,
   Source,
   SourceCreate,
+  StarterResponse,
   ValidateResponse,
 } from "../../api/types";
 import { keys } from "../../app/query";
@@ -37,6 +38,7 @@ export const brandApi = {
   versions: (brandId: string) => api.get<Page<BrandVersionSummary>>(`/brands/${id(brandId)}/versions`, { limit: 50 }),
   version: (brandId: string, versionId: string) => api.get<BrandVersionDetail>(`/brands/${id(brandId)}/versions/${id(versionId)}`),
   restore: (brandId: string, versionId: string) => api.post<BrandDetail>(`/brands/${id(brandId)}/versions/${id(versionId)}/restore`),
+  starter: () => api.get<StarterResponse>("/design-system/starter"),
   validate: (brandId: string, design: DesignSystem) => api.post<ValidateResponse>("/design-system/validate", { brand_id: brandId, design_system: design }),
   preview: (brandId: string, body: PreviewRequest) => api.post<PreviewResponse>(`/brands/${id(brandId)}/preview`, body),
   search: (brandId: string, q: string) => api.get<Page<KnowledgeHitView>>(`/brands/${id(brandId)}/knowledge/search`, { q, k: 6 }),
@@ -78,6 +80,11 @@ export function useBrand(brandId: string | undefined) {
 
 export function useSources(brandId: string | undefined) {
   return useQuery({ queryKey: keys.brandSources(brandId ?? ""), queryFn: () => brandApi.sources(brandId as string), enabled: Boolean(brandId) });
+}
+
+/** The starter design system a new brand begins with (GET /api/design-system/starter). */
+export function useStarter(enabled = true) {
+  return useQuery({ queryKey: ["design-system", "starter"], queryFn: brandApi.starter, staleTime: Infinity, enabled });
 }
 
 export function useBundledFonts() {

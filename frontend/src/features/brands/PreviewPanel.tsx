@@ -1,6 +1,6 @@
 // A sample image rendered from the unsaved design system, with its check list (POST /api/brands/{id}/preview).
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { DesignSystem, PreflightReport, RuleResult } from "../../api/types";
 import { Badge, Button, ErrorNote, Select } from "../../ui";
@@ -39,9 +39,9 @@ export function PreflightList({ report }: { report: PreflightReport }) {
   );
 }
 
-type Props = { brandId: string; design: DesignSystem };
+type Props = { brandId: string; design: DesignSystem; /** Render one sample as soon as the panel shows. */ autoRender?: boolean };
 
-export function PreviewPanel({ brandId, design }: Props) {
+export function PreviewPanel({ brandId, design, autoRender = false }: Props) {
   const modes = Object.keys(design.modes);
   const visuals = design.visuals.allowed.map((visual) => visual.type);
   const [visualChoice, setVisual] = useState("");
@@ -56,6 +56,14 @@ export function PreviewPanel({ brandId, design }: Props) {
     mutationFn: () => brandApi.preview(brandId, { design_system: cleanDesign(design), visual_type: visual, mode, size_key: size }),
   });
   const ready = Boolean(visual && mode && size);
+  const started = useRef(false);
+  const { mutate } = render;
+  useEffect(() => {
+    if (autoRender && ready && !started.current) {
+      started.current = true;
+      mutate();
+    }
+  }, [autoRender, ready, mutate]);
 
   return (
     <section data-testid="design-preview" className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">

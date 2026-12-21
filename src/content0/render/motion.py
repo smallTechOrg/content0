@@ -364,8 +364,8 @@ def scene_outline(bundle: BrandBundle, spec: VideoSpec, size_key: str) -> list[S
     design = bundle.design
     timeline = build_timeline(spec)
     mode = design.default_mode if design.default_mode in design.modes else next(iter(design.modes), None)
-    has_logo = (design.region("logo") is not None and mode is not None
-                and design.modes[mode].logo_ground in bundle.logos)
+    # the logo part is there with or without an uploaded logo: without one it is the wordmark (A132)
+    has_logo = design.region("logo") is not None and mode is not None
     footer_region = design.region("footer")
     outlines: list[SceneOutline] = []
     for scene, times in zip(spec.scenes, timeline.scenes, strict=True):

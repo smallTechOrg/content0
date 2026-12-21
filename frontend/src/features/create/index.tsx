@@ -30,7 +30,7 @@ function ReadinessList({ brand, readiness }: { brand: BrandSummary; readiness: R
   const items: { key: string; text: string; to: string; link: string }[] = [];
   if (!readiness.has_version) items.push({ key: "version", text: "The brand has no saved version yet.", to: setup, link: "Finish the setup" });
   for (const family of readiness.fonts_missing) items.push({ key: `font-${family}`, text: `The font "${family}" is missing.`, to: readiness.has_version ? page : setup, link: "Add the font" });
-  for (const ground of readiness.logos_missing) items.push({ key: `logo-${ground}`, text: `The logo for ${ground} grounds is missing.`, to: readiness.has_version ? page : setup, link: "Upload the logo" });
+  // a missing logo never blocks: the brand name is drawn as a wordmark until one is uploaded (A132)
   for (const issue of readiness.issues.filter((item) => item.severity === "error")) {
     items.push({ key: `issue-${issue.path}-${issue.code}`, text: issue.message, to: readiness.has_version ? page : setup, link: "Fix it in the design system" });
   }

@@ -38,6 +38,7 @@ class Outcome:
     ok: bool
     message: str
     details: dict[str, Any] = field(default_factory=dict)
+    warn_only: bool = False      # a finding that is never worse than a warning, whatever the rule's severity
 
 
 def verdict(problems: list[str], passed: str, details: dict[str, Any] | None = None, *,

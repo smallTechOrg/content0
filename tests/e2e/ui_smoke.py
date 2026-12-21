@@ -15,6 +15,9 @@ so it never touches real data, and drives the installed Chrome through:
   stub) -> library and its status filter -> a carousel (slides, PDF) -> a video (duration, GIF) -> the five
   stub pages -> every visited page again at 390 px.
 
+``--journey quickstart`` drives the quick start instead: pasted text -> "Build my brand" -> the review screen ->
+Save -> an image post; then "Start with defaults". ``--journey all`` runs phase1, phase2 and then quickstart.
+
 Exits non-zero on any JS console error, page error, ``dialog`` event, failed step, or horizontal overflow at
 390 px. Screenshots go to the directory given as the first argument (a temporary one by default). Needs
 ``CONTENT0_LLM_*`` in ``.env``, a built ``frontend/dist``, Google Chrome, and ffmpeg for the video step.
@@ -73,7 +76,7 @@ STUBS = {                       # Calendar, Review and Properties are real pages
 }
 
 # Phase 2
-JOURNEYS = ("phase1", "phase2", "all")
+JOURNEYS = ("phase1", "phase2", "quickstart", "all")
 ZONE = "Europe/Berlin"              # the browser's zone; "Use my time zone" takes it
 CADENCE = [("linkedin", 1, "09:00"), ("linkedin", 3, "09:00"), *[("x", day, "12:30") for day in range(7)]]
 THEME = "Pilots that reach production"
@@ -87,6 +90,17 @@ HISTORY = REPO_ROOT / "tests" / "fixtures" / "e2e" / "linkedin_history.txt"
 PROPOSE_TIMEOUT_MS = 600_000        # one batched model call for the week
 BATCH_PRODUCE_TIMEOUT_MS = 1_500_000    # two real posts, one after the other
 REPURPOSE_TIMEOUT_MS = 300_000
+
+# Phase 2, slice J: the quick start
+QUICK_BRAND = "Harbor and Pine"
+QUICK_TEXT = ("Harbor and Pine is a small studio that helps independent outdoor gear brands write and design for "
+              "social media. We sound calm, practical and warm, and we never hype. Our audience is marketing leads at "
+              "independent outdoor companies. Our colours: Pine #1F4D3A for headlines and dark grounds, Sand #F4EFE6 "
+              "for light grounds, Ember #D9822B as the single highlight. We use Lora for headlines and Source Sans 3 "
+              "for body text.")
+QUICK_TOPIC = ("In our 2026 survey of 120 outdoor brands, 64% said short how-to posts beat product shots. Lead with "
+               "the number and say what to try next week.")
+DEFAULTS_BRAND = "Defaults brand"
 
 
 class Run:
@@ -177,9 +191,12 @@ def set_up_brand(run: Run, server: Server, page: Page, ids: dict[str, str]) -> N
     # ---------------------------------------------------------------- the wizard
     def name_the_brand() -> None:
         page.goto(base + "/")
-        page.wait_for_url("**/setup")                       # no brand yet: "/" opens the wizard
+        page.wait_for_url("**/setup")                       # no brand yet: "/" opens the quick start
         expect(t("dev-mode-badge")).to_contain_text("Developer mode")
         expect(t("llm-banner")).to_have_count(0)            # the gateway is configured
+        expect(t("quickstart")).to_be_visible()
+        t("setup-advanced").click()                         # the 7-step wizard is behind "Advanced setup"
+        page.wait_for_url("**/setup?advanced=1")
         expect(t("wizard-step-1")).to_have_attribute("data-current", "true")
         run.shot(page, "wizard-name")
         t("brand-name").fill(BRAND_NAME)
@@ -919,6 +936,138 @@ def phase2_journey(run: Run, server: Server, page: Page, ids: dict[str, str]) ->
              lambda: stub_pages(run, page, record=False))
 
 
+def quickstart_journey(run: Run, server: Server, page: Page, phone: Page) -> None:  # noqa: PLR0915 - one story
+    """The quick start: pasted text -> "Build my brand" (real LLM) -> one review screen with no error text ->
+    Save -> an image post that renders with its checks; then "Start with defaults" lands on a usable brand.
+    The quick-start and review screens are shot at 1280 and 390 px; every page is checked for overflow at 390."""
+    base = server.base_url
+    t = page.get_by_test_id
+    ids: dict[str, str] = {}
+
+    def build() -> None:
+        page.goto(base + "/setup")
+        expect(t("quickstart")).to_be_visible()
+        expect(t("quickstart-build")).to_be_disabled()
+        t("quickstart-name").fill(QUICK_BRAND)
+        t("quickstart-tab-paste").click()
+        t("quickstart-text").fill(QUICK_TEXT)
+        run.shot(page, "quickstart")
+        t("quickstart-build").click()
+        page.wait_for_url(re.compile(r"/setup/br_\w+\?quick=1&job=job_"), timeout=60_000)
+        match = re.search(r"/setup/(br_\w+)\?quick=1&job=(job_\w+)", page.url)
+        assert match, page.url
+        ids["brand"], ids["job"] = match.group(1), match.group(2)
+        expect(t("step-progress")).to_be_visible(timeout=20_000)
+        run.shot(page, "quickstart-building")
+        page.wait_for_selector("[data-testid=quick-review], [data-testid=extract-error]", timeout=EXTRACT_TIMEOUT_MS)
+        if t("extract-error").count():
+            raise AssertionError("extraction failed: " + t("extract-error").first.inner_text()[:600])
+
+    def review() -> None:
+        expect(t("quick-profile")).to_be_visible()
+        expect(t("quick-design")).to_be_visible()
+        assert t("quick-swatch").count() >= 2, f"{t('quick-swatch').count()} colours on the review"
+        page.wait_for_selector("[data-testid=preview-image], [data-testid=preview-error]", timeout=90_000)
+        if t("preview-error").count():
+            raise AssertionError("the sample did not render: " + t("preview-error").inner_text()[:400])
+        page.wait_for_function("(() => { const i = document.querySelector('[data-testid=preview-image]');"
+                               " return i && i.complete && i.naturalWidth > 0; })()")
+        review = t("quick-review")
+        # no error text anywhere a person reads: no alert, no issue list, no failed check, no "error" wording
+        assert review.get_by_role("alert").count() == 0, review.get_by_role("alert").first.inner_text()[:300]
+        assert page.locator("[data-testid=design-issue]").count() == 0
+        assert review.locator("[data-testid^=preflight-rule-][data-status=fail]").count() == 0, \
+            review.get_by_test_id("preflight-list").inner_text()[:800]
+        for part in ("quick-profile", "quick-design"):
+            words = t(part).inner_text()
+            assert not re.search(r"\berror", words, re.I), f"{part}: {words[:300]}"
+        expect(t("quick-save")).to_be_enabled()
+        run.shot(page, "quickstart-review")
+
+    def save() -> None:
+        t("quick-save").click()
+        expect(t("toast").filter(has_text="Brand saved")).to_be_visible(timeout=30_000)
+        page.wait_for_url(f"**/brands/{ids['brand']}")
+        expect(t("brand-version")).to_have_text("Version 1")
+        expect(t("brand-readiness")).to_have_text("Ready for posts")
+        run.visited.append(f"/brands/{ids['brand']}")
+
+    def image_post() -> None:
+        t("nav-create").first.click()
+        page.wait_for_url("**/create")
+        expect(t("create-form")).to_be_visible()
+        t("create-topic").fill(QUICK_TOPIC)
+        for channel in ("linkedin", "x", "instagram"):
+            t(f"channel-{channel}").set_checked(channel == "linkedin")
+        t("format-image").check()
+        t("create-submit").click()
+        page.wait_for_url(re.compile(r"/posts/po_"), timeout=30_000)
+        ids["post"] = page.url.rstrip("/").rsplit("/", 1)[1]
+        expect(t("step-progress")).to_be_visible(timeout=20_000)
+        wait_for_run(page, PRODUCE_TIMEOUT_MS)
+        expect(t("asset-status")).to_have_attribute("data-status", "ready")
+        page.wait_for_function("(() => { const i = document.querySelector('[data-testid=asset-image]');"
+                               " return i && i.complete && i.naturalWidth > 0; })()")
+        rows = t("asset-panel").locator("[data-testid^=preflight-rule-]")
+        assert rows.count() >= 15, f"{rows.count()} check rows"
+        statuses = rows.evaluate_all("nodes => nodes.map(n => n.dataset.testid.replace('preflight-rule-', '') + "
+                                     "'=' + n.dataset.status)")
+        assert not [status for status in statuses if status.endswith("=fail")], statuses
+        assert "logo=warn" in statuses, statuses             # no logo yet: the wordmark stands in, a warning
+        expect(t("asset-panel").get_by_test_id("preflight-summary")).to_have_text("All checks passed")
+        run.shot(page, "quickstart-post")
+        run.visited.append(f"/posts/{ids['post']}")
+
+    def start_with_defaults() -> None:
+        page.goto(base + "/setup")
+        expect(t("quickstart")).to_be_visible()
+        t("quickstart-name").fill(DEFAULTS_BRAND)
+        t("quickstart-defaults").click()
+        page.wait_for_url(re.compile(r"/brands/br_"), timeout=30_000)
+        ids["defaults"] = page.url.rstrip("/").rsplit("/", 1)[1]
+        expect(t("brand-version")).to_have_text("Version 1")
+        expect(t("brand-readiness")).to_have_text("Ready for posts")
+        detail = api(server, f"/api/brands/{ids['defaults']}")
+        assert detail["readiness"]["ready"] and not [issue for issue in detail["readiness"]["issues"]
+                                                     if issue["severity"] == "error"]
+        assert detail["fonts"], "the starter's bundled font was not attached"
+        run.shot(page, "quickstart-defaults-brand")
+        run.visited.append(f"/brands/{ids['defaults']}")
+
+    def phone_screens() -> None:
+        def check(name: str) -> None:
+            phone.wait_for_timeout(500)
+            extra = overflow(phone)
+            if extra > 0:
+                run.problems.append(f"horizontal overflow of {extra} px at 390 px on {name}")
+
+        p = phone.get_by_test_id
+        phone.goto(base + "/setup")
+        expect(p("quickstart")).to_be_visible()
+        p("quickstart-name").fill(QUICK_BRAND)
+        p("quickstart-tab-paste").click()
+        p("quickstart-text").fill(QUICK_TEXT)
+        check("/setup (quick start)")
+        run.shot(phone, "phone-quickstart")
+        phone.goto(f"{base}/setup/{ids['brand']}?quick=1&job={ids['job']}")
+        expect(p("quick-review")).to_be_visible(timeout=30_000)
+        phone.wait_for_selector("[data-testid=preview-image], [data-testid=preview-error]", timeout=90_000)
+        check("the quick-start review")
+        run.shot(phone, "phone-quickstart-review")
+        for path in (f"/brands/{ids['brand']}", f"/posts/{ids['post']}", f"/brands/{ids['defaults']}"):
+            phone.goto(base + path)
+            phone.wait_for_load_state("networkidle")
+            check(path)
+
+    steps = [("quick start: paste a source, Build my brand (real LLM), live steps", build),
+             ("quick start: one review screen with no error text and a sample", review),
+             ("quick start: Save; the brand page shows version 1, ready", save),
+             ("quick start: an image post renders with its checks (wordmark: a warning)", image_post),
+             ("quick start: Start with defaults lands on a usable brand", start_with_defaults),
+             ("quick start: the screens at 390 px, no horizontal scroll", phone_screens)]
+    chain(run, steps)
+
+
 def phase2_phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]) -> None:
     """The Phase 2 screens again at 390 px: a screenshot of each and no horizontal scroll anywhere."""
     t = phone.get_by_test_id
@@ -1001,8 +1150,11 @@ def phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]) -> No
 
     def wizard() -> None:
         phone.goto(server.base_url + "/setup")
-        expect(t("brand-name")).to_be_visible()
+        expect(t("quickstart-name")).to_be_visible()
         check("/setup")
+        phone.goto(server.base_url + "/setup?advanced=1")
+        expect(t("brand-name")).to_be_visible()
+        check("/setup?advanced=1")
         if ids.get("brand"):
             phone.goto(f"{server.base_url}/setup/{ids['brand']}")
             for number in range(1, 8):
@@ -1018,8 +1170,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="The browser journeys with the real LLM.")
     parser.add_argument("out", nargs="?", help="screenshot directory (a temporary one by default)")
     parser.add_argument("--journey", choices=JOURNEYS, default="phase1",
-                        help="phase1 (the default), phase2 (sets up its own brand first) or all (phase1, then phase2 "
-                             "on its brand)")
+                        help="phase1 (the default), phase2 (sets up its own brand first), quickstart (the quick "
+                             "start and Start with defaults, on brands of their own) or all (phase1, then phase2 on "
+                             "its brand, then quickstart)")
     return parser.parse_args(argv)
 
 
@@ -1050,6 +1203,17 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915
                 run.watch(page, "desktop")
                 ids: dict[str, str] = {}
                 phase2_ran = False
+                if args.journey == "quickstart":
+                    print("ui_smoke: quick start", flush=True)
+                    phone = context.new_page()
+                    phone.set_viewport_size(PHONE)
+                    run.watch(phone, "phone")
+                    try:
+                        quickstart_journey(run, server, page, phone)
+                    except Exception as error:  # noqa: BLE001 - reported below; the run fails
+                        run.problems.append(f"THE JOURNEY STOPPED: {str(error)[:800]}")
+                    context.close()
+                    return finish(run, out, server)
                 try:
                     if args.journey in ("phase1", "all"):
                         print("ui_smoke: phase 1", flush=True)
@@ -1081,15 +1245,29 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915
                 phone_pass(run, server, phone, ids)
                 if phase2_ran and ids.get("brand"):
                     phase2_phone_pass(run, server, phone, ids)
+                if args.journey == "all":
+                    print("ui_smoke: quick start", flush=True)
+                    if page.is_closed():
+                        page = context.new_page()
+                        run.watch(page, "desktop")
+                    try:
+                        quickstart_journey(run, server, page, phone)
+                    except Exception as error:  # noqa: BLE001 - reported below; the run fails
+                        run.problems.append(f"THE QUICK-START JOURNEY STOPPED: {str(error)[:800]}")
                 context.close()
             finally:
                 browser.close()
-        if run.problems:
-            log = server.log()
-            (out / "server.log").write_text(log, encoding="utf-8")     # the server's workdir is removed
-            errors = [line for line in log.splitlines() if '"level": "error"' in line or "Traceback" in line]
-            if errors:
-                print("server log (errors):\n" + "\n".join(errors[-15:]))
+        return finish(run, out, server)
+
+
+def finish(run: Run, out: Path, server: Server) -> int:
+    """Save the server log on a problem, print the summary and return the exit code."""
+    if run.problems:
+        log = server.log()
+        (out / "server.log").write_text(log, encoding="utf-8")     # the server's workdir is removed
+        errors = [line for line in log.splitlines() if '"level": "error"' in line or "Traceback" in line]
+        if errors:
+            print("server log (errors):\n" + "\n".join(errors[-15:]))
 
     print()
     print(f"steps passed: {len(run.steps)}")

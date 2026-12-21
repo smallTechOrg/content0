@@ -670,6 +670,11 @@ export type ValidateRequest = {
   design_system: DesignSystem;
 };
 
+// GET /api/design-system/starter: the neutral starter a new brand begins with (valid as it is).
+export type StarterResponse = {
+  design_system: DesignSystem;
+};
+
 export type ValidateResponse = {
   issues: DesignIssue[];
   readiness: Readiness;

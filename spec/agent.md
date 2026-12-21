@@ -196,7 +196,8 @@ Validation (`design/validate.py`, deterministic) reports `DesignIssue`s: unknown
 duplicate tokens or size keys; a required role, text role or region missing; a text-role family not in
 `fonts.families`; a family with no font file for the needed weight (`font_missing`, error unless
 `on_missing` is `fallback` and the fallback exists); a mode whose `logo_ground` has no uploaded logo
-(`logo_missing`, error at save); `size.min > size.start`; text or highlight contrast against the ground below
+(`logo_missing`, a warning: the brand name is drawn as a wordmark in the logo's place until one is uploaded,
+A132); `size.min > size.start`; text or highlight contrast against the ground below
 3.0 (warning); no size marked default for a channel (warning); `default_size` unknown; an allowed visual with
 options outside its bounds.
 

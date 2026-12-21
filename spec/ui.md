@@ -42,6 +42,33 @@ version, else to `/library`.
 
 ## Setup wizard (`/setup`, `/setup/:brandId`)
 
+### Quick start first (`/setup`)
+
+`/setup` opens the quick start (`quickstart`), one screen:
+
+- **Brand name** (`quickstart-name`).
+- **Add a source**: tabs Website (`quickstart-url`, read as a whole website), Upload (`quickstart-file`; PDF,
+  TXT, MD) and Paste (`quickstart-text`). One source is enough.
+- **Build my brand** (`quickstart-build`): creates the brand, adds the source, starts the extraction and opens
+  `/setup/:brandId?quick=1&job=<id>`, which shows the live steps (`step-progress`) and then one review screen
+  (`quick-review`): the proposed profile (`quick-profile`: summary, voice, audience, pillars), the design system
+  (`quick-design`: palette swatches `quick-swatch`, modes, fonts `quick-fonts`) and a sample image rendered at
+  once with its check list (the preview route, `design-preview`), then **Save** (`quick-save`) → toast "Brand
+  saved", `/brands/:id`, and a link to the advanced setup to edit every field. A source that cannot be read stops
+  the build with a plain reason and an alternative; the brand already made is reused by the next try.
+- **Start with defaults** (`quickstart-defaults`, admin): saves the starter design system (A131) as version 1
+  with the name typed and lands on `/brands/:id`, ready for posts.
+- **Advanced setup** (`setup-advanced`) → `/setup?advanced=1`: the 7-step wizard below.
+
+The review screen never lists issues: extraction fills every gap from the starter (A133), so a proposal carries no
+error, and fields that use a default show nothing.
+
+> **Assumed (A134):** the quick start and its review live on the existing routes (`/setup`,
+> `/setup?advanced=1`, `/setup/:brandId?quick=1&job=<id>`) instead of new paths, so the router is unchanged;
+> without `?quick` `/setup/:brandId` is the wizard as before (and picks up the quick start's proposal as its draft).
+
+### Advanced setup: the 7-step wizard (`/setup?advanced=1`, `/setup/:brandId`)
+
 A stepper (`data-testid="wizard-step-<n>"`, current step marked). Leaving and returning resumes at the first
 incomplete step. Steps:
 
@@ -74,7 +101,10 @@ incomplete step. Steps:
    - Visuals: allowed types with their `when` sentence and options.
    - Copy rules and Checks (each preflight rule: on or off, fail or warn).
    - "Could not be expressed" (`unmapped-list`): sentences from the sources the schema does not cover.
-   - Issues panel (`design-issues`): errors block saving; warnings do not.
+   - Checks panel (`design-issues`): errors block saving; warnings do not. Messages name the field in plain
+     words and offer a fix ("Light mode has no text colour. Pick one, or use the suggested #1A1A1A."). Only issues
+     on groups the person edited are listed; everything else is one summary line (`design-issues-summary`) that
+     opens to the list. The save step does the same (A135).
    - Preview panel (`design-preview`): choose visual type, mode and size; `preview-render` renders a sample with
      the unsaved values and shows the image (`preview-image`) and its check list (`preflight-list`).
 6. **Fonts and logos**
@@ -87,7 +117,13 @@ incomplete step. Steps:
    `brand-save`. On success: toast "Brand saved", then `/brands/:id`.
 
 Steps 4 to 7 work without step 3 too ("Set up by hand" on step 3, `extract-skip`): the forms start from the
-neutral defaults, every group marked "Default".
+starter design system (`GET /api/design-system/starter`, A131), which can be saved as it is, every group marked
+"Default". A logo is never required: until one is uploaded the readiness row says the brand name is drawn as text
+in its place (A132).
+
+> **Assumed (A135):** "fields the user edited" means the provenance groups (A19) whose value differs from what the
+> draft started from (the proposal, the saved version or the starter); an issue belongs to the group its path
+> points into.
 
 ## Brand page (`/brands/:id`)
 

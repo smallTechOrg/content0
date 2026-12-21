@@ -101,6 +101,13 @@ def logo(check: Check) -> Outcome:
     mode = design.modes.get(dom.mode)
     expected = check.bundle.logos.get(mode.logo_ground) if mode else None
     details: dict[str, object] = {"logos": len(images), "expected_file": expected.file_id if expected else None}
+    wordmarks = [text for text in dom.texts if region_of(text.part) == "logo"]
+    if not images and wordmarks and mode is not None and expected is None:
+        # no logo uploaded for this ground yet: the brand name stands in as a wordmark (A132)
+        details["wordmark"] = " ".join(wordmarks[0].text.split())
+        return Outcome(False, f"No logo is uploaded for {mode.logo_ground} backgrounds yet, so the brand name is "
+                              "drawn as text in its place. Upload the logo on the brand page.", details,
+                       warn_only=True)
     if not images:
         if region is not None and region.required:
             return Outcome(False, "The logo is missing; the anatomy requires it.", details)

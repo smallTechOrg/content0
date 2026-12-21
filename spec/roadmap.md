@@ -349,6 +349,11 @@ as published" (the pack itself is real since Phase 1).
 > batch is curated as two accepted slots (the alternative on one, a rewritten topic with an angle on another)
 > and the other slots skipped; the browser runs in the `Europe/Berlin` zone so "Use my time zone" is fixed.
 
+> **Assumed (A136):** `--journey quickstart` (also the last part of `--journey all`) uses brands of its own
+> (pasted text, then "Start with defaults"), so it never changes phase1's or phase2's brand; the review screen
+> counts as showing "no error text" when it has no alert, no issue item, no failed check and no word "error" in
+> the profile and design panes (a passed check's own wording, "no script error", is not error text).
+
 > **Assumed (A129):** the HTTP isolation walk seeds alpha's Phase 2 world through the API where the API makes it
 > (time zone, theme, cadence, a slot, ideas, a proposed batch with the fake LLM, a caption comment, a social
 > property with a pasted history) and stores directly what a model job or another person would make (a

@@ -43,6 +43,7 @@ import {
   REQUIRED_COLOR_ROLES,
   REQUIRED_TEXT_ROLES,
   SLOTS,
+  splitIssues,
   TEXT_CASES,
   TEXT_ROLES,
   tokenFor,
@@ -982,28 +983,50 @@ function Checks({ design, change, disabled }: SectionProps) {
 
 // --- issues -------------------------------------------------------------------------------------------
 
-type IssuesProps = { issues: DesignIssue[] | undefined; pending: boolean; error: unknown; onRetry: () => void };
+type IssuesProps = {
+  issues: DesignIssue[] | undefined;
+  pending: boolean;
+  error: unknown;
+  onRetry: () => void;
+  /** With a draft, only issues on groups the person edited are listed; the rest is one summary line. */
+  draft?: Draft;
+};
 
-/** Errors block saving; warnings do not. */
-export function DesignIssues({ issues, pending, error, onRetry }: IssuesProps) {
-  const errors = (issues ?? []).filter((issue) => issue.severity === "error");
-  const warnings = (issues ?? []).filter((issue) => issue.severity === "warning");
+function IssueItem({ issue }: { issue: DesignIssue }) {
   return (
-    <section data-testid="design-issues" data-errors={errors.length} data-warnings={warnings.length} data-pending={pending ? "true" : "false"} aria-live="polite" className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
+    <li data-testid="design-issue" data-severity={issue.severity} className={`min-w-0 break-words rounded-md px-2 py-1.5 text-sm ${issue.severity === "error" ? "bg-rose-50 text-rose-900" : "bg-amber-50 text-amber-900"}`}>
+      <span className="font-medium">{issue.severity === "error" ? "Fix this" : "Worth a look"}:</span> {issue.message}
+    </li>
+  );
+}
+
+/** Errors block saving; warnings do not. Messages name the field in plain words and offer a fix. */
+export function DesignIssues({ issues, pending, error, onRetry, draft }: IssuesProps) {
+  const all = issues ?? [];
+  const errors = all.filter((issue) => issue.severity === "error");
+  const warnings = all.filter((issue) => issue.severity === "warning");
+  const ordered = [...errors, ...warnings];
+  const { touched, untouched } = draft ? splitIssues(draft, ordered) : { touched: ordered, untouched: [] as DesignIssue[] };
+  const otherErrors = untouched.filter((issue) => issue.severity === "error").length;
+  const otherWarnings = untouched.length - otherErrors;
+  const summary =
+    otherErrors > 0
+      ? `${otherErrors === 1 ? "1 other value needs" : `${otherErrors} other values need`} a fix before saving${otherWarnings ? `, and ${otherWarnings === 1 ? "1 note" : `${otherWarnings} notes`} can wait` : ""}.`
+      : otherWarnings > 0
+        ? `${otherWarnings === 1 ? "1 note" : `${otherWarnings} notes`} on values you have not changed. ${otherWarnings === 1 ? "It does" : "They do"} not block saving.`
+        : "";
+  return (
+    <section data-testid="design-issues" data-errors={errors.length} data-warnings={warnings.length} data-shown={touched.length} data-pending={pending ? "true" : "false"} aria-live="polite" className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-semibold text-slate-900">Issues</h3>
+        <h3 className="text-base font-semibold text-slate-900">Checks</h3>
         <span className="flex items-center gap-2 text-xs text-slate-500">
           {pending ? (
             <>
               <Spinner label="Checking" /> Checking…
             </>
           ) : null}
-          {issues ? (
-            <>
-              <Badge tone={errors.length ? "danger" : "success"}>{errors.length === 1 ? "1 error" : `${errors.length} errors`}</Badge>
-              <Badge tone={warnings.length ? "warning" : "neutral"}>{warnings.length === 1 ? "1 warning" : `${warnings.length} warnings`}</Badge>
-            </>
-          ) : null}
+          {issues && errors.length === 0 ? <Badge tone="success">Can be saved</Badge> : null}
+          {issues && errors.length > 0 ? <Badge tone="danger">{errors.length === 1 ? "1 thing to fix" : `${errors.length} things to fix`}</Badge> : null}
         </span>
       </div>
       {error && !issues ? (
@@ -1015,18 +1038,23 @@ export function DesignIssues({ issues, pending, error, onRetry }: IssuesProps) {
         </div>
       ) : null}
       {!issues && !error ? <p className="mt-2 text-sm text-slate-500">Checking the design system…</p> : null}
-      {issues && issues.length === 0 ? <p className="mt-2 text-sm text-emerald-800">No issues. This design system can be saved.</p> : null}
-      {issues && issues.length > 0 ? (
-        <>
-          <p className="mt-2 text-sm text-slate-600">{errors.length > 0 ? "Fix the errors before saving. Warnings do not block saving." : "Warnings do not block saving."}</p>
+      {issues && all.length === 0 ? <p className="mt-2 text-sm text-emerald-800">Everything is in place. This design system can be saved.</p> : null}
+      {touched.length > 0 ? (
+        <ul className="mt-2 space-y-1.5">
+          {touched.map((issue, index) => (
+            <IssueItem key={`${issue.path}-${issue.code}-${index}`} issue={issue} />
+          ))}
+        </ul>
+      ) : null}
+      {summary ? (
+        <details data-testid="design-issues-summary" className="mt-2 text-sm text-slate-700">
+          <summary className="cursor-pointer">{summary}</summary>
           <ul className="mt-2 space-y-1.5">
-            {[...errors, ...warnings].map((issue, index) => (
-              <li key={`${issue.path}-${issue.code}-${index}`} data-testid="design-issue" data-severity={issue.severity} className={`min-w-0 break-words rounded-md px-2 py-1.5 text-sm ${issue.severity === "error" ? "bg-rose-50 text-rose-900" : "bg-amber-50 text-amber-900"}`}>
-                <span className="font-medium">{issue.severity === "error" ? "Error" : "Warning"}:</span> {issue.message}
-              </li>
+            {untouched.map((issue, index) => (
+              <IssueItem key={`${issue.path}-${issue.code}-${index}`} issue={issue} />
             ))}
           </ul>
-        </>
+        </details>
       ) : null}
     </section>
   );

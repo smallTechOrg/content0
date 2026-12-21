@@ -123,8 +123,8 @@ def test_preview_without_a_design_system_uses_the_saved_one(client: TestClient, 
     assert all(font.source == "bundled" and not font.id.startswith("preview-") for font in bundle.fonts)
 
 
-def test_preview_answers_409_when_a_font_or_the_logo_for_the_mode_is_missing(client: TestClient,
-                                                                            engine: FakeEngine) -> None:
+def test_preview_answers_409_when_a_font_is_missing_and_renders_a_mode_without_its_logo(
+        client: TestClient, engine: FakeEngine) -> None:
     brand = client.post("/api/brands", json={"name": "Acme"}).json()["data"]["id"]
     client.put(f"/api/brands/{brand}/logos/light", files={"file": ("l.svg", SVG_LOGO)})
     no_font = client.post(f"/api/brands/{brand}/preview", json={**PREVIEW, "design_system": design_dict()})
@@ -132,13 +132,14 @@ def test_preview_answers_409_when_a_font_or_the_logo_for_the_mode_is_missing(cli
     assert no_font.status_code == 409 and error["code"] == "brand_not_ready" and "Testface Sans" in error["message"]
     assert error["details"]["fonts_missing"] == ["Testface Sans"]
 
+    # no dark logo: the preview still renders; the brand name stands in as a wordmark (A132)
     no_logo = client.post(f"/api/brands/{brand}/preview",
                           json={**PREVIEW, "mode": "dark", "design_system": bundled_design()})
-    assert no_logo.status_code == 409 and "dark grounds" in no_logo.json()["error"]["message"]
-    assert no_logo.json()["error"]["details"]["logos_missing"] == ["dark"]
+    assert no_logo.status_code == 200, no_logo.text
+    assert "dark" not in engine.calls[-1][0].logos
     light = client.post(f"/api/brands/{brand}/preview", json={**PREVIEW, "design_system": bundled_design()})
     assert light.status_code == 200                                    # the light logo is there: this mode renders
-    assert len(engine.calls) == 1
+    assert len(engine.calls) == 2
 
 
 def test_preview_validates_the_visual_type_mode_and_size(client: TestClient, engine: FakeEngine) -> None:

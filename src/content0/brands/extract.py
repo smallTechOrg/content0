@@ -24,6 +24,7 @@ from sqlalchemy import select
 from content0.agent import prompt_loader
 from content0.brands import assets, provenance, sources
 from content0.brands.assets import brand_row
+from content0.brands.gaps import Gaps, fill_gaps
 from content0.brands.provenance import Evidence, SourceTexts
 from content0.brands.service import group_pointers, resolve_pointer
 from content0.clock import utc_now
@@ -1154,11 +1155,20 @@ async def extract_brand(ctx: TenantContext, brand_id: str, *, llm: LLMClient, pr
         resolution = resolve_fonts(design, state.fonts)
         _forget_changed_evidence(assembly, before_repair)
 
+    # whatever the sources left out comes from the starter, so the proposal can be saved as it is (A133)
+    gaps = fill_gaps(design, state.fonts, bundled_families())
+    if gaps.changed:
+        resolution = resolve_fonts(design, state.fonts)
+        _model, issues = _validated(design, state.fonts)
+        assembly.issues.append(DesignIssue(path="", code="filled_default", severity="warning",
+                                           message=gaps.summary()))
+
     now = utc_now()
     defaults = {"profile": default_profile(state.name).model_dump(mode="json"),
                 "design_system": default_design_system().model_dump(mode="json")}
     entries = {pointer: entry.model_dump(mode="json") for pointer, entry in provenance.build_provenance(
         assembly.document, defaults, assembly.evidence, assembly.filled, SourceTexts(gathered.texts), now).items()}
+    _mark_gaps(entries, gaps, now)
 
     document, changes = assembly.document, []
     if state.base is not None:
@@ -1184,6 +1194,29 @@ async def extract_brand(ctx: TenantContext, brand_id: str, *, llm: LLMClient, pr
     report.done("validate", f"{errors} problem{'' if errors == 1 else 's'} to fix before saving" if errors
                 else "Ready to review")
     return proposal_id
+
+
+STARTER_NOTE = "Not in the sources: the starter default."
+
+
+def _mark_gaps(entries: dict[str, Any], gaps: Gaps, now: Any) -> None:
+    """Groups taken whole from the starter are ``default``; groups the sources described and the starter
+    completed are ``inferred``, with what was added (their quote, if any, is kept)."""
+    for pointer in gaps.replaced:
+        key = f"/design_system{pointer}"
+        if key in entries:
+            entries[key] = ProvenanceEntry(status="default", note=STARTER_NOTE, updated_at=now).model_dump(mode="json")
+    for pointer, added in gaps.completed.items():
+        key = f"/design_system{pointer}"
+        if key not in entries or pointer in gaps.replaced:
+            continue
+        before = entries[key]
+        if before.get("status") == "default":
+            entries[key] = {**before, "note": STARTER_NOTE}
+            continue
+        entries[key] = ProvenanceEntry(
+            status="inferred", source_id=before.get("source_id"), quote=before.get("quote"),
+            note=f"Completed with the starter defaults: {', '.join(added)}.", updated_at=now).model_dump(mode="json")
 
 
 def _forget_changed_evidence(assembly: Assembly, before: dict[str, Any]) -> None:

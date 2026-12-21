@@ -28,10 +28,11 @@ STUBS = {
     "connections": ("Connections", "Connections come through Zer0 in phase 3.", "Coming in phase 3"),
 }
 # With no brand yet, every real screen has a state of its own (deep links are served by the API process).
-SCREENS = {"/setup": "setup-wizard", "/create": "empty-state", "/library": "library-empty"}
+SCREENS = {"/setup": "quickstart", "/setup?advanced=1": "setup-wizard", "/create": "empty-state",
+           "/library": "library-empty"}
 # An id that does not exist: the screen says so. The API's 404 for exactly that id is what Chrome reports.
 UNKNOWN = {"/posts/po_x": ("post-not-found", "/api/posts/po_x"), "/brands/br_x": ("brand-error", "/api/brands/br_x")}
-REAL_SCREEN = ", ".join(f"[data-testid={name}]" for name in ("stub-page", "setup-wizard", "empty-state",
+REAL_SCREEN = ", ".join(f"[data-testid={name}]" for name in ("stub-page", "quickstart", "setup-wizard", "empty-state",
                                                              "library-empty", "calendar-page", "review-page",
                                                              "properties-page"))
 
@@ -82,9 +83,10 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
             watch = Watch(page)
             page.goto(server.base_url + "/")
             expect(page.get_by_test_id("dev-mode-badge")).to_have_text("Developer mode · tenant local")
-            page.wait_for_url("**/setup")                       # no brand yet: "/" goes to the wizard
-            expect(page.get_by_test_id("setup-wizard")).to_have_attribute("data-step", "1")
-            expect(page.get_by_test_id("brand-name")).to_be_visible()
+            page.wait_for_url("**/setup")                       # no brand yet: "/" goes to the quick start
+            expect(page.get_by_test_id("quickstart")).to_be_visible()
+            expect(page.get_by_test_id("quickstart-name")).to_be_visible()
+            expect(page.get_by_test_id("setup-advanced")).to_be_visible()    # the wizard is behind it
             expect(page.get_by_test_id("feature-placeholder")).to_have_count(0)
             expect(page.get_by_test_id("sidebar")).to_be_visible()
             expect(page.get_by_test_id("nav-menu-button")).to_be_hidden()
