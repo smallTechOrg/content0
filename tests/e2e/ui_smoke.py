@@ -589,15 +589,24 @@ def journey(run: Run, server: Server, page: Page) -> dict[str, str]:  # noqa: C9
 
 
 def stub_pages(run: Run, page: Page, record: bool = True) -> None:
-    """Performance and Connections are labelled stubs; Connections lists no social network."""
+    """Performance is a labelled stub; Connections is a real page (P3-C) that lists no social network. Both sit
+    under "More" in the navigation (P3-A)."""
     t = page.get_by_test_id
-    for key, (title, phase) in STUBS.items():
-        t("sidebar").get_by_test_id(f"nav-{key}").click()
-        stub = t("stub-page")
-        expect(stub.get_by_role("heading", name=title)).to_be_visible()
-        expect(stub.get_by_test_id("stub-phase")).to_have_text(phase)
-        if record:
-            run.visited.append(f"/{key}")
+    sidebar = t("sidebar")
+
+    def open_more(key: str) -> None:
+        if sidebar.get_by_test_id("nav-more-items").count() == 0:
+            sidebar.get_by_test_id("nav-more").click()
+        sidebar.get_by_test_id(f"nav-{key}").click()
+
+    open_more("performance")
+    stub = t("stub-page")
+    expect(stub.get_by_role("heading", name="Performance")).to_be_visible()
+    expect(stub.get_by_test_id("stub-phase")).to_have_text(STUBS["performance"][1])
+    open_more("connections")
+    expect(t("connections-page")).to_be_visible()
+    if record:
+        run.visited.extend(["/performance", "/connections"])
     expect(t("connection-google")).to_contain_text("Not connected")
     expect(t("connection-figma")).to_contain_text("Not connected")
     listed = t("connections-list").inner_text().lower()
@@ -923,7 +932,7 @@ def phase2_journey(run: Run, server: Server, page: Page, ids: dict[str, str]) ->
 
     # ---------------------------------------------------------------- learned notes, stubs
     def learned_notes() -> None:
-        page.goto(f"{base}/brands/{brand}")
+        page.goto(f"{base}/brands/{brand}?section=notes")          # Brand settings › Learned notes (P3-A)
         memory = t("brand-memory")
         memory.scroll_into_view_if_needed()
         expect(memory).to_be_visible()
@@ -1251,7 +1260,7 @@ def phase2_phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]
         if t("coverage-matrix").count():
             t("coverage-matrix").scroll_into_view_if_needed()
             check_and_shoot("p2-phone-properties-coverage", "/properties (coverage)")
-        visit("p2-phone-brand-learned-notes", f"/brands/{brand}", "brand-memory")
+        visit("p2-phone-brand-learned-notes", f"/brands/{brand}?section=notes", "brand-memory")
 
     run.step("phase 2 screens at 390 px: screenshots, no horizontal scroll", screens)
 
