@@ -6,7 +6,7 @@ the second time, because each kind of work leaves a trace that says it is done (
 week, ``property.last_read_at``, a recent ``learn_notes`` job).
 
 Who calls it: in ``thread`` job mode the server's sweeper thread, every ``SWEEP_SECONDS`` (``api/app.py``);
-from Phase 5 ``POST /internal/tick``. Never in ``inline`` mode (tests call it directly).
+from ``POST /internal/tick`` (Cloud Scheduler, Phase 3 P3-E). Never in ``inline`` mode (tests call it directly).
 """
 
 from __future__ import annotations

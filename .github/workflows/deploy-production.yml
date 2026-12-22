@@ -1,0 +1,28 @@
+name: deploy-production
+
+# Deploys content0 to Cloud Run production (https://content0.smalltech.in only; the run.app URL is off) on demand
+# from main, or when a version tag v* is pushed. CI runs first. The job runs in the GitHub Environment
+# "production": add required reviewers there to make every production deploy wait for an approval.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: content0-deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  deploy:
+    needs: ci
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      stage: production

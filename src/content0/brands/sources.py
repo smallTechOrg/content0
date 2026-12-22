@@ -25,6 +25,7 @@ from content0.logging import get_logger
 from content0.providers.base import SourceContent, SourceError, SourceRef
 from content0.providers.not_connected import ALTERNATIVES, TARGET_OF_KIND
 from content0.providers.registry import Providers
+from content0.providers.zer0.figma import owned_file_ids
 from content0.tenancy.context import TenantContext
 
 log = get_logger(__name__)
@@ -225,12 +226,9 @@ def delete_source(ctx: TenantContext, brand_id: str, source_id: str) -> None:
     with tenant_session(ctx) as session:
         row = _source_row(session, brand_id, source_id)
         file_id = row.file_id
+        owned = owned_file_ids(row.harvest)           # Figma frames and logos kept as references
         session.delete(row)                           # chunks go with it
-    if file_id:
-        try:
-            get_deps().files.delete(ctx, file_id)
-        except NotFound:
-            pass
+    _delete_files(ctx, owned | ({file_id} if file_id else set()))
 
 
 def usable_source_count(ctx: TenantContext, brand_id: str) -> int:
@@ -257,24 +255,49 @@ def _pending_refs(ctx: TenantContext, brand_id: str, providers: Providers,
                 continue
             if row.status == "pending" or waiting:
                 refs.append(SourceRef(kind=row.kind, title=row.title, locator=row.locator, file_id=row.file_id,
-                                      text=row.text if row.kind == "paste" else None, source_id=row.id))
+                                      text=row.text if row.kind == "paste" else None, source_id=row.id,
+                                      brand_id=brand_id, on_behalf_of=row.added_by_email or None))
     return refs
 
 
-def _store_result(ctx: TenantContext, source_id: str, content: SourceContent | None, reason: str | None) -> None:
+def _store_result(ctx: TenantContext, source_id: str, content: SourceContent | None, reason: str | None,
+                  code: str | None = None) -> None:
+    """``code`` of a borrowed source's failure: ``needs_connection`` is a state (Zer0's reason is kept),
+    ``connection_unavailable`` leaves the source waiting so the next run tries again."""
+    new_files = owned_file_ids(content.harvest) if content is not None else set()
+    unused: set[str] = set()
     with tenant_session(ctx) as session:
         row = session.get(BrandSource, source_id)
         if row is None:                               # deleted while it was being fetched
-            return
-        if content is None:
+            unused = new_files
+        elif content is None and code in ("needs_connection", "connection_unavailable"):
+            row.status = "needs_connection" if code == "needs_connection" else "pending"
+            row.error, row.fetched_at = (reason or _FAILED_FALLBACK)[:500], utc_now()
+        elif content is None:
             _set_failed(row, reason or _FAILED_FALLBACK)
         elif not content.text.strip():
             _set_failed(row, "Nothing readable was found.")
+            unused = new_files
         elif row.status == "ready" and row.content_hash == content.content_hash:
             row.fetched_at = utc_now()
+            unused = new_files - owned_file_ids(row.harvest)
         else:
+            unused = owned_file_ids(row.harvest) - new_files      # files of the reading this one replaces
+            if row.kind in TARGET_OF_KIND and row.title == row.locator and content.title.strip():
+                row.title = content.title.strip()[:300]           # the file's own name, not its link
             _set_ready(session, row, content.text, harvest=content.harvest)
-        log.info("source_fetch", kind=row.kind, status=row.status, chars=len(row.text or ""), error=row.error)
+        if row is not None:
+            log.info("source_fetch", kind=row.kind, status=row.status, chars=len(row.text or ""), error=row.error)
+    _delete_files(ctx, unused)
+
+
+def _delete_files(ctx: TenantContext, file_ids: set[str]) -> None:
+    files = get_deps().files
+    for file_id in file_ids:
+        try:
+            files.delete(ctx, file_id)
+        except NotFound:
+            continue
 
 
 def _views(ctx: TenantContext, brand_id: str, providers: Providers, source_ids: list[str] | None) -> list[Source]:
@@ -297,15 +320,16 @@ async def ingest_pending(ctx: TenantContext, brand_id: str, providers: Providers
     for ref in refs:
         content: SourceContent | None = None
         reason: str | None = None
+        code: str | None = None
         provider = providers.source_provider(ref.kind)
         try:
             if provider is None:
                 raise SourceError("fetch_failed", f"Sources of kind '{ref.kind}' cannot be read.")
             content = await provider.fetch(ctx, ref)
         except AppError as exc:                       # SourceError and friends: plain sentences
-            reason = exc.message or _FAILED_FALLBACK
+            reason, code = exc.message or _FAILED_FALLBACK, exc.code
         except Exception as exc:  # one bad source never fails the run
             log.warning("source_fetch_error", kind=ref.kind, error=type(exc).__name__)
             reason = _FAILED_FALLBACK
-        await anyio.to_thread.run_sync(_store_result, ctx, ref.source_id or "", content, reason)
+        await anyio.to_thread.run_sync(_store_result, ctx, ref.source_id or "", content, reason, code)
     return await anyio.to_thread.run_sync(_views, ctx, brand_id, providers, source_ids)

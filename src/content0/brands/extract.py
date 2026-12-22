@@ -215,10 +215,35 @@ def _material(items: list[SourceText]) -> str:
 
 
 def _harvest_text(items: list[SourceText]) -> str:
-    """Colours and font families measured on websites: candidates, labelled as observed."""
+    """Colours and font families measured on websites: candidates, labelled as observed. Values a Figma file
+    states (its styles and variables) come first, labelled as the brand's own."""
+    return _stated_text(items) + _observed_text(items)
+
+
+def _stated_text(items: list[SourceText]) -> str:
     lines: list[str] = []
     for item in items:
         harvest = item.harvest or {}
+        if harvest.get("origin") != "figma":
+            continue
+        quotes = [str(entry["quote"]) for key in ("colors", "text_styles")
+                  for entry in harvest.get(key) or [] if isinstance(entry, dict) and entry.get("quote")]
+        if quotes:
+            lines.append(f'From source "{item.id}" (a Figma file):')
+            lines.extend(f"- {quote}" for quote in quotes[:48])
+    if not lines:
+        return ""
+    return ("\n\nStated in a Figma file's colour styles, text styles and variables (the brand's own values: use "
+            "them for the palette, the fonts and the text roles, and quote the line as the evidence):\n"
+            + "\n".join(lines))
+
+
+def _observed_text(items: list[SourceText]) -> str:
+    lines: list[str] = []
+    for item in items:
+        harvest = item.harvest or {}
+        if harvest.get("origin") == "figma":
+            continue
         colors = [entry for entry in harvest.get("colors") or [] if isinstance(entry, dict)][:16]
         families = [entry for entry in harvest.get("font_families") or [] if isinstance(entry, dict)][:8]
         if not colors and not families:
@@ -1137,6 +1162,7 @@ async def extract_brand(ctx: TenantContext, brand_id: str, *, llm: LLMClient, pr
     for outcome in (tokens, rules):
         if isinstance(outcome, LLMAuthError | LLMNotConfigured):
             raise outcome
+    tokens = prefer_stated(tokens, gathered.sources)
 
     report.start("validate")
     assembly = assemble(state.name, profile,
@@ -1229,6 +1255,95 @@ def _forget_changed_evidence(assembly: Assembly, before: dict[str, Any]) -> None
     for pointer in [pointer for pointer in assembly.evidence if pointer.startswith("/design_system/")]:
         if provenance.get_value(assembly.document, pointer) is provenance.ABSENT:
             del assembly.evidence[pointer]
+
+
+_STYLE_ROLE_WORDS: dict[str, frozenset[str]] = {
+    "headline": frozenset({"headline", "heading", "display", "title", "h1", "h2"}),
+    "body": frozenset({"body", "paragraph", "copy", "p"}),
+    "label": frozenset({"label", "overline", "eyebrow", "button", "tag"}),
+    "caption": frozenset({"caption", "small", "note"}),
+    "footer": frozenset({"footer", "footnote", "legal"}),
+    "quote": frozenset({"quote", "pullquote"}),
+}
+
+
+def stated_tokens(items: list[SourceText]) -> dict[str, Any]:
+    """A tokens reply built, without the model, from what Figma sources state: colour styles and variables as
+    the palette, the text styles' families as the fonts, text styles named like a role as that role. Every value
+    cites the line of the source that states it."""
+    palette: list[dict[str, Any]] = []
+    families: list[str] = []
+    raw: dict[str, Any] = {}
+    roles: dict[str, Any] = {}
+    for item in items:
+        harvest = item.harvest or {}
+        if harvest.get("origin") != "figma":
+            continue
+        for entry in harvest.get("colors") or []:
+            if isinstance(entry, dict) and entry.get("quote") and entry.get("hex") and entry.get("name"):
+                palette.append({"token": _slug(entry["name"]) or "colour", "name": str(entry["name"])[:80],
+                                "hex": entry["hex"], "usage": str(entry.get("where") or ""),
+                                "evidence": {"quote": entry["quote"], "source_id": item.id}})
+        styles = [entry for entry in harvest.get("text_styles") or []
+                  if isinstance(entry, dict) and entry.get("family") and entry.get("quote")]
+        for style in styles:
+            if style["family"] not in families:
+                families.append(style["family"])
+                if "fonts" not in raw:
+                    raw["fonts"] = {"evidence": {"quote": style["quote"], "source_id": item.id}}
+        for role, words in _STYLE_ROLE_WORDS.items():
+            matches = [style for style in styles
+                       if words & set(re.split(r"[^a-z0-9]+", str(style.get("name") or "").lower()))]
+            if role in roles or not matches:
+                continue
+            best = max(matches, key=lambda style: float(style.get("size_px") or 0)) if role == "headline" \
+                else matches[0]
+            value: dict[str, Any] = {"family": best["family"], "weight": int(best.get("weight") or 400),
+                                     "style": best.get("style") or "normal", "case": best.get("case") or "as_given",
+                                     "tracking_em": max(-0.2, min(0.5, float(best.get("tracking_em") or 0))),
+                                     "evidence": {"quote": best["quote"], "source_id": item.id}}
+            if best.get("line_height"):
+                value["line_height"] = max(0.9, min(2.0, float(best["line_height"])))
+            roles[role] = value
+    if palette:
+        raw["palette"] = palette
+    if families:
+        raw["fonts"] = {**raw.get("fonts", {}), "families": families}
+    if roles:
+        raw["text_roles"] = roles
+    return raw if palette or families or roles else {}
+
+
+def prefer_stated(tokens: Reading | LLMError, items: list[SourceText]) -> Reading | LLMError:
+    """Values a Figma file states are never lost: colours the model left out are added to its palette, and the
+    palette, fonts or text roles it did not give (or a failed tokens step) come from the Figma styles."""
+    raw = stated_tokens(items)
+    if not raw:
+        return tokens
+    stated = read_tokens(raw)
+    if not isinstance(tokens, Reading):
+        return stated
+    palette = list(tokens.groups.get("palette") or [])
+    known = {color["hex"].upper() for color in palette} | {color["token"] for color in palette}
+    for index, color in enumerate(stated.groups.get("palette") or []):
+        if color["hex"].upper() in known or color["token"] in known or len(palette) >= MAX_PALETTE:
+            continue
+        tokens.cite(f"palette/{len(palette)}", stated.evidence.get(f"palette/{index}"))
+        known |= {color["hex"].upper(), color["token"]}
+        palette.append(color)
+    if palette:
+        tokens.groups["palette"] = palette
+    if "fonts" not in tokens.groups and "fonts" in stated.groups:
+        tokens.groups["fonts"] = stated.groups["fonts"]
+        tokens.cite("fonts", stated.evidence.get("fonts"))
+    roles = dict(tokens.groups.get("text_roles") or {})
+    for role, value in (stated.groups.get("text_roles") or {}).items():
+        if role not in roles:
+            roles[role] = value
+            tokens.cite(f"text_roles/{role}", stated.evidence.get(f"text_roles/{role}"))
+    if roles:
+        tokens.groups["text_roles"] = roles
+    return tokens
 
 
 async def _profile_step(asker: Asker, gathered: Gathered, brand_name: str) -> Reading:

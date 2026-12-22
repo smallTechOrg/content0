@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from content0.contracts.api import ChannelPack, ConnState
 from content0.contracts.base import Channel, ErrorInfo, UtcDateTime
@@ -36,6 +36,8 @@ class SourceRef(BaseModel):
     text: str | None = None          # pasted text
     source_id: str | None = None
     max_pages: int | None = None     # website crawl bound
+    brand_id: str | None = None      # the brand the source belongs to (Figma logos and frames are stored for it)
+    on_behalf_of: str | None = None  # email of whoever added the source: a job with no person borrows as them
 
 
 class SourceContent(BaseModel):
@@ -47,11 +49,18 @@ class SourceContent(BaseModel):
 
 
 class BorrowedToken(BaseModel):
-    access_token: str
+    access_token: str = Field(repr=False)            # never logged
     token_type: str = "Bearer"
     expires_at: UtcDateTime
     scope: str = ""
     account: str | None = None
+    header_name: str = "Authorization"   # Figma lends a personal access token sent as ``X-Figma-Token``
+
+    def headers(self) -> dict[str, str]:
+        """The request header that carries the token."""
+        if self.header_name.lower() == "authorization":
+            return {"Authorization": f"{self.token_type or 'Bearer'} {self.access_token}"}
+        return {self.header_name: self.access_token}
 
 
 class ActivityItem(BaseModel):

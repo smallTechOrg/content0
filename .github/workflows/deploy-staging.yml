@@ -1,0 +1,28 @@
+name: deploy-staging
+
+# Deploys content0 to Cloud Run staging (https://content0-staging-a23rjysfbq-uc.a.run.app) on every push to main,
+# after CI passes, or on demand from any branch:
+#   gh workflow run deploy-staging.yml --ref <branch>
+# The steps are in _deploy.yml (shared with production).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: content0-deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  deploy:
+    needs: ci
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      stage: staging

@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate } from "react-router";
 
 import BrandPage from "../features/brands";
 import CalendarPage from "../features/calendar";
+import ConnectionsPage from "../features/connections";
 import CreatePage from "../features/create";
 import LibraryPage from "../features/library";
 import PostPage from "../features/posts";
@@ -12,7 +13,7 @@ import PropertiesPage from "../features/properties";
 import ReviewPage from "../features/review";
 import VideoEditorPage from "../features/video";
 import SetupPage from "../features/setup";
-import { ConnectionsStub, PerformanceStub } from "../features/stubs";
+import { PerformanceStub } from "../features/stubs";
 import { EmptyState, Spinner } from "../ui";
 import { useBrands } from "./session";
 import { Shell } from "./shell";
@@ -56,7 +57,7 @@ export const router = createBrowserRouter([
       { path: "review", element: <ReviewPage /> },
       { path: "properties", element: <PropertiesPage /> },
       { path: "performance", element: <PerformanceStub /> },
-      { path: "connections", element: <ConnectionsStub /> },
+      { path: "connections", element: <ConnectionsPage /> },
       { path: "*", element: <NotFound /> },
     ],
   },

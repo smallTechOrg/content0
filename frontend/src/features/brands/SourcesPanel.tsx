@@ -219,15 +219,24 @@ function SourceItem({ brandId, source, canEdit }: { brandId: string; source: Sou
       </div>
       {needsConnection ? (
         <p data-testid="source-alternative" className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-sm text-amber-900">
-          {source.connection?.state.reason ? `${source.connection.state.reason}. ` : ""}
+          {source.connection?.state.reason ? `${source.connection.state.reason.replace(/\.$/, "")}. ` : ""}
           {source.connection?.alternatives || ALTERNATIVE} This does not stop you from going on.
+          {source.connection?.state.action_url ? (
+            <>
+              {" "}
+              <a data-testid="source-connect" className="font-medium underline" href={source.connection.state.action_url} target="_blank" rel="noreferrer">
+                Open Zer0 connections
+              </a>
+            </>
+          ) : null}
         </p>
       ) : null}
+      {source.status === "pending" && source.error ? <p className="mt-2 break-words rounded-md bg-amber-50 px-2 py-1.5 text-sm text-amber-900">{source.error}</p> : null}
       {source.status === "failed" ? <p className="mt-2 break-words rounded-md bg-rose-50 px-2 py-1.5 text-sm text-rose-900">{source.error || "This source could not be read."}</p> : null}
       {source.status === "ready" && source.preview ? <p className="mt-2 line-clamp-2 break-words text-xs text-slate-500">{source.preview}</p> : null}
       {canEdit ? (
         <div className="mt-2 flex flex-wrap gap-2">
-          {source.kind === "paste" || needsConnection ? null : (
+          {source.kind === "paste" || (needsConnection && !source.connection?.state.action_url) ? null : (
             <Button variant="secondary" size="sm" loading={refresh.isPending} data-testid="source-refresh" onClick={() => refresh.mutate()}>
               Read again
             </Button>

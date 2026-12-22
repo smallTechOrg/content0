@@ -186,6 +186,53 @@ CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic downgra
   `uv run python tests/e2e/ui_smoke.py --journey phase3 data/screens/p3-e2e`; the live model test:
   `uv run pytest -q -m live tests/live/test_animation_live.py`.
 
+## Sign-in through Zer0
+
+Without `CONTENT0_ZER0_ISSUER` on a loopback host, content0 runs in developer mode (no login, one tenant). Set these
+to make "Sign in with Google" through Zer0 the only login (required outside `local`/`test`):
+
+| Variable | Value |
+|---|---|
+| `CONTENT0_ZER0_ISSUER` | Zer0's public URL, e.g. `https://zer0.smalltech.in` |
+| `CONTENT0_ZER0_CLIENT_ID` | `content0` (the default) |
+| `CONTENT0_ZER0_CLIENT_SECRET` | the client secret Zer0 issued for content0 |
+| `CONTENT0_ZER0_TENANTS` | the Zer0 tenants this deployment serves, comma-separated (`*` for any) |
+| `CONTENT0_SECRET_KEY` | a long random value; seals the session cookie and the stored delegations |
+| `CONTENT0_PUBLIC_URL` | content0's public address, e.g. `https://content0.smalltech.in` |
+| `CONTENT0_SESSION_HOURS`, `CONTENT0_COOKIE_SECURE` | session length (12) and the Secure flag (on by itself for https) |
+
+Register this redirect URI for the `content0` client in Zer0, exactly: `<CONTENT0_PUBLIC_URL>/auth/zer0/callback`
+(on a laptop, the address you open, e.g. `http://127.0.0.1:8010/auth/zer0/callback`). Sign out is `/auth/logout`;
+it ends content0's session only. A role changed in Zer0 applies at the next sign-in.
+
+## Connections through Zer0
+
+With `CONTENT0_ZER0_ISSUER` set, brand sources of kind Google Doc and Figma are read with access Zer0 lends for a
+moment (token exchange); content0 stores no Google or Figma credentials. In Zer0, a tenant admin:
+
+- enables the agent link `content0 → google` with the scope `google:drive.read` (Docs, Sheets and Slides are read
+  through Drive's export; PDF, Word, TXT and MD files in Drive are downloaded). People are covered by the tenant's
+  Google Workspace access, or connect Google on their own `/me` page;
+- enables the agent link `content0 → figma` with the scope `figma:read`, and stores the tenant's Figma personal
+  access token (read-only scopes) on `/admin/t/<tenant>/connections`. Files must be visible to that Figma account.
+
+A Figma file gives the brand import its colour styles and colour variables (the palette), its text styles (fonts and
+text roles), its logos (attached to an empty light or dark ground, never replacing one) and up to 12 frames as
+references; each value is quoted in the source's text, so the proposal marks it "From source". Until a link or the
+connection is in place, the source shows "Needs a Zer0 connection" with Zer0's reason and a link to the
+connections page; download as PDF and upload, or paste, stays the way around it. In developer mode both stay "not
+connected".
+
+## MCP (Slack and Claude through Zer0)
+
+`POST /mcp` is content0's MCP server (streamable HTTP, stateless, JSON answers) for Zer0. Every request needs
+`Authorization: Bearer <CONTENT0_MCP_TOKEN>` (comma-separated tokens allowed, for rotation); with no token set the
+endpoint answers 401 to everyone. Every `tools/call` also carries `X-Zer0-Identity`, verified against
+`CONTENT0_ZER0_ISSUER` for a tenant in `CONTENT0_ZER0_TENANTS`, and runs as that person with their content0 role.
+Links in the answers start with `CONTENT0_PUBLIC_URL`. The tools (`list_brands`, `create_post`, `list_calendar`,
+`propose_week`, `list_review_queue`, `review_post`, `get_ready_to_post_pack`) and their roles are listed in
+`spec/capabilities/zer0-integration.md`. In Zer0, put the same token in `zer0-mcp-token-content0`.
+
 ## Settings
 
 Everything is an environment variable or a line in `.env`; `.env.example` documents every one. The ones that
@@ -280,6 +327,40 @@ ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run dev
 Vite serves on http://127.0.0.1:5183 and proxies `/api`, `/health`, `/auth` and `/mcp` to the server on port
 8010 (start it with `uv run content0 serve`). This is a convenience only: tests and the gate always use the
 built app served by the API process.
+
+## Deploy
+
+content0 runs as one Cloud Run service per stage in `ai-agent-boilerplate0` (us-central1): `content0-staging`
+(https://content0-staging-a23rjysfbq-uc.a.run.app) and `content0-production` (only https://content0.smalltech.in).
+The cloud resources (runtime service account, database and user on `ai-agent-db`, bucket, Cloud Tasks queue,
+scheduler tick, secrets, public access) are Terraform in smallTechOrg/infra; this repo only builds and rolls the
+image. The first go-live steps are in `spec/roadmap.md` › Phase 3 › "Go live on staging".
+
+- **Image** (`Dockerfile`): the web app built with Node 22, Python 3.12 with the locked dependencies, Playwright's
+  Chromium with its system libraries, ffmpeg, the bundled fonts, a non-root user; `content0 serve` on `$PORT`.
+  Migrations run when a new revision starts (`CONTENT0_AUTO_MIGRATE=true`).
+- **Self-check**: `content0 selfcheck` renders a sample image and a two-second video on a throwaway database and
+  exits non-zero unless the browser, ffmpeg and the fonts work.
+  ```
+  docker build -t content0:gate .
+  docker run --rm -e CONTENT0_ENV=test content0:gate content0 selfcheck
+  ```
+- **Runtime settings**: `CONTENT0_FILES_BACKEND=gcs` with `CONTENT0_FILES_BUCKET` (private bucket, files cached
+  locally for ffmpeg and downloads); `CONTENT0_JOB_MODE=cloud_tasks` with `CONTENT0_CLOUD_TASKS_QUEUE` and
+  `CONTENT0_INTERNAL_TOKEN`: each job is a Cloud Tasks HTTP task to `POST /internal/jobs/{id}/run`, and Cloud
+  Scheduler calls `POST /internal/tick` every minute (stale runs, previews, the weekly batch, property reads,
+  learning). Both routes need `Authorization: Bearer <internal token>` and answer 404 when no token is set.
+  `CONTENT0_ENV=production` refuses to start with SQLite, inline jobs, a non-https public URL or insecure cookies.
+- **CI** (`.github/workflows/ci.yml`): ruff; web app typecheck, lint and build; pytest on SQLite and again on
+  Postgres 17 (`--require-postgres`); `alembic upgrade head`, `check` and `downgrade base` on Postgres; the image
+  build and `selfcheck` inside it.
+- **Deploy**: `deploy-staging.yml` on every push to `main` (or Run workflow from any branch);
+  `deploy-production.yml` on Run workflow from `main` or a `v*` tag. Both run CI, build and push
+  `us-central1-docker.pkg.dev/ai-agent-boilerplate0/content0/app:<sha>-<run>`, then `deploy/deploy.sh`: settings
+  and secrets on the service, the tick's token header, and `/health` until it reports the deployed commit. By
+  hand: `STAGE=staging deploy/deploy.sh --build` (or `--dry-run` to print the commands).
+- **Rollback**: `gcloud run services update-traffic content0-<stage> --region us-central1 --to-revisions
+  <revision>=100`. The database is not rolled back with it.
 
 ## Layout
 

@@ -33,7 +33,6 @@ STUBS = {
     "properties": ("Properties", "Your website, blog and social accounts: what was said, what to repurpose.",
                    "Coming in phase 2"),
     "performance": ("Performance", "Results per post and channel.", "Coming in phase 4"),
-    "connections": ("Connections", "Connections come through Zer0 in phase 3.", "Coming in phase 3"),
 }
 # With no brand yet, every real screen has a state of its own (deep links are served by the API process).
 SCREENS = {"/setup": "quickstart", "/setup?advanced=1": "setup-wizard", "/create": "empty-state",
@@ -42,7 +41,7 @@ SCREENS = {"/setup": "quickstart", "/setup?advanced=1": "setup-wizard", "/create
 UNKNOWN = {"/posts/po_x": ("post-not-found", "/api/posts/po_x"), "/brands/br_x": ("brand-error", "/api/brands/br_x")}
 REAL_SCREEN = ", ".join(f"[data-testid={name}]" for name in ("stub-page", "quickstart", "setup-wizard", "empty-state",
                                                              "library-empty", "calendar-page", "review-page",
-                                                             "properties-page"))
+                                                             "properties-page", "connections-page"))
 
 
 @pytest.fixture(scope="module")
@@ -113,10 +112,18 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
                 expect(stub.get_by_role("heading", name=title)).to_be_visible()
                 expect(stub).to_contain_text(text)
                 expect(stub.get_by_test_id("stub-phase")).to_have_text(phase)
-            # the Connections stub lists Google Drive and Figma as not connected, and no network
-            expect(page.get_by_test_id("connection-google")).to_contain_text("Not connected")
-            expect(page.get_by_test_id("connection-google")).to_contain_text("Connections come through Zer0 (phase 3)")
-            expect(page.get_by_test_id("connection-figma")).to_contain_text("Not connected")
+            # Connections (P3-C): the real page lists Google Drive and Docs and Figma with their state, and no network
+            nav_link(page.get_by_test_id("sidebar"), "connections").click()
+            connections = page.get_by_test_id("connections-page")
+            expect(connections.get_by_role("heading", name="Connections")).to_be_visible()
+            expect(page.get_by_test_id("stub-page")).to_have_count(0)
+            for key, name in (("google", "Google Drive and Docs"), ("figma", "Figma")):
+                row = page.get_by_test_id(f"connection-{key}")
+                expect(row).to_contain_text(name)
+                expect(row).to_contain_text("Not connected")
+                expect(row).to_have_attribute("data-state", "not_connected")
+            expect(page.get_by_test_id("connection-google-reason")).not_to_be_empty()      # the reason, in words
+            expect(page.get_by_test_id("connections-always")).to_contain_text("always work")
             expect(page.get_by_test_id("publisher-line")).to_have_text(
                 "Publisher: none connected. Post from the ready-to-post pack on any approved post.")
             listed = page.get_by_test_id("connections-list").inner_text().lower()
@@ -155,7 +162,7 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
                 assert overflow(phone) <= 0, f"horizontal overflow on {key} at 390 px"
             phone.set_viewport_size({"width": 360, "height": 740})
             phone.goto(server.base_url + "/connections")
-            expect(phone.get_by_test_id("stub-page")).to_be_visible()
+            expect(phone.get_by_test_id("connections-page")).to_be_visible()
             assert overflow(phone) <= 0, "horizontal overflow on /connections at 360 px"
             phone.close()
 

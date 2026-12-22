@@ -48,6 +48,10 @@ class AppUser(TenantOwned, Timestamps, Base):
     name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     role: Mapped[str] = mapped_column(String(20), default="viewer", nullable=False)
     last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Phase 3: the person's Zer0 delegation (identity.md C.1), encrypted with a key derived from
+    # CONTENT0_SECRET_KEY; borrowed connections (Google, Figma) are exchanged from it. Never returned by the API.
+    delegation_enc: Mapped[str | None] = mapped_column(Text)
+    delegation_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class Brand(TenantOwned, Timestamps, Base):

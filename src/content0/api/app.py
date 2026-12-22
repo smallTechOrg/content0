@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request, Response
 from content0 import __version__
 from content0.api.errors import install_error_handlers
 from content0.api.routes import (
+    auth,
     brand_assets,
     brands,
     calendar,
@@ -19,7 +20,9 @@ from content0.api.routes import (
     files,
     health,
     ideas,
+    internal,
     jobs,
+    mcp,
     memory,
     notifications,
     posts,
@@ -113,6 +116,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(auth.router)          # Phase 3: /auth/zer0/start, /auth/zer0/callback, /auth/logout
+    app.include_router(mcp.router)           # Phase 3: POST /mcp
+    app.include_router(internal.router)      # P3-E: POST /internal/jobs/{id}/run, POST /internal/tick
     for module in API_ROUTERS:
         app.include_router(module.router, prefix="/api")
 

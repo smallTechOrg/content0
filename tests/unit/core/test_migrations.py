@@ -1,4 +1,4 @@
-"""Migrations: the head is ``0002``, it matches the models, it goes down and up again on a throwaway database,
+"""Migrations: the head is ``0003``, it matches the models, it goes down and up again on a throwaway database,
 and a downgrade of the developer database is refused (A62).
 
 Every database touched here is a throwaway file in pytest's temporary directory: ``CONTENT0_DATABASE_URL`` is
@@ -74,9 +74,9 @@ def schema_differences() -> list:
         return list(compare_metadata(context, Base.metadata))
 
 
-def test_the_database_is_at_revision_0002() -> None:
-    assert head_revision() == "0002"
-    assert current_revision() == "0002"
+def test_the_database_is_at_revision_0003() -> None:
+    assert head_revision() == "0003"
+    assert current_revision() == "0003"
     assert is_at_head() is True
 
 
@@ -100,15 +100,21 @@ def test_every_phase_2_table_is_tenant_owned_with_the_tenant_first_in_every_inde
                 assert columns[0] == "tenant", f"{name}: {constraint.name}"
 
 
-def test_0002_goes_down_to_0001_and_up_again_on_a_throwaway_database(tmp_path: Path) -> None:
+def test_head_goes_down_to_0001_and_up_again_on_a_throwaway_database(tmp_path: Path) -> None:
     config = alembic_config()
     with database(tmp_path / "updown.sqlite3"):
         command.upgrade(config, "head")
-        assert current_revision() == "0002"
+        assert current_revision() == "0003"
         names = set(inspect(get_engine()).get_table_names())
         assert PHASE_2_TABLES <= names
         assert PHASE_2_POST_COLUMNS <= {column["name"] for column in inspect(get_engine()).get_columns("post")}
+        phase_3 = {"delegation_enc", "delegation_expires_at"}
+        assert phase_3 <= {column["name"] for column in inspect(get_engine()).get_columns("app_user")}
 
+        command.downgrade(config, "0002")
+        reset_engine()
+        assert current_revision() == "0002"
+        assert not phase_3 & {column["name"] for column in inspect(get_engine()).get_columns("app_user")}
         command.downgrade(config, "0001")
         assert current_revision() == "0001"
         reset_engine()
@@ -118,9 +124,9 @@ def test_0002_goes_down_to_0001_and_up_again_on_a_throwaway_database(tmp_path: P
 
         command.upgrade(config, "head")
         reset_engine()
-        assert current_revision() == "0002"
+        assert current_revision() == "0003"
         assert schema_differences() == []
-    assert current_revision() == "0002"                 # the run's own database is untouched
+    assert current_revision() == "0003"                 # the run's own database is untouched
 
 
 # --- the downgrade guard (A62) -----------------------------------------------------------------------------------
@@ -157,7 +163,7 @@ def test_alembic_refuses_the_downgrade_before_touching_a_protected_database(
         monkeypatch.delenv(ALLOW_DEV_DOWNGRADE, raising=False)
         with pytest.raises(ConfigError, match="Refusing to downgrade"):
             command.downgrade(config, "0001")
-        assert current_revision() == "0002"                   # nothing was dropped
+        assert current_revision() == "0003"                   # nothing was dropped
 
         monkeypatch.setenv(ALLOW_DEV_DOWNGRADE, "1")
         command.downgrade(config, "0001")

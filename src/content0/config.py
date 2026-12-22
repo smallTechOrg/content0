@@ -230,10 +230,38 @@ def check_startup(settings: Settings) -> None:
         ]
         if missing:
             raise ConfigError(f"CONTENT0_ENV is not local or test, so these must be set: {', '.join(missing)}")
+    if settings.env == "local" and settings.zer0_issuer:
+        missing = [name for name, value in (("CONTENT0_ZER0_CLIENT_SECRET", settings.zer0_client_secret),
+                                            ("CONTENT0_SECRET_KEY", settings.secret_key)) if not value]
+        if missing:   # sign-in cookies must never be sealed with the developer-mode key
+            raise ConfigError(f"CONTENT0_ZER0_ISSUER is set, so these must be set too: {', '.join(missing)}")
     if settings.env == "local" and not settings.zer0_issuer and not settings.host_is_loopback:
         raise ConfigError("CONTENT0_HOST is not a loopback address and CONTENT0_ZER0_ISSUER is not set. "
                           "Developer mode (no login) is only for a developer machine: bind to 127.0.0.1 "
                           "or configure Zer0 sign-in")
+    _check_runtime(settings)
+
+
+def _check_runtime(settings: Settings) -> None:
+    """The production runtime's settings belong together (A184)."""
+    if settings.files_backend == "gcs" and not (settings.files_bucket or "").strip():
+        raise ConfigError("CONTENT0_FILES_BACKEND=gcs needs CONTENT0_FILES_BUCKET")
+    if settings.job_mode == "cloud_tasks":
+        missing = [name for name, value in (("CONTENT0_CLOUD_TASKS_QUEUE", settings.cloud_tasks_queue),
+                                            ("CONTENT0_INTERNAL_TOKEN", settings.internal_token)) if not value]
+        if missing:
+            raise ConfigError(f"CONTENT0_JOB_MODE=cloud_tasks needs these: {', '.join(missing)}")
+        if not settings.public_url.startswith("https://") and settings.env not in ("local", "test"):
+            raise ConfigError("CONTENT0_JOB_MODE=cloud_tasks needs an https CONTENT0_PUBLIC_URL (Cloud Tasks calls it)")
+    if settings.env == "production":
+        if settings.is_sqlite:
+            raise ConfigError("CONTENT0_ENV=production needs a Postgres CONTENT0_DATABASE_URL")
+        if settings.job_mode == "inline":
+            raise ConfigError("CONTENT0_ENV=production cannot use CONTENT0_JOB_MODE=inline")
+        if not settings.public_url.startswith("https://"):
+            raise ConfigError("CONTENT0_ENV=production needs an https CONTENT0_PUBLIC_URL")
+        if not settings.cookie_secure:
+            raise ConfigError("CONTENT0_ENV=production needs CONTENT0_COOKIE_SECURE=true")
 
 
 _settings: Settings | None = None

@@ -52,6 +52,32 @@ async function toError(response: Response): Promise<ApiError> {
   );
 }
 
+const SIGN_IN_GUARD = "content0.signInStartedAt";
+const SIGN_IN_GUARD_MS = 30_000;
+let signingIn = false;
+
+/**
+ * A 401 that names a sign-in address (Zer0 mode, no valid session): go and sign in, then come back here. Once per
+ * page, and not again within 30 s of the last try, so a sign-in that cannot hold a session never loops.
+ */
+function goSignIn(error: ApiError): boolean {
+  if (error.status !== 401 || signingIn) return false;
+  const details = error.details as { login_url?: unknown } | undefined;
+  const loginUrl = typeof details?.login_url === "string" ? details.login_url : null;
+  if (!loginUrl || !loginUrl.startsWith("/") || loginUrl.startsWith("//")) return false;
+  try {
+    const last = Number(window.sessionStorage.getItem(SIGN_IN_GUARD) ?? "0");
+    if (Date.now() - last < SIGN_IN_GUARD_MS) return false;
+    window.sessionStorage.setItem(SIGN_IN_GUARD, String(Date.now()));
+  } catch {
+    // storage unavailable: the once-per-page flag still prevents a loop within this page
+  }
+  signingIn = true;
+  const next = `${window.location.pathname}${window.location.search}`;
+  window.location.assign(`${loginUrl}${loginUrl.includes("?") ? "&" : "?"}next=${encodeURIComponent(next)}`);
+  return true;
+}
+
 async function request<T>(method: string, path: string, options: { query?: Query; json?: unknown; form?: FormData } = {}): Promise<T> {
   const init: RequestInit = { method, credentials: "same-origin", headers: { Accept: "application/json" } };
   if (options.form) {
@@ -66,7 +92,11 @@ async function request<T>(method: string, path: string, options: { query?: Query
   } catch {
     throw new ApiError(0, "network_error", "The server could not be reached.", "Check that content0 is running, then try again.");
   }
-  if (!response.ok) throw await toError(response);
+  if (!response.ok) {
+    const error = await toError(response);
+    goSignIn(error);
+    throw error;
+  }
   const body = (await response.json()) as { data: T };
   return body.data;
 }

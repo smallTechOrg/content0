@@ -437,7 +437,7 @@ function takes `ctx` as its first argument.
 | Entry | Resolution |
 |---|---|
 | Web request, developer mode | `tenancy/deps.get_ctx` returns tenant `CONTENT0_DEFAULT_TENANT`, actor `dev`, role `admin`, source `dev`. No header or query parameter can change it. |
-| Web request, Zer0 mode (Phase 3) | The session cookie is looked up (hash) in `web_session` through `system_session()`; the row carries tenant, actor and role from the verified ID token. No valid session: 401 with `login_url`. |
+| Web request, Zer0 mode (Phase 3) | The sealed session cookie `content0_session` (Fernet, key derived from `CONTENT0_SECRET_KEY`) carries tenant, actor and role from the verified ID token; there is no session table (A160). No valid session: 401 with `login_url`. |
 | MCP call (Phase 3) | Bearer `CONTENT0_MCP_TOKEN` authenticates Zer0; `X-Zer0-Identity` is verified (RS256, `iss`, `aud=content0`, `exp`/`iat`, `typ`); `tenant` must be in `CONTENT0_ZER0_TENANTS`; the context is built from its claims, source `mcp`. |
 | Background job | The `job` row carries `tenant`, `created_by_*` and the role at submit time. `run_job` builds the context from the row (source `job`) and passes it to the handler. Scheduled work lists tenants through `system_session()` and submits one job per tenant with actor `system`, role `editor`. |
 

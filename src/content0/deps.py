@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from content0.config import Settings, get_settings
 from content0.contracts.render import RenderEnginePort
+from content0.errors import ConfigError
 from content0.llm.client import LLMClient
 from content0.providers.registry import Providers
 from content0.storage.files import FileStore
@@ -30,14 +31,25 @@ def build_deps(settings: Settings | None = None) -> Deps:
     from content0.llm.openai_compat import OpenAICompatClient
     from content0.providers.registry import build_providers
     from content0.render.engine import RenderEngine
-    from content0.storage.files import LocalFileStore
 
     settings = settings or get_settings()
-    if settings.files_backend != "local":
-        raise NotImplementedError("CONTENT0_FILES_BACKEND=gcs arrives in phase 5")
-    files = LocalFileStore(settings.files_dir)
+    files = build_files(settings)
     return Deps(settings=settings, llm=OpenAICompatClient(settings), engine=RenderEngine(settings, files),
                 files=files, providers=build_providers(settings, files))
+
+
+def build_files(settings: Settings) -> FileStore:
+    """``CONTENT0_FILES_BACKEND``: ``local`` (a directory) or ``gcs`` (a private bucket, the production runtime)."""
+    if settings.files_backend == "gcs":
+        from content0.storage.gcs import GcsBucket, GcsFileStore
+
+        bucket = (settings.files_bucket or "").strip()
+        if not bucket:
+            raise ConfigError("CONTENT0_FILES_BACKEND=gcs needs CONTENT0_FILES_BUCKET")
+        return GcsFileStore(GcsBucket(bucket))
+    from content0.storage.files import LocalFileStore
+
+    return LocalFileStore(settings.files_dir)
 
 
 def get_deps() -> Deps:

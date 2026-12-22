@@ -122,9 +122,14 @@ function IdentityLine() {
     );
   }
   return (
-    <p data-testid="identity-line" className="min-w-0 truncate text-xs text-slate-600">
-      {session.user.name || session.user.email} · {session.tenant} · {session.role}
-    </p>
+    <div className="flex min-w-0 items-center gap-3">
+      <p data-testid="identity-line" className="min-w-0 truncate text-xs text-slate-600">
+        {session.user.name || session.user.email} · {session.tenant} · {session.role}
+      </p>
+      <a href="/auth/logout" data-testid="sign-out" className="shrink-0 text-xs font-medium text-indigo-700 hover:underline">
+        Sign out
+      </a>
+    </div>
   );
 }
 

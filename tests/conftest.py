@@ -35,6 +35,19 @@ TEST_SCHEMA = "content0_test"
 _KEEP_ENV = {"CONTENT0_TEST_DATABASE_URL"}
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--require-postgres", action="store_true", default=False,
+                     help="fail unless CONTENT0_TEST_DATABASE_URL points at a Postgres server (A30)")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if config.getoption("--require-postgres", default=False):
+        url = os.environ.get("CONTENT0_TEST_DATABASE_URL", "")
+        if not url.startswith("postgresql"):
+            raise pytest.UsageError("--require-postgres: set CONTENT0_TEST_DATABASE_URL to a Postgres URL "
+                                    "(postgresql+psycopg://user:password@host:5432/database)")
+
+
 def _old_db_state() -> tuple[int, int] | None:
     if not OLD_DB.exists():
         return None

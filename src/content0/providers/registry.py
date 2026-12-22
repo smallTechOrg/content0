@@ -64,10 +64,22 @@ def check_provider_settings(settings: Settings) -> None:
 
 
 def build_providers(settings: Settings, files: FileStore) -> Providers:
+    """With ``CONTENT0_ZER0_ISSUER`` set, Google Drive and Figma are borrowed from Zer0; without it (developer
+    mode) they stay the clean "not connected" stand-ins and upload or paste are the way in."""
     check_provider_settings(settings)
+    connections: ConnectionProvider = NoConnections()
+    borrowed: list[ContextSourceProvider] = [NotConnectedSources()]
+    if settings.zer0_issuer:
+        from content0.providers.zer0.connections import Zer0Connections
+        from content0.providers.zer0.drive import DriveSources
+        from content0.providers.zer0.figma import FigmaSources
+
+        zer0_connections = Zer0Connections(settings)
+        connections = zer0_connections
+        borrowed = [DriveSources(zer0_connections), FigmaSources(zer0_connections, files)]
     return Providers(
-        sources=[StandaloneSources(settings, files), NotConnectedSources()],
-        connections=NoConnections(),
+        sources=[StandaloneSources(settings, files), *borrowed],
+        connections=connections,
         activity=NoActivity(),
         publisher=PUBLISHERS[settings.publisher](settings),
         performance=PERFORMANCE_SOURCES[settings.performance_source](settings),

@@ -393,6 +393,66 @@ and the deploy files, so the owner can test on staging signed in through the rea
 `alembic upgrade head` on a temp database. At the end: `uv run pytest -m live`, the e2e journey and
 `scripts/boot_check.py`.
 
+#### Go live on staging (needs the owner's yes)
+
+In this order. `P=ai-agent-boilerplate0`; every secret value is added with
+`printf %s "$V" | gcloud secrets versions add <name> --data-file=- --project ai-agent-boilerplate0` and never echoed.
+
+1. **Merge smallTechOrg/infra#103.** Merging it runs `tofu apply` in the infra repo's CI: the merge is the apply.
+   It creates the runtime accounts `content0-{staging,production}-run`, databases and users `content0_<stage>` on
+   `ai-agent-db`, buckets `content0-<stage>-files`, queues `content0-<stage>-jobs`, scheduler jobs
+   `content0-<stage>-tick`, the empty secrets, the Workload Identity provider `content0-github`, the services and
+   their public access. Check the apply job is green.
+2. **Fill the secrets** (each pair holds the same value):
+   ```
+   add() { printf %s "$2" | gcloud secrets versions add "$1" --data-file=- --project ai-agent-boilerplate0; }
+   V=$(openssl rand -base64 36 | tr -d '\n'); add content0-zer0-client-secret "$V"; add zer0-oidc-secret-content0 "$V"
+   V=$(openssl rand -base64 36 | tr -d '\n'); add content0-mcp-token "$V"; add zer0-mcp-token-content0 "$V"
+   S=staging
+   add content0-$S-secret-key "$(uv run content0 gen-secret-key)"
+   add content0-$S-internal-token "$(openssl rand -base64 36 | tr -d '\n')"
+   add content0-$S-router0-api-key "<a router0 service token for content0-$S>"
+   PW="$(openssl rand -hex 12)-Aa1.$(openssl rand -hex 8)"
+   gcloud sql users set-password content0_$S --instance ai-agent-db --project ai-agent-boilerplate0 --password "$PW"
+   add content0-$S-db-url "postgresql+psycopg://content0_$S:$PW@10.110.112.7:5432/content0_$S"
+   unset V PW
+   ```
+3. **Database ownership** (as `postgres`, e.g. Cloud SQL Studio on `content0_staging`):
+   `GRANT content0_staging TO postgres; ALTER DATABASE content0_staging OWNER TO content0_staging;`
+   `ALTER SCHEMA public OWNER TO content0_staging;` The first start of the service runs the migrations as
+   `content0_staging`.
+4. **Merge smallTechOrg/zer0#51** and let Zer0 deploy: content0 in the registry with the callbacks
+   `https://content0.smalltech.in/auth/zer0/callback` and
+   `https://content0-staging-a23rjysfbq-uc.a.run.app/auth/zer0/callback`, Figma lending. Zer0 reads
+   `zer0-oidc-secret-content0` and `zer0-mcp-token-content0` filled in step 2.
+5. **GitHub, in smallTechOrg/content0:**
+   ```
+   R=smallTechOrg/content0
+   gh variable set GCP_PROJECT --repo $R --body ai-agent-boilerplate0
+   gh variable set GCP_REGION --repo $R --body us-central1
+   gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER --repo $R --body projects/870371939888/locations/global/workloadIdentityPools/github/providers/content0-github
+   gh variable set GCP_DEPLOYER_SA --repo $R --body zer0-deployer@ai-agent-boilerplate0.iam.gserviceaccount.com
+   gh api -X PUT repos/$R/environments/staging
+   gh api -X PUT repos/$R/environments/production   # add required reviewers there
+   ```
+6. **Merge content0 PR #2.** The push to `main` runs `deploy-staging.yml`: CI, image to
+   `us-central1-docker.pkg.dev/ai-agent-boilerplate0/content0/app:<sha>-<run>`, `deploy/deploy.sh` (settings,
+   secrets, the tick's header) and `/health` until it reports the commit. Again by hand:
+   `gh workflow run deploy-staging.yml --repo smallTechOrg/content0 --ref main`.
+7. **Zer0 admin** (https://zer0.smalltech.in, tenant `smalltech`): agent links: enable `content0 → google` with
+   `google:drive.read` and `content0 → figma` with `figma:read`; connections: store the Figma personal access
+   token; roles: give people a role on content0 (the owner `admin`, others `editor` or `viewer`).
+8. **Verify:**
+   - `curl -fsS https://content0-staging-a23rjysfbq-uc.a.run.app/health` answers `{"status": "ok", "version": "<sha>"}`.
+   - Open the URL: "Sign in" goes to Zer0 and back, landing in tenant `smalltech` with your role.
+   - Import a brand (Figma or website), make an image post, then "Make a video" on it: the MP4 plays and downloads
+     (Cloud Tasks, the bucket, Chromium and ffmpeg all worked).
+   - `gcloud scheduler jobs run content0-staging-tick --location us-central1 --project ai-agent-boilerplate0`, then
+     `gcloud logging read 'resource.labels.service_name="content0-staging" AND httpRequest.requestUrl:"/internal/tick"' --limit 3 --project ai-agent-boilerplate0`
+     shows status 200; the same query with `severity>=ERROR` shows nothing new.
+
+Production later: step 2 and 3 with `S=production`, then Run workflow `deploy-production.yml` from `main`.
+
 ### Phase 3 (original plan, kept for reference): Zer0 wiring
 
 **Goal.** content0 is a Zer0 agent: sign-in only through Zer0, tenant and role from the verified identity, MCP

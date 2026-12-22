@@ -1,5 +1,6 @@
 """The job runner: ``thread`` (in-process pool, the local default), ``inline`` (tests), ``cloud_tasks``
-(Phase 5). Same shape as the other Zer0 Python agents."""
+(production: ``jobs/cloud_tasks.py`` and ``POST /internal/jobs/{id}/run``). Same shape as the other Zer0 Python
+agents."""
 
 from __future__ import annotations
 
@@ -74,7 +75,50 @@ def dispatch(job_id: str) -> None:
     elif mode == "thread":
         _get_pool().submit(_run_logged, job_id)
     else:
-        raise NotImplementedError("CONTENT0_JOB_MODE=cloud_tasks arrives in phase 5")
+        _dispatch_cloud_task(job_id)
+
+
+DISPATCH_FAILED_MESSAGE = "This run could not be queued. Start it again."
+NEVER_STARTED_MESSAGE = "This run never started. Start it again."
+REQUEUE_AFTER = timedelta(minutes=10)
+GIVE_UP_AFTER = timedelta(hours=2)
+
+
+def _dispatch_cloud_task(job_id: str) -> None:
+    """``cloud_tasks`` mode: create the job's task. A job whose task cannot be created ends ``failed`` at once
+    (the caller's request still succeeds and the person sees the run fail with a reason)."""
+    from content0.jobs import cloud_tasks
+
+    try:
+        cloud_tasks.enqueue(job_id)
+    except Exception as exc:  # noqa: BLE001 - never leave a job queued with no task behind it
+        log.warning("job_dispatch_failed", job_id=job_id, error=type(exc).__name__)
+        _fail_queued(Job.id == job_id, "job_dispatch_failed", DISPATCH_FAILED_MESSAGE)
+
+
+def _fail_queued(where: Any, code: str, message: str) -> int:
+    now = utc_now()
+    with system_session() as session:
+        jobs = session.scalars(select(Job).where(Job.status == "queued", where)).all()
+        for job in jobs:
+            job.status = "failed"
+            job.error = {"code": code, "message": message}
+            job.finished_at = now
+        return len(jobs)
+
+
+def requeue_stuck_jobs() -> tuple[int, int]:
+    """``cloud_tasks`` mode, from the tick: jobs queued for 10 minutes are dispatched again (the task name is the
+    job id, so a task that still exists is not duplicated; the claim in ``run_job`` makes a second run a no-op);
+    jobs queued for two hours are failed. Returns (dispatched again, failed)."""
+    now = utc_now()
+    failed = _fail_queued(Job.created_at < now - GIVE_UP_AFTER, "job_interrupted", NEVER_STARTED_MESSAGE)
+    with system_session() as session:
+        stuck = list(session.scalars(select(Job.id).where(Job.status == "queued",
+                                                          Job.created_at < now - REQUEUE_AFTER)))
+    for job_id in stuck:
+        dispatch(job_id)
+    return len(stuck), failed
 
 
 def _run_inline(job_id: str) -> None:

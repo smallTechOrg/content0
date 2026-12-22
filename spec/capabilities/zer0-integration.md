@@ -68,6 +68,20 @@ exchange and borrowed connections; E: Google connections and background jobs).
   | `schedule_post`, `mark_published` (live link) (Phase 4) | write | editor |
   | `approve_post`, `request_changes` | write | admin |
 
+- Built in P3-C (`src/content0/mcp/tools.py`; the planned list above is the target, A165):
+
+  | Tool | Kind | Minimum role | What it does |
+  |---|---|---|---|
+  | `list_brands` (`limit`) | read | viewer | id, name, saved version, ready to produce, `url` |
+  | `create_post` (`topic`, `brand`, `channels` = `["linkedin"]`, `format` = `auto`, `creative_direction`) | write | editor | starts production like the create screen; returns `post_id`, `job_id`, status and the post's `url` |
+  | `list_calendar` (`brand`, `from`, `to`, `limit`) | read | viewer | slots of this week and next by default (every brand): date, time, channel, status, topic, `url` (the post, else the calendar day) |
+  | `propose_week` (`brand`, `week_start` = next Monday) | write | admin | starts the weekly batch proposal; returns batch id, job id and the plan's `url` |
+  | `list_review_queue` (`brand`, `include_changes_requested`, `limit`) | read | viewer | posts in review, oldest first: title, brand, format, channels, brand checks summary, `url` |
+  | `review_post` (`post_id`, `decision` = `approve` or `request_changes`, `comment`) | write | admin | the web review's rules: a failed check needs a written reason (A14); request changes needs a comment |
+  | `get_ready_to_post_pack` (`post_id`) | read | viewer | per channel: caption, hashtags, files in order with absolute download links, notes |
+
+  A brand is named by id or name; with one brand it may be left out. `brand` is optional everywhere.
+
 - Borrowing is per use and short-lived: content0 stores no Google or Figma keys, and has no network keys to
   store because it calls no network. At sign-in it exchanges
   the ID token for a delegation and keeps it encrypted for later exchanges; background refresh asks Zer0 with the
