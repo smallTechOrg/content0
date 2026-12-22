@@ -227,7 +227,7 @@ to make "Sign in with Google" through Zer0 the only login (required outside `loc
 | `CONTENT0_ZER0_TENANTS` | the Zer0 tenants this deployment serves, comma-separated (`*` for any) |
 | `CONTENT0_SECRET_KEY` | a long random value; seals the session cookie and the stored delegations |
 | `CONTENT0_PUBLIC_URL` | content0's public address, e.g. `https://content0.smalltech.in` |
-| `CONTENT0_SESSION_HOURS`, `CONTENT0_COOKIE_SECURE` | session length (12) and the Secure flag (on by itself for https) |
+| `CONTENT0_SESSION_HOURS`, `CONTENT0_SESSION_RECHECK_MINUTES`, `CONTENT0_COOKIE_SECURE` | session length (12), minutes before the role is re-checked with Zer0 by a silent sign-in (10), and the Secure flag (on by itself for https) |
 
 Register this redirect URI for the `content0` client in Zer0, exactly: `<CONTENT0_PUBLIC_URL>/auth/zer0/callback`
 (on a laptop, the address you open, e.g. `http://127.0.0.1:8010/auth/zer0/callback`). Sign out is `/auth/logout`;

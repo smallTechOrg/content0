@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import String, cast, func, select
 
+from content0.calendar.common import brand_for_read
 from content0.contracts.base import Channel
 from content0.contracts.review import ReviewQueueItem, ReviewQueueStatus
 from content0.db.models import AppUser, AuditEvent, Post, ReviewComment
@@ -49,6 +50,8 @@ def review_queue(ctx: TenantContext, *, brand_id: str | None = None, channel: Ch
         # The JSON list as text holds each channel in double quotes on SQLite and Postgres alike.
         conditions.append(cast(Post.channels, String).like(f'%"{channel}"%'))
     with tenant_session(ctx) as session:
+        if brand_id:
+            brand_for_read(session, brand_id)   # another tenant's (or an unknown) brand is a 404, not an empty list
         posts = session.scalars(select(Post).where(*conditions)).all()
         ids = [post.id for post in posts]
         submitted = submitted_at(session, ids)

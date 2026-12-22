@@ -566,7 +566,7 @@ def phase2_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
                                                                    json={})],
         ("GET", "/api/review/queue"): [Probe("/api/review/queue", "ok", check=_empty),
                                        Probe("/api/review/queue?status=changes_requested", "ok", check=_empty),
-                                       Probe(f"/api/review/queue?{on_a}", "ok", check=_empty)],
+                                       Probe(f"/api/review/queue?{on_a}")],   # another tenant's brand: 404
         ("GET", "/api/review/posts/{post_id}/comments"): [Probe(f"/api/review/posts/{a.post}/comments")],
         ("POST", "/api/review/posts/{post_id}/comments"): [
             Probe(f"/api/review/posts/{a.post}/comments", json={"body": "Planted"}),

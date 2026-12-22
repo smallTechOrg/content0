@@ -1,5 +1,5 @@
 // The caller's notifications (in-app, A48): unread count, the list newest first, mark one or all as read.
-// Lives on the review page because the shell has no notifications mount point (A117).
+// The full list lives on the review page; the shell's bell (NotificationsBell) shows the count and the latest.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Link } from "react-router";

@@ -10,8 +10,9 @@ import pytest
 
 from content0.db import models
 from content0.db.session import tenant_session
+from content0.errors import Conflict
 from content0.llm.client import LLMUnavailable
-from content0.properties import repurpose
+from content0.properties import repurpose, service
 from content0.properties.context import item_facts
 from tests.fakes.replies_properties import FIVE_STEPS, article_text, atomise_reply, window_ids
 from tests.integration.properties.conftest import Desk
@@ -264,3 +265,46 @@ def test_deleting_an_item_or_its_property_takes_chunks_and_candidates_and_posts_
                                ("POST", "/api/properties", {"brand_id": desk.brand_id, "kind": "blog",
                                                             "url": "https://northwind.example/b3"})):
         assert desk.call(method, path, json=body, expect=404)["error"]["code"] == "not_found"
+
+
+def test_two_picks_of_one_candidate_at_the_same_moment_make_one_result(
+        desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second pick arrives while the first is still making its idea: it gets 409 and makes nothing."""
+    desk.llm.replies["atomise"] = atomise_reply()
+    property_id, item_id = _article_item(desk)
+    _repurpose(desk, property_id, item_id)
+    first = _candidates(desk, property_id, item_id)[0]
+    base = f"/api/properties/{property_id}/items/{item_id}/candidates/{first['id']}/pick"
+    real_create_ideas = service.create_ideas
+    second_pick: list[int] = []
+
+    def create_ideas_while_another_pick_arrives(*args: object, **kwargs: object) -> list[str]:
+        if not second_pick:
+            second_pick.append(desk.client.post(base, json={"to": "idea"}).status_code)
+        return real_create_ideas(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service, "create_ideas", create_ideas_while_another_pick_arrives)
+    picked = desk.call("POST", base, json={"to": "idea"})["data"]
+    assert second_pick == [409]
+    with tenant_session(desk.ctx) as session:
+        ideas = session.query(models.Idea).filter(models.Idea.source_ref == item_id).all()
+    assert [idea.id for idea in ideas] == [picked["idea_id"]]
+
+
+def test_a_pick_that_fails_leaves_the_candidate_free_to_pick_again(
+        desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk.llm.replies["atomise"] = atomise_reply()
+    property_id, item_id = _article_item(desk)
+    _repurpose(desk, property_id, item_id)
+    first = _candidates(desk, property_id, item_id)[0]
+
+    def refuse(*_args: object, **_kwargs: object) -> list[str]:
+        raise Conflict("conflict", "The backlog is full.")
+
+    real_create_ideas = service.create_ideas
+    monkeypatch.setattr(service, "create_ideas", refuse)
+    base = f"/api/properties/{property_id}/items/{item_id}/candidates/{first['id']}/pick"
+    desk.call("POST", base, json={"to": "idea"}, expect=409)
+    assert [c["id"] for c in _candidates(desk, property_id, item_id, status="new")][0] == first["id"]
+    monkeypatch.setattr(service, "create_ideas", real_create_ideas)
+    assert desk.call("POST", base, json={"to": "idea"})["data"]["idea_id"]

@@ -56,7 +56,8 @@ def test_the_queue_shows_only_posts_in_review_of_the_callers_tenant_oldest_submi
 
     beta_queue = client_as(beta).get("/api/review/queue").json()["data"]
     assert [item["title"] for item in beta_queue["items"]] == ["Beta secret"] and beta_queue["total"] == 1
-    assert client_as(beta).get(f"/api/review/queue?brand_id={first_brand}").json()["data"]["total"] == 0
+    foreign = client_as(beta).get(f"/api/review/queue?brand_id={first_brand}")
+    assert foreign.status_code == 404 and "brand" in foreign.json()["error"]["message"].lower()
 
 
 def test_a_post_with_a_running_job_is_listed_but_not_bulk_approvable(alpha, wiring, jobs, client_as):

@@ -9,6 +9,11 @@ redirects to Zer0's authorization endpoint. ``callback`` checks the state agains
 content0's own session (``auth/session.py``). Errors are short HTML pages with a plain sentence and a link to
 sign in again; no token and no stack trace ever reaches them or the log.
 
+A session Zer0 confirmed longer ago than ``CONTENT0_SESSION_RECHECK_MINUTES`` is re-checked by a silent sign-in
+(``start?silent=1``, ``prompt=none``): Zer0's answer replaces the role, or ends the session (``access_denied``: no
+access any more; ``login_required`` / ``interaction_required``: no Zer0 session, so an ordinary sign-in follows).
+When Zer0 cannot be asked (unreachable, a server error) the session is kept as it is until its hard expiry.
+
 The redirect URI is ``<CONTENT0_PUBLIC_URL>/auth/zer0/callback`` when the public URL is not a loopback address,
 otherwise the host the browser is on (a laptop). Register it in Zer0 exactly.
 """
@@ -144,12 +149,37 @@ def _delegate(settings: Settings, ctx: TenantContext, id_token: str) -> None:
 
 
 # ---------------------------------------------------------------------------- routes
+def _keep_session(settings: Settings, found: web_session.WebSession, target: str) -> Response:
+    """Zer0 could not be asked: the session stays as it is (role, hard expiry); the re-check is postponed."""
+    log.warning("zer0_recheck_postponed", sub=found.ctx.actor.sub, tenant=found.ctx.tenant)
+    response = RedirectResponse(target, status_code=303, headers=NO_STORE)
+    response.delete_cookie(PENDING_COOKIE, path="/auth/zer0", httponly=True, samesite="lax",
+                           secure=web_session.cookie_secure(settings))
+    web_session.keep_cookie(response, settings, found)
+    return response
+
+
+def _current_session(request: Request, settings: Settings) -> web_session.WebSession | None:
+    return web_session.read(settings, request.cookies.get(web_session.COOKIE))
+
+
+def _end_session(request: Request, settings: Settings, response: Response) -> Response:
+    """Access is gone: a session this browser still holds ends too."""
+    if web_session.COOKIE not in request.cookies:
+        return response
+    web_session.clear_cookie(response, settings)
+    return response
+
+
 @router.get(START_PATH, include_in_schema=False)
-def zer0_start(request: Request, next: str | None = None) -> Response:  # noqa: A002 - the query parameter's name
+def zer0_start(request: Request, next: str | None = None,  # noqa: A002 - the query parameter's name
+               silent: bool = False) -> Response:
     settings = get_settings()
     target = safe_next(next)
     if not settings.zer0_issuer:
         return _fail(settings, NOT_CONFIGURED, 404, target, title="Sign-in is not set up")
+    current = _current_session(request, settings) if silent else None
+    silent = current is not None                 # a silent re-check needs a session to re-check
     state, nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     callback = redirect_uri(request, settings)
     params = {
@@ -161,18 +191,21 @@ def zer0_start(request: Request, next: str | None = None) -> Response:  # noqa: 
         "nonce": nonce,
         "code_challenge": code_challenge(verifier),
         "code_challenge_method": "S256",
-        "prompt": "select_account",
+        "prompt": "none" if silent else "select_account",
     }
     try:
         location = zer0.get_client(settings).authorize_url(params)
     except zer0.Zer0Error as exc:
         log.warning("zer0_login_failed", reason=exc.reason)
+        if current is not None:
+            return _keep_session(settings, current, target)
         return _fail(settings, "Zer0 could not be reached to sign you in. Try again shortly.", 503, target)
     response = RedirectResponse(location, status_code=303, headers=NO_STORE)
-    pending = {"s": state, "n": nonce, "v": verifier, "r": callback, "x": target, "e": int(time.time()) + PENDING_TTL_S}
+    pending = {"s": state, "n": nonce, "v": verifier, "r": callback, "x": target, "e": int(time.time()) + PENDING_TTL_S,
+               "q": 1 if silent else 0}
     response.set_cookie(PENDING_COOKIE, _pending_value(settings, pending), max_age=PENDING_TTL_S, path="/auth/zer0",
                         httponly=True, samesite="lax", secure=web_session.cookie_secure(settings))
-    log.info("zer0_login_started")
+    log.info("zer0_login_started", silent=silent)
     return response
 
 
@@ -190,11 +223,22 @@ def zer0_callback(request: Request, code: str | None = None, state: str | None =
     if not state or not hmac.compare_digest(state.encode(), str(pending["s"]).encode()):
         log.warning("zer0_login_failed", reason="state")
         return _fail(settings, START_AGAIN, 400, target)
+    silent = pending.get("q") == 1
+    current = _current_session(request, settings) if silent else None
     if error:
-        log.warning("zer0_login_failed", reason="provider_error", error=error[:60])
+        log.warning("zer0_login_failed", reason="provider_error", error=error[:60], silent=silent)
         if error == "access_denied":
-            return _fail(settings, "Zer0 did not sign you in: you may not have access to content0. Ask a Zer0 admin.",
-                         403, target, title="No access to content0")
+            return _end_session(request, settings, _fail(
+                settings, "Zer0 did not sign you in: you may not have access to content0. Ask a Zer0 admin.",
+                403, target, title="No access to content0"))
+        if silent and error in ("login_required", "interaction_required"):
+            # no Zer0 session to re-check with: this session ends and an ordinary sign-in follows
+            again = RedirectResponse(f"{START_PATH}?next={quote(target, safe='/')}", status_code=303, headers=NO_STORE)
+            again.delete_cookie(PENDING_COOKIE, path="/auth/zer0", httponly=True, samesite="lax",
+                                secure=web_session.cookie_secure(settings))
+            return _end_session(request, settings, again)
+        if current is not None:
+            return _keep_session(settings, current, target)
         return _fail(settings, "Zer0 did not sign you in. Try again.", 400, target)
     if not code:
         log.warning("zer0_login_failed", reason="no_code")
@@ -207,6 +251,8 @@ def zer0_callback(request: Request, code: str | None = None, state: str | None =
                                  nonce=str(pending["n"]), max_lifetime_s=zer0.ID_TOKEN_MAX_LIFETIME_S)
     except zer0.Zer0Error as exc:
         log.warning("zer0_login_failed", reason=exc.reason)
+        if current is not None and exc.reason in ("exchange", "unavailable"):
+            return _keep_session(settings, current, target)
         if exc.reason == "tenant":
             return _fail(settings, "You signed in to an organisation this content0 does not serve. Sign in again "
                                    "and pick the right one.", 403, target)
@@ -215,8 +261,9 @@ def zer0_callback(request: Request, code: str | None = None, state: str | None =
     role = identity.role
     if role is None:
         log.warning("zer0_login_refused", reason="no_role", sub=identity.sub, tenant=identity.tenant)
-        return _fail(settings, f"You don't have access to content0 in {identity.tenant}. Ask a Zer0 admin.",
-                     403, target, title="No access to content0")
+        return _end_session(request, settings, _fail(
+            settings, f"You don't have access to content0 in {identity.tenant}. Ask a Zer0 admin.", 403, target,
+            title="No access to content0"))
     if not is_tenant_slug(identity.tenant):
         log.warning("zer0_login_refused", reason="tenant_slug", sub=identity.sub)
         return _fail(settings, "Zer0 named an organisation content0 cannot use. Ask a Zer0 admin.", 403, target)
@@ -224,7 +271,9 @@ def zer0_callback(request: Request, code: str | None = None, state: str | None =
                                                             name=identity.name), role=role, source="web")  # type: ignore[arg-type]
     web_session.remember_person(ctx)
     _delegate(settings, ctx, id_token)
-    log.info("login_ok", method="zer0", sub=identity.sub, tenant=identity.tenant, role=role)
+    if current is not None and current.ctx.role != role:
+        log.info("session_role_changed", sub=identity.sub, tenant=identity.tenant, before=current.ctx.role, after=role)
+    log.info("login_ok", method="zer0", sub=identity.sub, tenant=identity.tenant, role=role, silent=silent)
     response = RedirectResponse(target, status_code=303, headers=NO_STORE)
     response.delete_cookie(PENDING_COOKIE, path="/auth/zer0", httponly=True, samesite="lax",
                            secure=web_session.cookie_secure(settings))

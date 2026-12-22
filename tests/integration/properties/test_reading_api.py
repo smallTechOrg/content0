@@ -171,3 +171,45 @@ def test_the_daily_tick_reads_a_stale_blog_once(desk: Desk, monkeypatch: pytest.
     assert desk.job(first.property_reads[0])["result"]["unchanged"] == 3
     assert schedule.tick_tenant(desk.ctx.tenant, later + dt.timedelta(minutes=5)).property_reads == []
     assert desk.prop(created["id"])["status"] == "ready"
+
+
+def test_the_read_and_repurpose_jobs_run_their_database_calls_off_the_event_loop(
+        desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every ``tenant_session`` the property jobs open is opened in a worker thread, never on the thread that
+    runs the event loop (which fetches pages and calls the model)."""
+    import threading
+
+    from content0.properties import jobs as property_jobs
+    from content0.properties import reading, repurpose
+    from tests.fakes.replies_properties import atomise_reply
+
+    loop_threads: set[int] = set()
+    session_threads: list[int] = []
+    real_session, real_read, real_atomise = property_jobs.tenant_session, reading.read_property, repurpose.atomise
+
+    def recording_session(ctx):  # type: ignore[no-untyped-def]
+        session_threads.append(threading.get_ident())
+        return real_session(ctx)
+
+    async def recording_read(*args, **kwargs):  # type: ignore[no-untyped-def]
+        loop_threads.add(threading.get_ident())
+        return await real_read(*args, **kwargs)
+
+    async def recording_atomise(*args, **kwargs):  # type: ignore[no-untyped-def]
+        loop_threads.add(threading.get_ident())
+        return await real_atomise(*args, **kwargs)
+
+    monkeypatch.setattr(property_jobs, "tenant_session", recording_session)
+    monkeypatch.setattr(reading, "read_property", recording_read)
+    monkeypatch.setattr(repurpose, "atomise", recording_atomise)
+    desk.feed()
+    created = desk.add(url=FEED)
+    assert desk.job(created["job_id"])["status"] == "succeeded"
+    item = desk.items(created["id"])["items"][0]
+    desk.llm.replies["atomise"] = atomise_reply()
+    started = desk.call("POST", f"/api/properties/{created['id']}/items/{item['id']}/repurpose", json={},
+                        expect=202)["data"]
+    assert desk.job(started["job_id"])["status"] == "succeeded"
+
+    assert loop_threads and len(session_threads) >= 4
+    assert loop_threads.isdisjoint(session_threads)

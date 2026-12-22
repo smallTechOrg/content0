@@ -66,6 +66,22 @@ def test_what_is_not_a_feed_or_carries_a_dtd_is_refused(body: bytes) -> None:
         reading.parse_sitemap(body)
 
 
+def test_a_dtd_after_a_long_prolog_is_still_refused() -> None:
+    padding = b"<!-- " + b"x" * 200_000 + b" -->"
+    body = (b'<?xml version="1.0"?>' + padding + b'<!DOCTYPE lolz [<!ENTITY lol "lol">]>'
+            b"<rss><channel><item><title>&lol;</title></item></channel></rss>")
+    assert reading.is_feed(body) is False
+    with pytest.raises(SourceError):
+        reading.parse_feed(body, "https://acme.example/feed")
+
+
+def test_a_doctype_inside_a_cdata_post_body_is_not_a_dtd() -> None:
+    body = (b'<?xml version="1.0"?><rss><channel><item><title>Post</title><link>https://acme.example/p</link>'
+            b"<description><![CDATA[<!DOCTYPE html><p>Hello there</p>]]></description></item></channel></rss>")
+    entries = reading.parse_feed(body, "https://acme.example/feed")
+    assert [e.title for e in entries] == ["Post"]
+
+
 @pytest.mark.parametrize(("raw", "expected"), [
     ("Tue, 01 Dec 2026 09:00:00 GMT", dt.datetime(2026, 12, 1, 9, tzinfo=dt.UTC)),
     ("2026-11-30T18:00:00+01:00", dt.datetime(2026, 11, 30, 17, tzinfo=dt.UTC)),

@@ -8,13 +8,15 @@ brand that is not archived and not a failed draft (A90), by ``created_at`` and `
 it is made for; plus social history items (``property_item`` of a LinkedIn, X or Instagram property with a
 ``format`` and a ``published_at``), on the property's channel. Targets: each active cadence rule yields one slot
 per matching weekday in the window (format ``auto`` counts as ``image``, A04); a rule with a pillar puts its
-slots on that pillar, the others are split over the profile's pillars by ``share`` (A91).
+slots on that pillar, the others are split over the profile's pillars by ``share`` (A91). A brand without
+pillars gets themes in their place (``derived_pillars``: calendar themes, then the pillars and topics of its
+posts and items), so its gaps can still be found and filled.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
@@ -24,7 +26,17 @@ from sqlalchemy import select
 from content0.contracts.brand import BrandProfile, Pillar
 from content0.contracts.planning import CoverageCell, CoverageGap, CoverageMatrix
 from content0.contracts.properties import SOCIAL_KINDS
-from content0.db.models import Asset, Brand, BrandVersion, CadenceRule, Job, Post, Property, PropertyItem
+from content0.db.models import (
+    Asset,
+    Brand,
+    BrandVersion,
+    CadenceRule,
+    CalendarTheme,
+    Job,
+    Post,
+    Property,
+    PropertyItem,
+)
 from content0.db.session import tenant_session
 from content0.errors import NotFound
 from content0.tenancy.context import TenantContext
@@ -36,6 +48,7 @@ WINDOWS: tuple[int, int] = (30, 90)
 CHANNELS: tuple[str, ...] = ("linkedin", "x", "instagram")
 FORMATS: tuple[str, ...] = ("image", "carousel", "video")
 Key = tuple[str | None, str, str]                     # (pillar, channel, format)
+MAX_DERIVED = 5                                       # themes standing in for pillars when the profile has none
 
 
 def brand_pillars(session: Session, brand_id: str) -> list[Pillar]:
@@ -50,6 +63,41 @@ def brand_pillars(session: Session, brand_id: str) -> list[Pillar]:
         return list(BrandProfile.model_validate(version.profile).pillars)
     except ValidationError:
         return []
+
+
+def derived_pillars(session: Session, brand_id: str, since: dt.datetime, start: dt.date,
+                    until: dt.date) -> list[Pillar]:
+    """Themes that stand in for pillars when the brand's profile has none, so gaps can still be found: the
+    calendar themes running from ``start`` to ``until`` (their pillar, else their name), then the pillars the
+    brand's posts and history carry since ``since``, then the most frequent topics of its property items. At
+    most ``MAX_DERIVED``, equal shares; [] when the brand has none of these."""
+    found: dict[str, str] = {}
+
+    def take(values: list[str | None]) -> None:
+        for value in values:
+            name = " ".join((value or "").split())[:120]
+            if name and name.lower() not in found and len(found) < MAX_DERIVED:
+                found[name.lower()] = name
+
+    themes = session.execute(
+        select(CalendarTheme.pillar, CalendarTheme.name)
+        .where(CalendarTheme.brand_id == brand_id, CalendarTheme.ends_on >= start, CalendarTheme.starts_on <= until)
+        .order_by(CalendarTheme.starts_on, CalendarTheme.created_at)).all()
+    take([row.pillar or row.name for row in themes])
+    take(list(session.scalars(
+        select(Post.pillar).where(Post.brand_id == brand_id, Post.status != "archived", Post.pillar.is_not(None),
+                                  Post.created_at >= since).order_by(Post.created_at.desc()).limit(200))))
+    take(list(session.scalars(
+        select(PropertyItem.pillar).where(PropertyItem.brand_id == brand_id, PropertyItem.pillar.is_not(None))
+        .order_by(PropertyItem.published_at.desc()).limit(200))))
+    if len(found) < MAX_DERIVED:
+        topics: Counter[str] = Counter()
+        for row_topics in session.scalars(
+                select(PropertyItem.topics).where(PropertyItem.brand_id == brand_id)
+                .order_by(PropertyItem.published_at.desc()).limit(200)):
+            topics.update(str(topic) for topic in (row_topics or [])[:MAX_DERIVED] if str(topic).strip())
+        take([topic for topic, _count in topics.most_common()])
+    return [Pillar(name=name) for name in found.values()]
 
 
 def pillar_shares(pillars: list[Pillar]) -> dict[str | None, float]:
@@ -116,7 +164,8 @@ def compute_coverage(ctx: TenantContext, brand_id: str, as_of: dt.date | None = 
     with tenant_session(ctx) as session:
         if session.get(Brand, brand_id) is None:
             raise NotFound("This brand does not exist.")
-        pillars = brand_pillars(session, brand_id)
+        pillars = brand_pillars(session, brand_id) or derived_pillars(
+            session, brand_id, lower_bound, earliest, as_of + dt.timedelta(days=max(WINDOWS)))
         canonical = {p.name.strip().lower(): p.name.strip() for p in pillars if p.name.strip()}
 
         def pillar_of(raw: str | None) -> str | None:

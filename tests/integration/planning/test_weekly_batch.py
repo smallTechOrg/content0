@@ -241,6 +241,9 @@ def test_nothing_accepted_is_a_conflict_and_a_reset_returns_to_the_proposal(
     assert _slots(alpha, planner.brand_id)[item["slot_id"]].status == "proposed"
     error(client.post(f"/api/weekly-batches/{batch['id']}/items/{item['id']}/curate",
                       json={"action": "rewrite"}), 422, "validation_error")
+    blank = error(client.post(f"/api/weekly-batches/{batch['id']}/items/{item['id']}/curate",
+                              json={"action": "rewrite", "topic": "   \n\t "}), 422, "validation_error")
+    assert blank["message"] == "topic: the new topic is blank; write the topic in a few words."
     assert production.jobs == []
 
 

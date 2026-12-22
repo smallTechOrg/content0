@@ -12,7 +12,7 @@ from content0.llm.client import LLMUnavailable
 from content0.properties.coverage import compute_coverage
 from content0.tenancy.settings import update_tenant_settings
 from tests.fakes.replies_properties import gaps_reply
-from tests.integration.properties.conftest import Desk
+from tests.integration.properties.conftest import Desk, set_pillars
 
 AS_OF = dt.date(2027, 1, 15)
 ZONE = ZoneInfo("America/New_York")
@@ -179,3 +179,39 @@ def test_no_cadence_means_no_gap_and_the_job_is_refused(desk: Desk) -> None:
     assert refused["error"]["code"] == "conflict"
     desk.call("GET", "/api/properties/coverage", params={"brand_id": "br_none"}, expect=404)
     desk.call("POST", "/api/properties/gaps", json={"brand_id": desk.brand_id, "max_ideas": 6}, expect=422)
+
+
+def test_a_brand_without_pillars_finds_gaps_by_its_calendar_themes_and_past_posts(desk: Desk) -> None:
+    """No content pillar in the profile: the calendar's themes and the pillars of past posts stand in for them,
+    so "Suggest ideas for gaps" still works."""
+    set_pillars(desk.ctx, desk.brand_id, [])
+    today = compute_coverage(desk.ctx, desk.brand_id).as_of
+    with tenant_session(desk.ctx) as session:
+        session.add(models.CadenceRule(brand_id=desk.brand_id, channel="linkedin", weekday=1, time="09:00",
+                                       format="image", active=True))
+        session.add(models.CalendarTheme(brand_id=desk.brand_id, name="Hiring month", pillar=None,
+                                         starts_on=today - dt.timedelta(days=10), ends_on=today + dt.timedelta(days=5)))
+        session.add(models.CalendarTheme(brand_id=desk.brand_id, name="Long gone", pillar=None,
+                                         starts_on=dt.date(2020, 1, 1), ends_on=dt.date(2020, 1, 31)))
+        session.add(models.Post(brand_id=desk.brand_id, topic="A post", format="image", channels=["linkedin"],
+                                pillar="Customer stories", status="approved"))
+
+    matrix = compute_coverage(desk.ctx, desk.brand_id)
+    assert matrix.pillars == ["Hiring month", "Customer stories"]
+    assert {gap.pillar for gap in matrix.gaps} == {"Hiring month", "Customer stories"}
+    hiring = next(cell for cell in matrix.cells if cell.pillar == "Hiring month")
+    customer = next(cell for cell in matrix.cells if cell.pillar == "Customer stories")
+    assert hiring.target_90 == customer.target_90 > 0                         # equal shares
+
+    desk.llm.replies["gaps"] = gaps_reply()
+    job = desk.job(desk.call("POST", "/api/properties/gaps", json={"brand_id": desk.brand_id},
+                             expect=202)["data"]["job_id"])
+    assert job["status"] == "succeeded", job
+    with tenant_session(desk.ctx) as session:
+        pillars = {session.get(models.Idea, idea_id).pillar for idea_id in job["result"]["idea_ids"]}
+    assert pillars and pillars <= {"Hiring month", "Customer stories"}
+
+    with tenant_session(desk.ctx) as session:                               # nothing to derive: no gap
+        for row in session.query(models.CalendarTheme).all() + session.query(models.Post).all():
+            session.delete(row)
+    assert compute_coverage(desk.ctx, desk.brand_id).gaps == []

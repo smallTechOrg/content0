@@ -167,6 +167,46 @@ def test_variables_on_a_plan_without_the_variables_api_are_noted_not_an_error(
     assert any("Enterprise" in note for note in harvest["notes"]) and "Enterprise" in text
 
 
+def test_styles_and_components_come_from_their_own_endpoints_and_their_values_from_the_style_nodes(
+        zer0: FakeZer0, figma: FakeFigma, person: Person, api: Api) -> None:
+    """The depth-2 file names no style here (as in Figma, where it names only those its first two levels use):
+    every style is listed by ``/styles``, its value read from ``/nodes``; a style deep in the file is found too."""
+    figma.files[FILE_KEY]["styles"]["5:1"] = {"key": "s7", "name": "Deep/Signal", "styleType": "FILL"}
+    figma.nodes["5:1"] = {"id": "5:1", "name": "Deep/Signal", "type": "RECTANGLE",
+                          "fills": [{"type": "SOLID", "visible": True, "color": {"r": 0, "g": 0.5, "b": 1, "a": 1}}]}
+    ctx = person()
+    _brand, source_id, view = read_figma(zer0, ctx, api(ctx))
+
+    assert view.status == "ready"
+    _text, harvest = harvest_of(ctx, source_id)
+    assert [c["name"] for c in harvest["colors"] if c["where"] == "colour style"] == ["Gold Master", "Ink",
+                                                                                      "Deep/Signal"]
+    assert [s["name"] for s in harvest["text_styles"]] == ["Headline/H1", "Body/Regular", "Label/Caps"]
+    assert not any("did not list" in note for note in harvest["notes"])
+    sent = [request.url for request in figma.requests if request.url.host == "api.figma.com"]
+    paths = [url.path for url in sent]
+    for path in (f"/v1/files/{FILE_KEY}", f"/v1/files/{FILE_KEY}/styles", f"/v1/files/{FILE_KEY}/components",
+                 f"/v1/files/{FILE_KEY}/variables/local", f"/v1/files/{FILE_KEY}/nodes"):
+        assert path in paths, path
+    assert next(url for url in sent if url.path == f"/v1/files/{FILE_KEY}").params["depth"] == "2"
+    asked = {node for url in sent if url.path.endswith("/nodes") for node in url.params["ids"].split(",")}
+    assert {"1:1", "1:2", "1:3", "1:4", "1:5", "5:1"} <= asked and "1:6" not in asked   # no effect style
+
+
+def test_styles_figma_will_not_list_are_a_note_and_the_rest_is_still_read(
+        zer0: FakeZer0, figma: FakeFigma, person: Person, api: Api) -> None:
+    figma.library_forbidden = True
+    ctx = person()
+    _brand, source_id, view = read_figma(zer0, ctx, api(ctx))
+
+    assert view.status == "ready"
+    text, harvest = harvest_of(ctx, source_id)
+    assert [c["where"] for c in harvest["colors"]] == ["colour variable", "colour variable"]   # variables still read
+    assert harvest["text_styles"] == []
+    assert sum("did not list" in note for note in harvest["notes"]) == 2 and "did not list" in text
+    assert sorted(logo["name"] for logo in harvest["logos"]) == ["Logo / Primary", "Logo / Reversed"]  # depth-2 file
+
+
 def test_reading_again_keeps_one_set_of_files_and_deleting_the_source_removes_them(
         zer0: FakeZer0, figma: FakeFigma, person: Person, api: Api) -> None:
     ctx = person()

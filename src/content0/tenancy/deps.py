@@ -23,10 +23,12 @@ def get_ctx(request: Request) -> TenantContext:
         bind_tenant(ctx.tenant, ctx.actor.sub)
         return ctx
     raw = request.cookies.get(web_session.COOKIE)
-    ctx_or_none = web_session.decode(settings, raw)
-    if ctx_or_none is not None:
-        bind_tenant(ctx_or_none.tenant, ctx_or_none.actor.sub)
-        return ctx_or_none
+    found = web_session.read(settings, raw)
+    if found is not None:
+        if found.due(settings):
+            request.state.session_recheck = True     # the answer asks the web app to reload (re-check with Zer0)
+        bind_tenant(found.ctx.tenant, found.ctx.actor.sub)
+        return found.ctx
     log.info("tenant_denied", reason="invalid_session" if raw else "no_session")
     raise Unauthenticated("Sign in through Zer0 to use content0.", details={"login_url": "/auth/zer0/start"})
 

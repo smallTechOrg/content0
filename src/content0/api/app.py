@@ -39,6 +39,7 @@ from content0.api.routes import (
     weekly_batches,
 )
 from content0.api.spa import install_spa
+from content0.auth import session as web_session
 from content0.config import Settings, check_startup, get_settings
 from content0.deps import get_deps
 from content0.errors import NotFound
@@ -112,6 +113,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response = await call_next(request)
             status = response.status_code
             response.headers["X-Request-ID"] = request_id
+            if getattr(request.state, "session_recheck", False):
+                response.headers[web_session.RECHECK_HEADER] = "1"
             return response
         finally:
             log.info("http_request", method=request.method, path=request.url.path, status=status,

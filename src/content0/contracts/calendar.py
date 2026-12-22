@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import datetime as dt
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from content0.contracts.base import ApiModel, Channel, Contract, ErrorInfo, PostStatus, UtcDateTime
 from content0.contracts.production import Direction, RequestFormat
@@ -197,6 +198,16 @@ class Idea(ApiModel):
     updated_at: UtcDateTime
 
 
+def web_link(value: str | None) -> str | None:
+    """An idea's link is a web address: http or https with a host. Blank stays blank."""
+    if value is None or not value.strip():
+        return value
+    parts = urlsplit(value.strip())
+    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+        raise ValueError("the link must be a web address starting with http:// or https://")
+    return value.strip()
+
+
 class IdeaCreate(ApiModel):
     brand_id: str
     text: str = Field(min_length=3, max_length=2000)
@@ -205,6 +216,8 @@ class IdeaCreate(ApiModel):
     pinned: bool = False
     pillar: str | None = Field(default=None, max_length=120)
     format: SuggestedFormat | None = None
+
+    _link = field_validator("link")(web_link)
 
 
 class IdeaUpdate(ApiModel):
@@ -215,6 +228,8 @@ class IdeaUpdate(ApiModel):
     status: IdeaStatus | None = None
     pillar: str | None = Field(default=None, max_length=120)
     format: SuggestedFormat | None = None
+
+    _link = field_validator("link")(web_link)
 
 
 class IdeaDraft(Contract):

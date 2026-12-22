@@ -28,6 +28,7 @@ NO_SOURCE = ("No feed or sitemap was found at this address.",
              "Give the feed address, or add the pages by hand.")
 
 _FEED_LINK = re.compile(r"(?is)<link\b[^>]*>")
+_CDATA = re.compile(rb"(?s)<!\[CDATA\[.*?\]\]>")
 _ATTR = r"(?is)\b{name}\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))"
 
 
@@ -59,9 +60,10 @@ def _local(tag: object) -> str:
 
 def _xml_root(body: bytes) -> ET.Element | None:
     """The root element, or None when the body is not XML. Documents with a DTD are refused (no entity
-    expansion is ever needed for a feed or a sitemap)."""
-    head = body[:4096].lower()
-    if b"<!doctype" in head or b"<!entity" in body[:65536].lower():
+    expansion is ever needed for a feed or a sitemap). The whole body is scanned, outside CDATA sections (a
+    post's HTML may carry its own doctype there), so a long comment or whitespace prolog cannot hide one."""
+    outside_cdata = _CDATA.sub(b"", body).lower()
+    if b"<!doctype" in outside_cdata or b"<!entity" in outside_cdata:
         return None
     try:
         return ET.fromstring(body)

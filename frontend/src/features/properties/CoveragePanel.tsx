@@ -98,14 +98,14 @@ function Matrix({ matrix, period }: { matrix: CoverageMatrix; period: Period }) 
 
 function GapList({ gaps, hasPillars }: { gaps: CoverageGap[]; hasPillars: boolean }) {
   if (gaps.length === 0) {
-    // gaps are counted per pillar only: a brand without pillars has none to show, whatever the cells say
+    // gaps are counted per pillar (or per derived theme when the profile has none): with neither there are none
     return hasPillars ? (
       <p className="text-sm text-emerald-800" data-testid="coverage-no-gaps">
         No gaps: every pillar meets its target.
       </p>
     ) : (
       <p className="text-sm text-slate-600" data-testid="coverage-no-gaps">
-        No gaps to list: gaps are counted per content pillar, and this brand has none. Add pillars to its profile.
+        No gaps to list: gaps are counted per content pillar, or per calendar theme and past post topic when the brand has no pillars, and this brand has none of these. Add pillars to its profile or a theme to the calendar.
       </p>
     );
   }

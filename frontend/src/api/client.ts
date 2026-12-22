@@ -78,6 +78,17 @@ function goSignIn(error: ApiError): boolean {
   return true;
 }
 
+const RECHECK_HEADER = "X-Content0-Recheck";
+let recheckDue = false;
+
+/**
+ * The server says Zer0 confirmed this session's role too long ago. The app reloads at its next navigation (the
+ * page load re-checks silently with Zer0), never in the middle of what is on screen.
+ */
+export function sessionRecheckDue(): boolean {
+  return recheckDue;
+}
+
 async function request<T>(method: string, path: string, options: { query?: Query; json?: unknown; form?: FormData } = {}): Promise<T> {
   const init: RequestInit = { method, credentials: "same-origin", headers: { Accept: "application/json" } };
   if (options.form) {
@@ -92,6 +103,7 @@ async function request<T>(method: string, path: string, options: { query?: Query
   } catch {
     throw new ApiError(0, "network_error", "The server could not be reached.", "Check that content0 is running, then try again.");
   }
+  if (response.headers.get(RECHECK_HEADER) === "1") recheckDue = true;
   if (!response.ok) {
     const error = await toError(response);
     goSignIn(error);

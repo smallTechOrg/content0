@@ -6,6 +6,10 @@ line height 110%, upper case), Body/Regular (Inter 400, 18 px, line height 28 px
 letter spacing 1.4 px, upper case); variables (collection Brand, modes Light and Dark): brand/flame #E4572E, the alias
 text/ink -> Ink's colour, space/md 16; components Logo / Primary (dark ink) and Logo / Reversed (white); frames Cover
 and Quote post with text layers. ``variables_forbidden`` makes the variables API answer 403 (non-Enterprise plans).
+
+Like Figma, ``GET /v1/files/<key>?depth=2`` names only the styles and components its first two levels use (here:
+no style, since no node of those levels carries one, and the logo components), while ``/v1/files/<key>/styles``
+and ``/components`` list the file's own; ``library_forbidden`` makes those two answer 403.
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ class FakeFigma:
 
     def __init__(self) -> None:
         self.variables_forbidden = False
+        self.library_forbidden = False
         self.requests: list[httpx.Request] = []
         self.files: dict[str, dict[str, Any]] = {FILE_KEY: self._file()}
         self.nodes = self._nodes()
@@ -122,6 +127,25 @@ class FakeFigma:
                         "valuesByMode": {"M:1": "Hello", "M:2": "Hello"}},
             }}}
 
+    @staticmethod
+    def _top_level(file: dict[str, Any], depth: int) -> set[str]:
+        ids: set[str] = set()
+        level = [file["document"]]
+        for _ in range(depth + 1):
+            ids.update(node["id"] for node in level)
+            level = [child for node in level for child in node.get("children") or []]
+        return ids
+
+    @staticmethod
+    def _listed(file: dict[str, Any], what: str, key: str) -> dict[str, Any]:
+        if what == "styles":
+            items = [{"key": entry["key"], "file_key": key, "node_id": node, "style_type": entry["styleType"],
+                      "name": entry["name"], "description": ""} for node, entry in file["styles"].items()]
+        else:
+            items = [{"key": entry["key"], "file_key": key, "node_id": node, "name": entry["name"],
+                      "description": ""} for node, entry in file["components"].items()]
+        return {"status": 200, "error": False, "meta": {what: items}}
+
     # ------------------------------------------------------------------ HTTP
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -145,7 +169,15 @@ class FakeFigma:
                 return httpx.Response(200, json={"err": None, "images": {
                     node: f"https://{EXPORT_HOST}/{node.replace(':', '-')}.{ext}" for node in query["ids"].split(",")}})
             if len(parts) == 4:
-                return httpx.Response(200, json=self.files[key])
+                if "depth" not in query:
+                    return httpx.Response(200, json=self.files[key])
+                shown = self._top_level(self.files[key], int(query["depth"]))
+                return httpx.Response(200, json={**self.files[key], "styles": {}, "components": {
+                    node: entry for node, entry in self.files[key]["components"].items() if node in shown}})
+            if parts[4] in ("styles", "components"):
+                if self.library_forbidden:
+                    return httpx.Response(403, json={"status": 403, "error": True, "message": "Forbidden"})
+                return httpx.Response(200, json=self._listed(self.files[key], parts[4], key))
             if parts[4] == "nodes":
                 return httpx.Response(200, json={"name": self.files[key]["name"], "nodes": {
                     node: ({"document": self.nodes[node]} if node in self.nodes else None)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from content0.contracts.base import ApiModel, Channel, ErrorInfo, Format, PostStatus, UtcDateTime
 from content0.contracts.production import Direction, RequestFormat
@@ -147,6 +147,15 @@ class CurateAction(ApiModel):
     topic: str | None = Field(default=None, min_length=3, max_length=2000)   # "rewrite"
     direction: Direction | None = None                  # "direct" (also allowed with accept and rewrite)
     format: RequestFormat | None = None
+
+    @field_validator("topic", mode="before")
+    @classmethod
+    def _topic_not_blank(cls, value: object) -> object:
+        if isinstance(value, str):
+            if not value.strip():
+                raise ValueError("the new topic is blank; write the topic in a few words")
+            return value.strip()
+        return value
 
     @model_validator(mode="after")
     def _complete(self) -> CurateAction:

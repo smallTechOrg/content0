@@ -165,12 +165,38 @@ class FakeZer0:
         assert q["response_type"] == "code" and q["client_id"] == CLIENT_ID and q["scope"] == "openid email profile"
         assert q["code_challenge_method"] == "S256" and q["state"] and q["nonce"] and q["code_challenge"]
         code = secrets.token_urlsafe(16)
-        self.people[email] = {"sub": sub, "email": email, "tenant": tenant, "roles": roles if roles is not None else ["editor"]}
+        self.people[email] = {"sub": sub, "email": email, "name": name, "tenant": tenant,
+                              "roles": roles if roles is not None else ["editor"]}
         self.codes[code] = {
             "redirect_uri": q["redirect_uri"], "code_challenge": q["code_challenge"], "nonce": q["nonce"],
             "sub": sub, "email": email, "name": name, "roles": roles if roles is not None else ["editor"], "tenant": tenant,
         }
         self.last_authorize = q
+        return f"{q['redirect_uri']}?{urlencode({'code': code, 'state': q['state']})}"
+
+    def authorize_silently(self, location: str, *, email: str | None = None, error: str | None = None) -> str:
+        """Zer0's authorize step with ``prompt=none`` (identity.md "Prompt"): never a page. With a Zer0 session
+        (``email``, a person ``authorize`` saw) a code for that person's roles *now* (``people[email]["roles"]``);
+        otherwise, or when ``error`` is given, the error goes back to the agent with the state."""
+        parts = urlsplit(location)
+        assert f"{parts.scheme}://{parts.netloc}{parts.path}" == f"{self.issuer}/authorize", location
+        q = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        assert q["prompt"] == "none" and q["client_id"] == CLIENT_ID and q["state"] and q["nonce"], q
+        self.last_authorize = q
+        person = self.people.get(email or "")
+        if error is None and person is None:
+            error = "login_required"
+        if error is None and person is not None and not person["roles"]:
+            error = "access_denied"
+        if error is not None:
+            return f"{q['redirect_uri']}?{urlencode({'error': error, 'state': q['state']})}"
+        assert person is not None
+        code = secrets.token_urlsafe(16)
+        self.codes[code] = {
+            "redirect_uri": q["redirect_uri"], "code_challenge": q["code_challenge"], "nonce": q["nonce"],
+            "sub": person["sub"], "email": person["email"], "name": person.get("name", ""), "roles": list(person["roles"]),
+            "tenant": person["tenant"],
+        }
         return f"{q['redirect_uri']}?{urlencode({'code': code, 'state': q['state']})}"
 
     # ------------------------------------------------------------------ token exchange (v1.1)

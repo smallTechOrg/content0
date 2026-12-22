@@ -1,7 +1,10 @@
-// The app shell: navigation (a menu button below 768 px), the brand switcher and the identity line.
-import { useEffect, useState } from "react";
+// The app shell: navigation (a menu button below 768 px), the brand switcher, the notifications bell and the
+// identity line.
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
+import { sessionRecheckDue } from "../api/client";
+import { NotificationsBell } from "../features/review/NotificationsBell";
 import { ErrorNote, Spinner } from "../ui";
 import { useBrands, useSession } from "./session";
 
@@ -144,6 +147,17 @@ export function Shell() {
     setMenuOpen(false);
   }, [location.pathname]);
 
+  // A role re-check with Zer0 is due (the API said so): the next navigation is a full page load, which the server
+  // turns into a silent sign-in and brings back here. Never on the first render, never mid-screen.
+  const firstPath = useRef(true);
+  useEffect(() => {
+    if (firstPath.current) {
+      firstPath.current = false;
+      return;
+    }
+    if (sessionRecheckDue()) window.location.assign(`${location.pathname}${location.search}`);
+  }, [location.pathname, location.search]);
+
   return (
     <div className="flex min-h-full flex-col md:flex-row">
       <aside className="hidden w-56 shrink-0 border-r border-slate-200 bg-white p-4 md:block" data-testid="sidebar">
@@ -170,7 +184,8 @@ export function Shell() {
               content0
             </Link>
             <BrandSwitcher />
-            <div className="ml-auto min-w-0">
+            <div className="ml-auto flex min-w-0 items-center gap-3">
+              {session ? <NotificationsBell /> : null}
               <IdentityLine />
             </div>
           </div>

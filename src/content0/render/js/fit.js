@@ -27,6 +27,39 @@
     return mids.length;
   }
 
+  function inkRect(el) {
+    var range = document.createRange();
+    range.selectNodeContents(el);
+    var rects = range.getClientRects();
+    var top = Infinity, bottom = -Infinity;
+    for (var i = 0; i < rects.length; i++) {
+      if (rects[i].width < 0.5 || rects[i].height < 0.5) { continue; }
+      top = Math.min(top, rects[i].top);
+      bottom = Math.max(bottom, rects[i].bottom);
+    }
+    return top === Infinity ? null : { top: top, bottom: bottom };
+  }
+
+  /* A line height below the font's ascent plus descent lets the glyphs (the content area that collect.js
+     measures) stick out of the line box. At the top or bottom of the slide, with nothing between the text and
+     the edge, that crosses the safe margin: pad the text layer by exactly the overhang. */
+  function keepInkInside(slide) {
+    var cs = getComputedStyle(slide);
+    var frame = slide.getBoundingClientRect();
+    var top = frame.top + (parseFloat(cs.paddingTop) || 0);
+    var bottom = frame.bottom - (parseFloat(cs.paddingBottom) || 0);
+    var layers = slide.querySelectorAll("[data-layer][data-role]");
+    for (var i = 0; i < layers.length; i++) {
+      var el = layers[i];
+      if (el.closest(".visual")) { continue; }
+      var ink = inkRect(el);
+      if (!ink) { continue; }
+      var above = top - ink.top, below = ink.bottom - bottom;
+      if (above > 0.01) { el.style.paddingTop = (Math.ceil(above * 100) / 100) + "px"; }
+      if (below > 0.01) { el.style.paddingBottom = (Math.ceil(below * 100) / 100) + "px"; }
+    }
+  }
+
   function textFits(el) {
     return lineCount(el) <= (num(el, "data-max-lines") || 99) && el.scrollWidth <= el.clientWidth + 1;
   }
@@ -101,6 +134,7 @@
         fitSingle(el, null);
       }
     }
+    keepInkInside(slide);
     // The headline gives way to a crowded hero visual: while the visual would have to shrink below
     // COMFORT (or does not fit at all), the headline steps down towards its minimum, as long as that
     // actually gives the visual more room.

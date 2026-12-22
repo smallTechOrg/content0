@@ -66,7 +66,8 @@ if [ "$BUILD" -eq 1 ]; then
 fi
 : "${IMAGE:?set IMAGE=<registry>/app:<tag> or pass --build}"
 
-# Plain settings ("|" separates them: values may hold commas).
+# Plain settings ("|" separates them: values may hold commas). --update-env-vars and --update-secrets change only
+# these keys: settings Terraform put on the service stay (--set-* would replace the whole list).
 ENV_VARS="^|^CONTENT0_ENV=${STAGE}"
 ENV_VARS+="|CONTENT0_PUBLIC_URL=${PUBLIC_URL}|CONTENT0_VERSION=${VERSION}|CONTENT0_HOST=0.0.0.0"
 ENV_VARS+="|CONTENT0_COOKIE_SECURE=true|CONTENT0_BROWSER_CHANNEL=chromium|CONTENT0_LOG_FORMAT=json"
@@ -93,7 +94,7 @@ gc run deploy "$SERVICE" --region "$REGION" --image "$IMAGE" --service-account "
   --port 8080 --cpu 2 --memory 4Gi --concurrency 8 --timeout 3600 --cpu-boost \
   --min-instances 0 --max-instances "$MAX_INSTANCES" \
   --network default --subnet default --vpc-egress private-ranges-only \
-  --set-env-vars "$ENV_VARS" --set-secrets "$SECRETS"
+  --update-env-vars "$ENV_VARS" --update-secrets "$SECRETS"
 
 echo "==> scheduler ${TICK}: POST ${PUBLIC_URL}/internal/tick every minute with the internal token"
 if [ "$DRY" -eq 1 ]; then

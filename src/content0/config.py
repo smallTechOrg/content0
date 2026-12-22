@@ -110,6 +110,7 @@ class Settings(BaseSettings):
     require_identity: bool = True
     secret_key: SecretStr | None = None
     session_hours: int = 12
+    session_recheck_minutes: int = 10
     cookie_secure: bool = False
     internal_token: SecretStr | None = None
     cloud_tasks_queue: str | None = None

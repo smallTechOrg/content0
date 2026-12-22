@@ -99,3 +99,44 @@ def test_tenant_beta_never_sees_alpha_properties_items_or_candidates(
     assert alpha_again.prop(pid)["item_count"] == 3
     still = alpha_again.call("GET", f"{base}/candidates")["data"]["items"]
     assert [c["status"] for c in still] == ["new"]
+
+
+def test_already_said_loads_only_chunks_holding_a_query_word_and_a_bounded_number(
+        alpha: TenantContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    from content0.db import models
+    from content0.db.session import tenant_session
+    from content0.properties import context
+    from content0.properties.index import content_hash, replace_item_chunks
+
+    wiring = install_deps()
+    brand_id = make_brand(alpha, wiring)
+    with tenant_session(alpha) as session:
+        prop = models.Property(brand_id=brand_id, kind="blog", name="Blog", url="https://acme.example/blog",
+                               status="ready")
+        session.add(prop)
+        session.flush()
+        texts = [f"Notes on gardening tomatoes and watering plants, part {n}." for n in range(30)]
+        texts += [f"How our release cycle went from fourteen days to three, part {n}." for n in range(4)]
+        for index, text in enumerate(texts):
+            item = models.PropertyItem(property_id=prop.id, brand_id=brand_id, url=f"https://acme.example/{index}",
+                                       title=f"Post {index}", origin="feed", text=text,
+                                       content_hash=content_hash(None, text), topics=[])
+            session.add(item)
+            session.flush()
+            replace_item_chunks(session, item)
+
+    ranked: list[int] = []
+    real_rank = context.bm25_rank
+
+    def counting_rank(query: str, documents: list[str]) -> list[tuple[float, int]]:
+        ranked.append(len(documents))
+        return real_rank(query, documents)
+
+    monkeypatch.setattr(context, "bm25_rank", counting_rank)
+    found = already_said(alpha, brand_id, "Why our release cycles are faster")
+    assert found and all("release cycle" in hit.passage for hit in found)
+    assert ranked == [4]                                  # the 30 gardening chunks were never loaded
+    assert already_said(alpha, brand_id, "a an the") == [] and ranked == [4]   # no search term: no query
+
+    monkeypatch.setattr(context, "MAX_CANDIDATE_CHUNKS", 2)
+    assert len(already_said(alpha, brand_id, "release cycle", k=5)) == 2 and ranked[-1] == 2

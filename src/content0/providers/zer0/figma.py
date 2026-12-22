@@ -3,10 +3,12 @@ C.6, ``figma:read``; sent in the header Zer0 names, ``X-Figma-Token`` for a pers
 
 What is read, with Figma's REST API:
 
-* colour styles (FILL) and text styles (TEXT), from ``GET /v1/files/<key>`` and ``/nodes`` for the style nodes;
+* colour styles (FILL) and text styles (TEXT): listed by ``GET /v1/files/<key>/styles`` (plus any the depth-2
+  ``GET /v1/files/<key>`` names), their values from ``/nodes`` for the style nodes;
 * local variables (COLOR and FLOAT, first mode of each collection); a 403 (the variables API is Enterprise only)
   is noted, not an error;
-* logos: components or layers whose name contains "logo" or "wordmark", exported as SVG. A logo is attached as the
+* logos: components (``GET /v1/files/<key>/components``, plus the depth-2 file's) or layers whose name contains
+  "logo" or "wordmark", exported as SVG. A logo is attached as the
   brand's logo for its ground (guessed from its name, else from its own fills) only when the brand has none for
   that ground; an existing logo is never replaced;
 * top-level frames (up to 12) as visual references: PNG at scale 0.5, stored as files, and the text of their text
@@ -254,9 +256,17 @@ async def read_file(client: httpx.AsyncClient, token: BorrowedToken, key: str, n
     assert isinstance(data, dict)
     read = FigmaRead(key=key, name=str(data.get("name") or "Figma file"), node_id=node_id)
 
-    styles = {node: entry for node, entry in (data.get("styles") or {}).items() if isinstance(entry, dict)}
+    # The file at depth 2 names only the styles and components its first two levels use: the file's own lists
+    # come from their endpoints, the depth-2 maps fill in what those leave out (styles that were never published).
+    styles = await _listed(api, key, "styles", read)
+    for node, entry in (data.get("styles") or {}).items():
+        if isinstance(entry, dict):
+            styles.setdefault(node, entry)
     style_ids = [node for node, entry in styles.items() if entry.get("styleType") in ("FILL", "TEXT")][:MAX_STYLES]
-    components = {**(data.get("componentSets") or {}), **(data.get("components") or {})}
+    components = await _listed(api, key, "components", read)
+    for node, entry in {**(data.get("componentSets") or {}), **(data.get("components") or {})}.items():
+        if isinstance(entry, dict):
+            components.setdefault(node, entry)
     logo_ids = [node for node, entry in components.items() if isinstance(entry, dict)
                 and any(word in str(entry.get("name") or "").lower() for word in _LOGO_WORDS)]
     pages = [page for page in (data.get("document") or {}).get("children") or [] if isinstance(page, dict)]
@@ -331,6 +341,25 @@ async def read_file(client: httpx.AsyncClient, token: BorrowedToken, key: str, n
     for frame in read.frames:
         frame["png"] = pngs.get(frame["node_id"])
     return read
+
+
+async def _listed(api: _Api, key: str, what: str, read: FigmaRead) -> dict[str, dict[str, Any]]:
+    """``GET /v1/files/<key>/styles`` or ``/components``: ``{node_id: {"name", "styleType"}}`` in Figma's order.
+    A refusal (403, 404) is a note: the depth-2 file still names some of them."""
+    data = await api.json(f"/files/{key}/{what}", quiet=(400, 403, 404))
+    if isinstance(data, int):
+        label = "colour and text styles" if what == "styles" else "components (logos)"
+        read.notes.append(f"Figma did not list the file's {label} ({data}); only those its pages show were read.")
+        return {}
+    found: dict[str, dict[str, Any]] = {}
+    for entry in (data.get("meta") or {}).get(what) or []:
+        if not isinstance(entry, dict) or not entry.get("node_id"):
+            continue
+        listed = {"name": str(entry.get("name") or ""), "key": entry.get("key")}
+        if what == "styles":
+            listed["styleType"] = entry.get("style_type")
+        found.setdefault(str(entry["node_id"]), listed)
+    return found
 
 
 async def _read_variables(api: _Api, key: str, read: FigmaRead, seen_hex: set[str]) -> None:

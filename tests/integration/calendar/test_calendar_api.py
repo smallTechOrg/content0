@@ -203,6 +203,22 @@ def test_an_editor_adds_ideas_and_cannot_change_the_cadence(
     _error(admin.post("/api/ideas", json={"brand_id": brand_id, "text": "ab"}), 422, "validation_error")
 
 
+@pytest.mark.parametrize("link", ["javascript:alert(1)", "ftp://example.com/file", "file:///etc/passwd",
+                                  "data:text/html,hi", "example.com/no-scheme", "https://"])
+def test_an_idea_link_must_be_an_http_or_https_address(
+        alpha: TenantContext, client_as: Callable[[TenantContext], TestClient], link: str) -> None:
+    brand_id = make_brand(alpha)
+    client = client_as(alpha)
+    refused = _error(client.post("/api/ideas", json={"brand_id": brand_id, "text": "A linked idea", "link": link}),
+                     422, "validation_error")
+    assert refused["message"] == "link: the link must be a web address starting with http:// or https://."
+    idea = _data(client.post("/api/ideas", json={"brand_id": brand_id, "text": "A linked idea",
+                                                 "link": " HTTP://example.com/a "}), 201)
+    assert idea["link"] == "HTTP://example.com/a"
+    _error(client.patch(f"/api/ideas/{idea['id']}", json={"link": link}), 422, "validation_error")
+    assert _data(client.patch(f"/api/ideas/{idea['id']}", json={"link": ""}))["link"] is None
+
+
 def test_alpha_calendar_and_backlog_are_invisible_to_beta_over_http(
         alpha: TenantContext, beta: TenantContext, client_as: Callable[[TenantContext], TestClient],
         monkeypatch: pytest.MonkeyPatch) -> None:

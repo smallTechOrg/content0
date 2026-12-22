@@ -10,7 +10,7 @@ import datetime as dt
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 
 from content0 import clock
 from content0.brands import textio
@@ -438,27 +438,47 @@ def pick_candidate(ctx: TenantContext, property_id: str, item_id: str, candidate
     require_role(ctx, "editor")
     from content0.posts.service import NewPost, create_linked_posts
 
+    already = Conflict("conflict", "This candidate was already picked.")
     with tenant_session(ctx) as session:
         item, candidate = _candidate(session, property_id, item_id, candidate_id, write=True)
         if candidate.status == "picked":
-            raise Conflict("conflict", "This candidate was already picked.")
+            raise already
         brand_id, item_url, item_pillar = item.brand_id, item.url, item.pillar
         kind = body.format or candidate.format
         point = candidate.point
+        previous = candidate.status
         direction = _post_direction(candidate, kind, body.direction)
+        # Claim the candidate with one conditional UPDATE, committed before anything is made: of two picks at
+        # the same moment exactly one changes the row, the other gets 409 and makes nothing.
+        claimed = session.execute(
+            update(CandidateRow)
+            .where(CandidateRow.id == candidate_id, CandidateRow.tenant == ctx.tenant,
+                   CandidateRow.status != "picked")
+            .values(status="picked")
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        if claimed != 1:
+            raise already
     idea_id = post_id = job_id = None
-    if body.to == "idea":
-        idea_id = create_ideas(ctx, brand_id, [IdeaDraft(
-            text=point[:2000], source="property", source_ref=item_id, link=item_url,
-            reason=f"From the brand's own content: {candidate.passage[:300]}", pillar=item_pillar,
-            format=kind)])[0]  # type: ignore[arg-type]
-    else:
-        create = PostCreate(brand_id=brand_id, topic=point[:2000], channels=list(body.channels or []),
-                            format=kind, direction=direction)  # type: ignore[arg-type]
-        post_ids, job_id = create_linked_posts(ctx, [NewPost(body=create,
-                                                             origin=PostOrigin(property_item_id=item_id),
-                                                             pillar=item_pillar)])
-        post_id = post_ids[0]
+    try:
+        if body.to == "idea":
+            idea_id = create_ideas(ctx, brand_id, [IdeaDraft(
+                text=point[:2000], source="property", source_ref=item_id, link=item_url,
+                reason=f"From the brand's own content: {candidate.passage[:300]}", pillar=item_pillar,
+                format=kind)])[0]  # type: ignore[arg-type]
+        else:
+            create = PostCreate(brand_id=brand_id, topic=point[:2000], channels=list(body.channels or []),
+                                format=kind, direction=direction)  # type: ignore[arg-type]
+            post_ids, job_id = create_linked_posts(ctx, [NewPost(body=create,
+                                                                 origin=PostOrigin(property_item_id=item_id),
+                                                                 pillar=item_pillar)])
+            post_id = post_ids[0]
+    except BaseException:
+        with tenant_session(ctx) as session:    # nothing was made: the candidate can be picked again
+            session.execute(update(CandidateRow)
+                            .where(CandidateRow.id == candidate_id, CandidateRow.tenant == ctx.tenant)
+                            .values(status=previous).execution_options(synchronize_session=False))
+        raise
     with tenant_session(ctx) as session:
         row = session.get(CandidateRow, candidate_id)
         if row is None:

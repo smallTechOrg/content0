@@ -98,6 +98,14 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
             expect(page.get_by_test_id("sidebar")).to_be_visible()
             expect(page.get_by_test_id("nav-menu-button")).to_be_hidden()
             expect(page.get_by_test_id("brand-switcher")).to_be_visible()
+            # the notifications bell: no unread count yet, opens a small list, closes with Escape
+            expect(page.get_by_test_id("bell")).to_be_visible()
+            expect(page.get_by_test_id("bell-count")).to_have_count(0)
+            page.get_by_test_id("bell").click()
+            expect(page.get_by_test_id("bell-panel")).to_be_visible()
+            expect(page.get_by_test_id("bell-empty")).to_have_text("No notifications yet.")
+            page.keyboard.press("Escape")
+            expect(page.get_by_test_id("bell-panel")).to_have_count(0)
             for key in NAV:
                 expect(nav_link(page.get_by_test_id("sidebar"), key)).to_be_visible()
 
@@ -151,6 +159,11 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
             expect(phone.get_by_test_id("sidebar")).to_be_hidden()
             expect(phone.get_by_test_id("nav-menu-button")).to_be_visible()
             assert overflow(phone) <= 0, "horizontal overflow on /library at 390 px"
+            phone.get_by_test_id("bell").click()
+            expect(phone.get_by_test_id("bell-panel")).to_be_visible()
+            assert overflow(phone) <= 0, "horizontal overflow with the notifications open at 390 px"
+            phone.get_by_test_id("bell").click()
+            expect(phone.get_by_test_id("bell-panel")).to_have_count(0)
             for key in NAV:
                 phone.get_by_test_id("nav-menu-button").click()
                 menu = phone.get_by_test_id("mobile-nav")
