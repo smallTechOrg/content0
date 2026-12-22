@@ -14,11 +14,13 @@ type Props = {
   value: DirectionForm;
   onChange: (next: DirectionForm) => void;
   disabled?: boolean;
+  /** The create screen shows "Creative direction" (the notes) on its own, above the other options. */
+  hideNotes?: boolean;
 };
 
 const CHOICE = "flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm";
 
-export function DirectionFields({ brandId, design, channels, format, value, onChange, disabled = false }: Props) {
+export function DirectionFields({ brandId, design, channels, format, value, onChange, disabled = false, hideNotes = false }: Props) {
   const set = (patch: Partial<DirectionForm>) => onChange({ ...value, ...patch });
   const modes = design ? Object.entries(design.modes) : [];
   const askMode = Boolean(design?.process.ask_mode);
@@ -28,9 +30,11 @@ export function DirectionFields({ brandId, design, channels, format, value, onCh
       <Field label="Angle" hint="The point of view to take, in a sentence.">
         {(id) => <TextInput id={id} data-testid="direction-angle" value={value.angle} disabled={disabled} maxLength={500} onChange={(event) => set({ angle: event.target.value })} />}
       </Field>
-      <Field label="Notes" hint="Anything you want the agent to follow">
-        {(id) => <TextArea id={id} rows={3} data-testid="direction-notes" value={value.notes} disabled={disabled} maxLength={2000} onChange={(event) => set({ notes: event.target.value })} />}
-      </Field>
+      {hideNotes ? null : (
+        <Field label="Notes" hint="Anything you want the agent to follow">
+          {(id) => <TextArea id={id} rows={3} data-testid="direction-notes" value={value.notes} disabled={disabled} maxLength={2000} onChange={(event) => set({ notes: event.target.value })} />}
+        </Field>
+      )}
 
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <Field label="Visual" hint={design?.visuals.allowed.find((visual) => visual.type === value.visual_type)?.when || "Auto lets the agent pick what fits the content."}>

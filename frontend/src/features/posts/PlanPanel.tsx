@@ -32,7 +32,7 @@ export function PlanPanel({ plan }: { plan: Plan }) {
   return (
     <details data-testid="post-plan" className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
       <summary className="cursor-pointer text-base font-semibold text-slate-900">
-        Plan
+        Why it looks like this
         {plan.key_message ? <span className="ml-2 text-sm font-normal text-slate-600">{plan.key_message}</span> : null}
       </summary>
       <div className="mt-4 grid min-w-0 gap-4">

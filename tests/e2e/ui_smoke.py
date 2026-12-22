@@ -101,6 +101,8 @@ QUICK_TEXT = ("Harbor and Pine is a small studio that helps independent outdoor 
 QUICK_TOPIC = ("In our 2026 survey of 120 outdoor brands, 64% said short how-to posts beat product shots. Lead with "
                "the number and say what to try next week.")
 DEFAULTS_BRAND = "Defaults brand"
+# Brand settings (P3-A): one section per screen
+BRAND_SECTIONS = ("import", "voice", "colours", "fonts", "logos", "layout", "rules", "versions", "notes")
 
 
 class Run:
@@ -309,7 +311,7 @@ def set_up_brand(run: Run, server: Server, page: Page, ids: dict[str, str]) -> N
         page.wait_for_url(f"**/brands/{ids['brand']}")
         expect(t("brand-version")).to_have_text("Version 1")
         expect(t("brand-readiness")).to_have_text("Ready for posts")
-        for tab in ("profile", "design", "sources", "fonts", "versions"):
+        for tab in BRAND_SECTIONS:
             t(f"brand-tab-{tab}").click()
             page.wait_for_timeout(300)
         run.shot(page, "brand-page")
@@ -836,6 +838,8 @@ def phase2_journey(run: Run, server: Server, page: Page, ids: dict[str, str]) ->
             expect(t("notification-row")).to_have_count(min(listed["total"], 20))
         expect(t("notifications-unread")).to_have_attribute(
             "data-count", str(api(server, "/api/notifications/unread-count")["unread"]))
+        if not t("queue-filter-status").is_visible():
+            t("queue-filters-toggle").locator("summary").click()           # filters are folded away (P3-A)
         t("queue-filter-status").select_option("changes_requested")
         row = page.locator(f"[data-testid=queue-row][data-post-id='{ids['post_alternative']}']")
         expect(row).to_have_attribute("data-status", "changes_requested")
@@ -1126,7 +1130,7 @@ def phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]) -> No
             phone.goto(server.base_url + path)
             phone.wait_for_load_state("networkidle")
             if path.startswith("/brands/"):
-                for tab in ("profile", "design", "sources", "fonts", "versions"):
+                for tab in BRAND_SECTIONS:
                     t(f"brand-tab-{tab}").click()
                     check(f"{path} ({tab})")
                 run.shot(phone, "phone-brand")

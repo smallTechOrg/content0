@@ -94,7 +94,7 @@ export function ExtractPanel({ brandId, jobId, onJobId, onProposal, startLabel, 
           {blocked}
         </p>
       ) : null}
-      {idle && canRun && !blocked && llmMissing && !start.isError ? <p className="text-sm text-amber-800">The LLM gateway is not configured, so the extraction cannot read your sources yet. You can still set the brand up by hand.</p> : null}
+      {idle && canRun && !blocked && llmMissing && !start.isError ? <p className="text-sm text-amber-800">The AI model is not set up, so your sources cannot be read yet. You can still start with defaults and edit the brand settings.</p> : null}
 
       {idle && start.isError ? (
         <div data-testid="extract-error">

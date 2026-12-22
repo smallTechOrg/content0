@@ -8,37 +8,69 @@ import { useBrands, useSession } from "./session";
 type NavItem = { key: string; label: string; to: string };
 
 const LLM_BANNER =
-  "The LLM gateway is not configured. Set CONTENT0_LLM_BASE_URL, CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL in .env and restart.";
+  "The AI model is not set up, so nothing can be written or imported yet. Set CONTENT0_LLM_BASE_URL, CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL in .env and restart.";
 
-function navItems(brandId: string | null): NavItem[] {
-  return [
-    { key: "create", label: "Create", to: "/create" },
-    { key: "library", label: "Library", to: "/library" },
-    { key: "brand", label: "Brand", to: brandId ? `/brands/${brandId}` : "/setup" },
-    { key: "calendar", label: "Calendar", to: "/calendar" },
-    { key: "review", label: "Review", to: "/review" },
-    { key: "properties", label: "Properties", to: "/properties" },
-    { key: "performance", label: "Performance", to: "/performance" },
-    { key: "connections", label: "Connections", to: "/connections" },
-  ];
+/** The five things people do every day; the rest sits under "More". */
+function navItems(brandId: string | null): { primary: NavItem[]; more: NavItem[] } {
+  return {
+    primary: [
+      { key: "create", label: "Create", to: "/create" },
+      { key: "calendar", label: "Calendar", to: "/calendar" },
+      { key: "review", label: "Review", to: "/review" },
+      { key: "library", label: "Library", to: "/library" },
+      { key: "brand", label: "Brand", to: brandId ? `/brands/${brandId}` : "/setup" },
+    ],
+    more: [
+      { key: "properties", label: "Properties", to: "/properties" },
+      { key: "performance", label: "Performance", to: "/performance" },
+      { key: "connections", label: "Connections", to: "/connections" },
+    ],
+  };
 }
 
-function Navigation({ items, onNavigate }: { items: NavItem[]; onNavigate: () => void }) {
+const LINK = "block rounded-md px-3 py-2 text-sm font-medium";
+
+function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate: () => void }) {
+  return (
+    <NavLink
+      to={item.to}
+      data-testid={`nav-${item.key}`}
+      onClick={onNavigate}
+      className={({ isActive }) => `${LINK} ${isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-700 hover:bg-slate-100"}`}
+    >
+      {item.label}
+    </NavLink>
+  );
+}
+
+function Navigation({ items, onNavigate }: { items: { primary: NavItem[]; more: NavItem[] }; onNavigate: () => void }) {
+  const location = useLocation();
+  const inMore = items.more.some((item) => location.pathname.startsWith(item.to));
+  const [open, setOpen] = useState(inMore);
+  useEffect(() => {
+    if (inMore) setOpen(true);
+  }, [inMore]);
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
-      {items.map((item) => (
-        <NavLink
-          key={item.key}
-          to={item.to}
-          data-testid={`nav-${item.key}`}
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            `rounded-md px-3 py-2 text-sm font-medium ${isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-700 hover:bg-slate-100"}`
-          }
-        >
-          {item.label}
-        </NavLink>
+      {items.primary.map((item) => (
+        <NavItemLink key={item.key} item={item} onNavigate={onNavigate} />
       ))}
+      <button
+        type="button"
+        data-testid="nav-more"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className={`${LINK} mt-2 flex items-center justify-between text-left text-slate-500 hover:bg-slate-100`}
+      >
+        More <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+      </button>
+      {open ? (
+        <div data-testid="nav-more-items" className="flex flex-col gap-1 pl-2">
+          {items.more.map((item) => (
+            <NavItemLink key={item.key} item={item} onNavigate={onNavigate} />
+          ))}
+        </div>
+      ) : null}
     </nav>
   );
 }

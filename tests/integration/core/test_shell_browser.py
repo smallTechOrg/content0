@@ -15,7 +15,15 @@ from scripts.boot_check import REPO_ROOT, Server, running_server
 
 pytestmark = pytest.mark.browser
 
-NAV = ["create", "library", "brand", "calendar", "review", "properties", "performance", "connections"]
+NAV = ["create", "calendar", "review", "library", "brand", "properties", "performance", "connections"]
+MORE = {"properties", "performance", "connections"}     # behind "More" (Phase 3, P3-A)
+
+
+def nav_link(container, key: str):  # type: ignore[no-untyped-def]
+    """The link for ``key``; the "More" group is opened first when the link sits behind it."""
+    if key in MORE and container.get_by_test_id("nav-more-items").count() == 0:
+        container.get_by_test_id("nav-more").click()
+    return container.get_by_test_id(f"nav-{key}")
 # Phase 2 screens show their placeholder (a stub page) until their slice replaces it with the real screen,
 # whose root carries data-testid "<key>-page" and the same heading (ui.md › Later phases).
 PHASE2_SCREENS = {"calendar", "review", "properties"}
@@ -92,10 +100,10 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
             expect(page.get_by_test_id("nav-menu-button")).to_be_hidden()
             expect(page.get_by_test_id("brand-switcher")).to_be_visible()
             for key in NAV:
-                expect(page.get_by_test_id("sidebar").get_by_test_id(f"nav-{key}")).to_be_visible()
+                expect(nav_link(page.get_by_test_id("sidebar"), key)).to_be_visible()
 
             for key, (title, text, phase) in STUBS.items():
-                page.get_by_test_id("sidebar").get_by_test_id(f"nav-{key}").click()
+                nav_link(page.get_by_test_id("sidebar"), key).click()
                 if key in PHASE2_SCREENS:
                     screen = page.locator(f"[data-testid=stub-page], [data-testid={key}-page]").first
                     expect(screen.get_by_role("heading", name=title).first).to_be_visible()
@@ -141,7 +149,7 @@ def test_the_shell_works_on_desktop_and_at_phone_width(server: Server) -> None:
                 menu = phone.get_by_test_id("mobile-nav")
                 expect(menu).to_be_visible()
                 assert overflow(phone) <= 0, "horizontal overflow with the menu open at 390 px"
-                menu.get_by_test_id(f"nav-{key}").click()
+                nav_link(menu, key).click()
                 expect(menu).to_be_hidden()                       # the menu closes after navigating
                 expect(phone.locator(REAL_SCREEN).first).to_be_visible()
                 assert overflow(phone) <= 0, f"horizontal overflow on {key} at 390 px"
@@ -174,8 +182,8 @@ def test_the_banner_shows_when_the_llm_gateway_is_not_configured(server: Server)
             page.route("**/api/session", without_llm)
             page.goto(server.base_url + "/calendar")
             expect(page.get_by_test_id("llm-banner")).to_have_text(
-                "The LLM gateway is not configured. Set CONTENT0_LLM_BASE_URL, CONTENT0_LLM_API_KEY and "
-                "CONTENT0_LLM_MODEL in .env and restart.")
+                "The AI model is not set up, so nothing can be written or imported yet. Set CONTENT0_LLM_BASE_URL, "
+                "CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL in .env and restart.")
             assert overflow(page) <= 0
             assert watch.problems == []
         finally:

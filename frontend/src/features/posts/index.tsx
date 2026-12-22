@@ -479,7 +479,7 @@ export default function PostPage() {
 
         {failedChecks && !post.approval?.override_reason ? (
           <p role="alert" data-testid="post-checks-failed" className="rounded-md border border-rose-300 bg-rose-50 p-3 text-sm font-medium text-rose-900">
-            {post.preflight?.failed === 1 ? "1 check failed" : `${post.preflight?.failed} checks failed`} on the selected visual. See the checks under Visual: fix it there, or an admin can approve it with a written reason.
+            {post.preflight?.failed === 1 ? "1 check failed" : `${post.preflight?.failed} checks failed`} on the selected visual. See the brand checks under Visual: fix it there, or an admin can approve it with a written reason.
           </p>
         ) : null}
       </header>
@@ -498,12 +498,13 @@ export default function PostPage() {
         }}
       />
 
-      {post.plan ? <PlanPanel plan={post.plan} /> : null}
-      <DirectionPanel {...panel} design={design} />
-      <CaptionsPanel {...panel} />
+      {/* what was made first, then what to do with it; how and why it was made last (P3-A) */}
       <AssetPanel {...panel} design={design} />
+      <CaptionsPanel {...panel} />
       <PostReview post={post} onChanged={() => void refetchPost()} />
       <PackPanel post={post} />
+      <DirectionPanel {...panel} design={design} />
+      {post.plan ? <PlanPanel plan={post.plan} /> : null}
       <HistoryPanel {...panel} />
     </div>
   );

@@ -346,7 +346,7 @@ export function BacklogPanel({ brandId, slots, onAssign, assigning }: PanelProps
           <p className="text-xs text-slate-500">{can("admin") ? "Drag an idea onto a slot, or use “Use for slot”." : "Ideas the weekly proposal draws from."}</p>
         </div>
         {can("editor") && !adding ? (
-          <Button size="sm" data-testid="idea-add" onClick={() => setAdding(true)}>
+          <Button size="sm" variant="secondary" data-testid="idea-add" onClick={() => setAdding(true)}>
             Add idea
           </Button>
         ) : null}

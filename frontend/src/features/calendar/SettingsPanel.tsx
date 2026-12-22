@@ -40,6 +40,7 @@ export function TimeZonePrompt({ settings }: { settings: CalendarSettings }) {
       {can("admin") ? (
         <Button
           size="sm"
+          variant="secondary"
           data-testid="tz-use-browser"
           loading={save.isPending}
           onClick={() =>

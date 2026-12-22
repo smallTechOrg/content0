@@ -61,11 +61,16 @@ type Props = {
   familySuggestions: string[];
   /** Sentences from the sources the schema does not cover (from the proposal). */
   unmapped?: string[];
+  /** Only these sections (Brand settings shows a few per screen); all when left out. */
+  only?: DesignSectionKey[];
 };
+
+export type DesignSectionKey = "colours" | "modes" | "type" | "sizes" | "margins" | "anatomy" | "visuals" | "copy" | "checks" | "unmapped";
 
 type SectionProps = { design: DesignSystem; change: (fn: (copy: DesignSystem) => void) => void; disabled: boolean };
 
-export function DesignEditor({ draft, onChange, disabled = false, sourceTitle, familySuggestions, unmapped = [] }: Props) {
+export function DesignEditor({ draft, onChange, disabled = false, sourceTitle, familySuggestions, unmapped = [], only }: Props) {
+  const show = (key: DesignSectionKey) => !only || only.includes(key);
   const design = draft.design;
   const change = (fn: (copy: DesignSystem) => void) => onChange(edit(design, fn));
   const chip = (...fields: (keyof DesignSystem)[]): ReactNode => {
@@ -76,33 +81,52 @@ export function DesignEditor({ draft, onChange, disabled = false, sourceTitle, f
 
   return (
     <div data-testid="design-editor" className="min-w-0 space-y-4">
+      {show("colours") ? (
       <Section title="Colours" hint="Every colour an image may use." chip={chip("palette")} testId="design-section-colours">
         <Palette {...shared} />
       </Section>
+      ) : null}
+      {show("modes") ? (
       <Section title="Modes" hint="Which colour plays which role. Each mode is one look, for example light or dark." chip={chip("modes", "default_mode", "color_rules")} testId="design-section-modes">
         <Modes {...shared} />
       </Section>
+      ) : null}
+      {show("type") ? (
       <Section title="Type" hint="The font families and how each kind of text is set." chip={chip("fonts", "text_roles")} testId="design-section-type">
         <Type {...shared} familySuggestions={familySuggestions} />
       </Section>
+      ) : null}
+      {show("sizes") ? (
       <Section title="Sizes" hint="The image sizes per platform." chip={chip("sizes", "default_size")} testId="design-section-sizes">
         <Sizes {...shared} />
       </Section>
+      ) : null}
+      {show("margins") ? (
       <Section title="Margins and shapes" chip={chip("margins", "shapes", "effects")} testId="design-section-margins">
         <MarginsShapes {...shared} />
       </Section>
-      <Section title="Anatomy" hint="The parts of an image, from top to bottom." chip={chip("anatomy")} testId="design-section-anatomy">
+      ) : null}
+      {show("anatomy") ? (
+      <Section title="Layout" hint="The parts of an image, from top to bottom." chip={chip("anatomy")} testId="design-section-anatomy">
         <AnatomyRegions {...shared} />
       </Section>
+      ) : null}
+      {show("visuals") ? (
       <Section title="Visuals" hint="The kinds of chart or figure a post may use, and when." chip={chip("visuals")} testId="design-section-visuals">
         <VisualsSection {...shared} />
       </Section>
+      ) : null}
+      {show("copy") ? (
       <Section title="Copy rules" hint="Rules for the words on the image." chip={chip("copy_rules")} testId="design-section-copy">
         <CopyRulesSection {...shared} />
       </Section>
-      <Section title="Checks" hint="What every image is checked for before it can be approved." chip={chip("preflight", "process")} testId="design-section-checks">
+      ) : null}
+      {show("checks") ? (
+      <Section title="Brand checks" hint="What every image is checked for before it can be approved." chip={chip("preflight", "process")} testId="design-section-checks">
         <Checks {...shared} />
       </Section>
+      ) : null}
+      {show("unmapped") ? (
       <Section title="Could not be expressed" hint="Guidance in your sources that the design system has no field for. Keep it in mind when reviewing posts.">
         {unmapped.length === 0 ? (
           <p data-testid="unmapped-list" className="text-sm text-slate-500">
@@ -118,6 +142,7 @@ export function DesignEditor({ draft, onChange, disabled = false, sourceTitle, f
           </ul>
         )}
       </Section>
+      ) : null}
     </div>
   );
 }

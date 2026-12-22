@@ -295,12 +295,13 @@ function LogoSlot({ brand, design, ground, needed }: Props & { ground: LogoGroun
   );
 }
 
-export function FontsLogos({ brand, design }: Props) {
+export function FontsLogos({ brand, design, part }: Props & { part?: "fonts" | "logos" }) {
   const { can } = useSession();
   const needs = (ground: LogoGround) => Boolean(design && Object.values(design.modes).some((mode) => mode.logo_ground === ground));
   return (
     <div className="min-w-0 space-y-4">
-      <Fonts brand={brand} design={design} />
+      {part === "logos" ? null : <Fonts brand={brand} design={design} />}
+      {part === "fonts" ? null : (
       <Section title="Logos" hint="One logo for light grounds and one for dark grounds. Each mode of the design system says which one it uses." testId="logos-section">
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <LogoSlot brand={brand} design={design} ground="light" needed={needs("light")} />
@@ -308,6 +309,7 @@ export function FontsLogos({ brand, design }: Props) {
         </div>
         {can("admin") ? null : <p className="text-sm text-slate-600">Only admins upload logos.</p>}
       </Section>
+      )}
     </div>
   );
 }

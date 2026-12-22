@@ -15,14 +15,15 @@ import { DirectionFields } from "./DirectionFields";
 
 const FORMATS: RequestFormat[] = ["auto", "image", "carousel", "video"];
 const FORMAT_HINTS: Record<RequestFormat, string> = {
-  auto: "The agent picks what fits the content.",
+  auto: "The agent picks an image or a carousel, whichever fits the idea.",
   image: "One image.",
-  carousel: "Several slides.",
-  video: "A short motion video.",
+  carousel: "Several slides people swipe through.",
+  video: "A short looping motion video, MP4 and GIF.",
 };
 const TOPIC_MIN = 3;
 const TOPIC_MAX = 2000;
 const CHOICE = "flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm";
+const CHIP = "inline-flex min-h-9 cursor-pointer items-center rounded-full border px-4 py-1.5 text-sm font-medium focus-within:ring-2 focus-within:ring-indigo-400";
 
 function ReadinessList({ brand, readiness }: { brand: BrandSummary; readiness: Readiness }) {
   const setup = `/setup/${brand.id}`;
@@ -133,72 +134,39 @@ export default function CreatePage() {
   const busy = create.isPending;
   const notReady = readiness !== null && !readiness.ready;
 
+  const channelSummary = ALL_CHANNELS.filter((channel) => channels.includes(channel)).map(channelName).join(", ") || "no channel";
+  const chosenOptions = [direction.angle, direction.visual_type, direction.mode, direction.series_label, direction.source, direction.basis].filter(Boolean).length
+    + Object.values(direction.sizes).filter(Boolean).length + direction.references.length;
+
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl">
       <h1 className="text-xl font-semibold text-slate-900">Create a post</h1>
-      <p className="mt-1 text-sm text-slate-600">Give the topic and where it goes. The agent plans it, writes the captions and designs the visual by the brand's rules.</p>
+      <p className="mt-1 text-sm text-slate-600">Describe the idea. The agent writes the captions and designs the visual in {brand?.name ?? "your brand"}'s style; you review it before anything goes out.</p>
 
       <form
         data-testid="create-form"
-        className="mt-5 grid min-w-0 gap-5"
+        className="mt-5 grid min-w-0 gap-4"
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
       >
-        <Field label="Brand">
+        <Field label="What is the post about?" hint={`Paste the facts and numbers you want used. ${topic.length} / ${TOPIC_MAX}`} error={touched && topicText.length < TOPIC_MIN ? "Say what the post is about (at least 3 characters)." : topic.length > TOPIC_MAX ? `At most ${TOPIC_MAX} characters.` : undefined}>
           {(id) => (
-            <Select id={id} data-testid="create-brand" value={brandId} disabled={busy} onChange={(event) => changeBrand(event.target.value)}>
-              {brands.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </Select>
+            <TextArea id={id} rows={5} data-testid="create-topic" value={topic} disabled={busy} autoFocus placeholder="For example: 68% of our clients moved an AI pilot into production this year. Say what made the difference." onChange={(event) => setTopic(event.target.value)} />
           )}
         </Field>
-
-        <Field label="Topic" hint={`What is this post about? Paste facts and numbers you want used. ${topic.length} / ${TOPIC_MAX}`} error={touched && topicText.length < TOPIC_MIN ? "Say what the post is about (at least 3 characters)." : topic.length > TOPIC_MAX ? `At most ${TOPIC_MAX} characters.` : undefined}>
-          {(id) => (
-            <TextArea id={id} rows={5} data-testid="create-topic" value={topic} disabled={busy} placeholder="What is this post about? Paste facts and numbers you want used." onChange={(event) => setTopic(event.target.value)} />
-          )}
-        </Field>
-
-        <fieldset className="min-w-0" disabled={busy}>
-          <legend className="mb-1 block text-sm font-medium text-slate-800">Channels</legend>
-          <div className="flex flex-wrap gap-2">
-            {ALL_CHANNELS.map((channel) => {
-              const on = channels.includes(channel);
-              return (
-                <label key={channel} className={`${CHOICE} ${on ? "border-indigo-600 bg-indigo-50" : "border-slate-300 bg-white"}`}>
-                  <input
-                    type="checkbox"
-                    data-testid={`channel-${channel}`}
-                    checked={on}
-                    onChange={(event) => setChannels((value) => (event.target.checked ? [...value, channel] : value.filter((item) => item !== channel)))}
-                  />
-                  {channelName(channel)}
-                </label>
-              );
-            })}
-          </div>
-          {touched && channels.length === 0 ? (
-            <p className="mt-1 text-xs text-rose-700" role="alert">
-              Choose at least one channel.
-            </p>
-          ) : null}
-        </fieldset>
 
         <fieldset className="min-w-0" disabled={busy}>
           <legend className="mb-1 block text-sm font-medium text-slate-800">Format</legend>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" role="radiogroup">
             {FORMATS.map((key) => {
               const unavailable = key === "video" && video !== undefined && !video.available;
               return (
-                <label key={key} className={`${CHOICE} ${format === key ? "border-indigo-600 bg-indigo-50" : "border-slate-300 bg-white"} ${unavailable ? "cursor-not-allowed text-slate-400" : ""}`}>
-                  <input type="radio" name="format" data-testid={`format-${key}`} checked={format === key} disabled={unavailable} onChange={() => setFormat(key)} />
-                  {formatName(key)}
+                <label key={key} className={`${CHIP} ${format === key ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300 bg-white text-slate-800 hover:border-slate-400"} ${unavailable ? "cursor-not-allowed opacity-50" : ""}`}>
+                  <input type="radio" name="format" className="sr-only" data-testid={`format-${key}`} checked={format === key} disabled={unavailable} onChange={() => setFormat(key)} />
+                  {key === "auto" ? "Agent picks" : formatName(key)}
                 </label>
               );
             })}
@@ -211,12 +179,56 @@ export default function CreatePage() {
           ) : null}
         </fieldset>
 
-        <details open data-testid="direction-panel" className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-900">Creative direction</summary>
-          <p className="mb-4 mt-1 text-xs text-slate-500">All optional unless marked. Direction never overrides a brand rule; a conflict is reported on the post.</p>
-          {detail.isPending && brandId ? <Loading label="Loading the brand…" /> : null}
-          {detail.error ? <ErrorNote error={detail.error} onRetry={() => void detail.refetch()} /> : null}
-          <DirectionFields brandId={brandId} design={design} channels={ALL_CHANNELS.filter((channel) => channels.includes(channel))} format={format} value={direction} onChange={setDirection} disabled={busy} />
+        <Field label="Creative direction (optional)" hint="The angle, mood or anything the agent must follow. Brand rules still apply; a conflict is shown on the post.">
+          {(id) => <TextArea id={id} rows={2} data-testid="direction-notes" value={direction.notes} disabled={busy} maxLength={2000} placeholder="Lead with the number. Calm, no hype." onChange={(event) => setDirection({ ...direction, notes: event.target.value })} />}
+        </Field>
+
+        <details data-testid="direction-panel" className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer text-sm font-medium text-slate-800">
+            More options <span className="font-normal text-slate-500">· {channelSummary}{chosenOptions > 0 ? ` · ${chosenOptions} set` : " · everything else on auto"}</span>
+          </summary>
+          <div className="mt-4 grid min-w-0 gap-4">
+            {brands.length > 1 ? (
+              <Field label="Brand">
+                {(id) => (
+                  <Select id={id} data-testid="create-brand" value={brandId} disabled={busy} onChange={(event) => changeBrand(event.target.value)}>
+                    {brands.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+            ) : null}
+            <fieldset className="min-w-0" disabled={busy}>
+              <legend className="mb-1 block text-sm font-medium text-slate-800">Channels</legend>
+              <div className="flex flex-wrap gap-2">
+                {ALL_CHANNELS.map((channel) => {
+                  const on = channels.includes(channel);
+                  return (
+                    <label key={channel} className={`${CHOICE} ${on ? "border-indigo-600 bg-indigo-50" : "border-slate-300 bg-white"}`}>
+                      <input
+                        type="checkbox"
+                        data-testid={`channel-${channel}`}
+                        checked={on}
+                        onChange={(event) => setChannels((value) => (event.target.checked ? [...value, channel] : value.filter((item) => item !== channel)))}
+                      />
+                      {channelName(channel)}
+                    </label>
+                  );
+                })}
+              </div>
+              {touched && channels.length === 0 ? (
+                <p className="mt-1 text-xs text-rose-700" role="alert">
+                  Choose at least one channel.
+                </p>
+              ) : null}
+            </fieldset>
+            {detail.isPending && brandId ? <Loading label="Loading the brand…" /> : null}
+            {detail.error ? <ErrorNote error={detail.error} onRetry={() => void detail.refetch()} /> : null}
+            <DirectionFields brandId={brandId} design={design} channels={ALL_CHANNELS.filter((channel) => channels.includes(channel))} format={format} value={direction} onChange={setDirection} disabled={busy} hideNotes />
+          </div>
         </details>
 
         {touched && problems.length > 0 ? (

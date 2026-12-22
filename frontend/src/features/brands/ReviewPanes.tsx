@@ -7,6 +7,7 @@ import type { BrandDetail, DesignIssue, DesignSystem, Readiness } from "../../ap
 import { Button, ErrorNote, Field, TextInput } from "../../ui";
 import { useBundledFonts, useDesignValidation } from "./api";
 import { DesignEditor, DesignIssues } from "./DesignEditor";
+import type { DesignSectionKey } from "./DesignEditor";
 import type { Draft } from "./model";
 import { splitIssues } from "./model";
 import { PreviewPanel } from "./PreviewPanel";
@@ -19,19 +20,23 @@ type DesignPaneProps = {
   /** Validate and preview need the editor role. */
   canCheck: boolean;
   sourceTitle: (id: string | undefined) => string;
+  /** Only these design sections (Brand settings). */
+  only?: DesignSectionKey[];
+  /** The preview renders again by itself after each change. */
+  live?: boolean;
 };
 
-export function DesignPane({ brand, draft, onChange, disabled = false, canCheck, sourceTitle }: DesignPaneProps) {
+export function DesignPane({ brand, draft, onChange, disabled = false, canCheck, sourceTitle, only, live = false }: DesignPaneProps) {
   const bundled = useBundledFonts();
   const validation = useDesignValidation(brand.id, draft.design, canCheck);
   const suggestions = [...new Set([...(bundled.data?.items ?? []).map((font) => font.family), ...brand.fonts.map((font) => font.family)])];
   return (
     <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start">
-      <DesignEditor draft={draft} onChange={onChange} disabled={disabled} sourceTitle={sourceTitle} familySuggestions={suggestions} unmapped={draft.unmapped} />
+      <DesignEditor draft={draft} onChange={onChange} disabled={disabled} sourceTitle={sourceTitle} familySuggestions={suggestions} unmapped={draft.unmapped} only={only} />
       {canCheck ? (
         <div className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
           <DesignIssues issues={validation.issues} pending={validation.pending} error={validation.error} onRetry={() => void validation.refetch()} draft={draft} />
-          <PreviewPanel brandId={brand.id} design={draft.design} />
+          <PreviewPanel brandId={brand.id} design={draft.design} live={live} />
         </div>
       ) : null}
     </div>

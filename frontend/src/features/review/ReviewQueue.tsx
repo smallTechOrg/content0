@@ -205,7 +205,9 @@ export function ReviewQueue() {
         </div>
       </div>
 
-      <div className="grid min-w-0 grid-cols-2 gap-2 md:grid-cols-4" data-testid="queue-filters">
+      <details className="min-w-0" open={Boolean(brandId || channel || author || status !== "in_review")} data-testid="queue-filters-toggle">
+      <summary className="cursor-pointer text-sm font-medium text-slate-700">Filter{brandId || channel || author || status !== "in_review" ? " (on)" : ""}</summary>
+      <div className="mt-2 grid min-w-0 grid-cols-2 gap-2 md:grid-cols-4" data-testid="queue-filters">
         <Select aria-label="Status" data-testid="queue-filter-status" value={status} onChange={(event) => setFilter("status", event.target.value === "in_review" ? "" : event.target.value)}>
           {STATUSES.map((item) => (
             <option key={item.key} value={item.key}>
@@ -238,6 +240,7 @@ export function ReviewQueue() {
           ))}
         </Select>
       </div>
+      </details>
 
       {selectable && items.length > 0 ? (
         <div className="flex min-w-0 flex-wrap items-center gap-2" data-testid="bulk-bar">
@@ -289,7 +292,14 @@ export function ReviewQueue() {
           <EmptyState
             testId="queue-empty"
             title={status === "in_review" ? "Nothing waits for review" : "No post has changes requested"}
-            text={status === "in_review" ? "Posts submitted for review appear here, the oldest first." : "Posts sent back with a comment appear here until they are submitted again."}
+            text={status === "in_review" ? "When someone submits a post for review it shows up here, the oldest first." : "Posts sent back with a comment appear here until they are submitted again."}
+            action={
+              status === "in_review" ? (
+                <Link to="/create" data-testid="queue-empty-create" className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
+                  Create a post
+                </Link>
+              ) : undefined
+            }
           />
         )
       ) : (

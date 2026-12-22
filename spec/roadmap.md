@@ -373,7 +373,27 @@ as published" (the pack itself is real since Phase 1).
 
 ---
 
-### Phase 3: Zer0 wiring
+### Phase 3 (revised 2026-12-22): simpler UX, creative video, Zer0 wiring, staging
+
+**Why revised.** Owner feedback on 2026-12-22 (vision.md › Phase 3, A140 on): the product felt over-engineered;
+setting a brand up by hand is not realistic, so brand details should come from Figma and other connections, and
+the creative side (animation video) matters most. Nothing is removed; steps are cut. This phase absorbs the
+Zer0 wiring planned below, Figma styles (formerly P5-B), the cross-repo work in zer0 and infra (formerly Phase 5)
+and the deploy files, so the owner can test on staging signed in through the real Zer0.
+
+| Slice | Repo | Builds |
+|---|---|---|
+| **P3-A Simpler UX** | content0 | Navigation with five primary items and "More"; import-first quick start (Figma, Google, website, upload, paste); Brand settings with sections, in-place editing, live preview and one save bar; create screen as one prompt box with format chips and optional creative direction; plain labels; one primary action per screen; post page reordered (A140-A145). `scripts/screens.py` screenshots every page. |
+| **P3-B Creative video** | content0 | Motion tokens in the design system; brand motion written by code (count-up numbers, growing bars, popping dots, staggered steps, scene transitions); "Make a video" from any image or carousel post; prompt to custom looping animation constrained to the brand with render checks and self-repair; video editor (scenes, text, duration, order, speed, three variants, live preview, export per platform size, poster). Contact sheet for the smallTech fixture; live LLM test. |
+| **P3-C Zer0 wiring** | content0 | Sign-in through Zer0 (OIDC code + PKCE), tenant and role from identity; `POST /mcp` with identity verification and role checks; token exchange client (person and background subjects); Google Drive/Docs and Figma providers behind the existing provider interfaces; fakes for issuer, JWKS, token endpoint and Figma API. |
+| **P3-D zer0** | zer0 (PR) | content0 in the registry; Figma as a lendable connection (`audience=figma`, `figma:read`, admin-stored personal access token); content0 → google link with `google:drive.read`. |
+| **P3-E CI, infra, staging** | content0, infra (PR) | Dockerfile (Chromium, ffmpeg, bundled fonts), CI with Postgres, deploy workflow; content0 in `ai-agent-boilerplate0` (service, secrets, database, bucket, queue, tick). Go-live steps below. |
+
+**Gate per slice:** `uv run ruff check .`, `uv run pytest -q` (temp database), frontend typecheck, lint and build,
+`alembic upgrade head` on a temp database. At the end: `uv run pytest -m live`, the e2e journey and
+`scripts/boot_check.py`.
+
+### Phase 3 (original plan, kept for reference): Zer0 wiring
 
 **Goal.** content0 is a Zer0 agent: sign-in only through Zer0, tenant and role from the verified identity, MCP
 tools for Slack and Claude, Drive and Figma borrowed through token exchange, company activity in planning.

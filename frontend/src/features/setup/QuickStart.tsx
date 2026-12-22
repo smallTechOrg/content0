@@ -11,19 +11,30 @@ import { ApiError } from "../../api/client";
 import type { BrandDetail, Proposal, Source } from "../../api/types";
 import { keys } from "../../app/query";
 import { setCurrentBrandId, useSession } from "../../app/session";
-import { Badge, Button, ErrorNote, Field, Tabs, TextArea, TextInput, useToast } from "../../ui";
-import type { TabItem } from "../../ui";
+import type { ConnState } from "../../api/types";
+import { Badge, Button, ErrorNote, Field, TextArea, TextInput, useToast } from "../../ui";
 import { brandApi, useSourceTitles } from "../brands/api";
 import { ExtractPanel } from "../brands/ExtractPanel";
 import { defaultProfile, words } from "../brands/model";
 import { PreviewPanel } from "../brands/PreviewPanel";
 
-type SourceTab = "website" | "upload" | "paste";
-const SOURCE_TABS: TabItem<SourceTab>[] = [
-  { key: "website", label: "Website" },
-  { key: "upload", label: "Upload" },
-  { key: "paste", label: "Paste" },
+type SourceTab = "figma" | "google" | "website" | "upload" | "paste";
+type SourceCard = { key: SourceTab; label: string; text: string; target?: "figma" | "google" };
+const SOURCE_CARDS: SourceCard[] = [
+  { key: "figma", label: "Figma file", text: "Colours, text styles, logos and frames from your design file.", target: "figma" },
+  { key: "google", label: "Google Doc or Drive", text: "Brand guidelines or a strategy document.", target: "google" },
+  { key: "website", label: "Website", text: "Your site's words, colours and fonts." },
+  { key: "upload", label: "Upload a file", text: "A guidelines PDF, TXT or MD." },
+  { key: "paste", label: "Paste text", text: "An about page or a few lines on how you sound." },
 ];
+
+function looksLikeFigma(text: string): boolean {
+  return /^https:\/\/([\w-]+\.)?figma\.com\/(file|design|board|proto)\/[A-Za-z0-9]+/i.test(text.trim());
+}
+
+function looksLikeGoogle(text: string): boolean {
+  return /^https:\/\/(docs|drive)\.google\.com\//i.test(text.trim());
+}
 
 function looksLikeLink(text: string): boolean {
   return /^https?:\/\/\S+\.\S+/i.test(text.trim());
@@ -32,12 +43,16 @@ function looksLikeLink(text: string): boolean {
 const starterQuery = { queryKey: ["design-system", "starter"], queryFn: brandApi.starter, staleTime: Infinity };
 
 export function QuickStart() {
-  const { can } = useSession();
+  const { can, session } = useSession();
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
   const [name, setName] = useState("");
-  const [tab, setTab] = useState<SourceTab>("website");
+  const conn = (target: "figma" | "google" | undefined): ConnState | undefined => (target ? session?.connections[target] : undefined);
+  const [tab, setTab] = useState<SourceTab>(() =>
+    session?.connections.figma.state === "connected" ? "figma" : session?.connections.google.state === "connected" ? "google" : "website",
+  );
+  const [link, setLink] = useState("");
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -48,8 +63,26 @@ export function QuickStart() {
   const editor = can("editor");
   const admin = can("admin");
 
-  const sourceReady = tab === "website" ? looksLikeLink(url) : tab === "upload" ? file !== null : text.trim().length > 0;
-  const missing = !trimmed ? "Give the brand a name." : !sourceReady ? (tab === "website" ? "Write the address of your website, starting with https://" : tab === "upload" ? "Choose a document to upload." : "Paste some text about your brand.") : "";
+  const card: SourceCard = SOURCE_CARDS.find((item) => item.key === tab) ?? { key: "website", label: "Website", text: "" };
+  const cardState = conn(card.target);
+  const connected = !card.target || cardState?.state === "connected";
+  const sourceReady =
+    tab === "figma" ? looksLikeFigma(link) : tab === "google" ? looksLikeGoogle(link) : tab === "website" ? looksLikeLink(url) : tab === "upload" ? file !== null : text.trim().length > 0;
+  const missing = !trimmed
+    ? "Give the brand a name."
+    : !connected
+      ? `${card.label} needs a Zer0 connection first, or pick another source.`
+      : !sourceReady
+        ? tab === "figma"
+          ? "Paste the link of your Figma file (https://www.figma.com/design/…)."
+          : tab === "google"
+            ? "Paste the link of the Google Doc or Drive file."
+            : tab === "website"
+              ? "Write the address of your website, starting with https://"
+              : tab === "upload"
+                ? "Choose a document to upload."
+                : "Paste some text about your brand."
+        : "";
 
   async function brand(): Promise<BrandDetail> {
     if (made.current && made.current.name === trimmed) return made.current.brand;
@@ -66,13 +99,15 @@ export function QuickStart() {
       const created = await brand();
       setPhase("Adding your source…");
       let source: Source;
-      if (tab === "website") source = await brandApi.addSource(created.id, { kind: "website", url: url.trim() });
+      if (tab === "figma") source = await brandApi.addSource(created.id, { kind: "figma", url: link.trim() });
+      else if (tab === "google") source = await brandApi.addSource(created.id, { kind: "google_doc", url: link.trim() });
+      else if (tab === "website") source = await brandApi.addSource(created.id, { kind: "website", url: url.trim() });
       else if (tab === "upload" && file) source = await brandApi.uploadSource(created.id, file);
       else source = await brandApi.addSource(created.id, { kind: "paste", title: "About the brand", text });
       if (source.status === "failed" || source.status === "needs_connection") {
-        throw new ApiError(422, "source_unreadable", `Your source could not be read${source.error ? `: ${source.error}` : "."}`, "Try another address, upload a document, or paste the text instead.");
+        throw new ApiError(422, "source_unreadable", `Your source could not be read${source.error ? `: ${source.error}` : "."}`, "Try another link, upload a document, or paste the text instead.");
       }
-      setPhase("Starting the extraction…");
+      setPhase("Reading your source…");
       const started = await brandApi.extract(created.id);
       return { brand: created, jobId: started.job_id };
     },
@@ -100,11 +135,11 @@ export function QuickStart() {
   const error = build.error ?? defaults.error;
 
   return (
-    <div data-testid="quickstart" className="mx-auto min-w-0 max-w-2xl space-y-5">
+    <div data-testid="quickstart" className="mx-auto min-w-0 max-w-3xl space-y-5">
       <div className="min-w-0">
         <p className="text-sm font-medium text-slate-500">Set up a brand</p>
-        <h1 className="mt-0.5 text-xl font-semibold text-slate-900">Quick start</h1>
-        <p className="mt-1 max-w-prose text-sm text-slate-600">Name your brand and point us at one thing that describes it. The agent reads it and proposes your voice, colours and fonts; you look it over and save. Anything it cannot find starts from sensible defaults.</p>
+        <h1 className="mt-0.5 text-xl font-semibold text-slate-900">Import your brand</h1>
+        <p className="mt-1 max-w-prose text-sm text-slate-600">Point us at your design file, guidelines or website. The agent reads it and proposes your voice, colours, fonts and logos; you look it over and save. Anything it cannot find starts from sensible defaults.</p>
       </div>
 
       <form
@@ -118,40 +153,86 @@ export function QuickStart() {
           {(id) => <TextInput id={id} data-testid="quickstart-name" value={name} maxLength={80} autoComplete="off" placeholder="Your brand" disabled={busy} onChange={(event) => setName(event.target.value)} />}
         </Field>
 
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-800">Add a source</p>
-          <p className="mt-0.5 text-sm text-slate-600">Your website, brand guidelines or an about page. One is enough; you can add more later.</p>
-          <div className="mt-2 min-w-0">
-            <Tabs tabs={SOURCE_TABS} active={tab} onChange={setTab} testIdPrefix="quickstart-tab" label="Kinds of source" />
-            <div className="mt-3 min-w-0">
-              {tab === "website" ? (
-                <Field label="Website address" hint="The start page and up to 8 more pages of the same site are read." error={url && !looksLikeLink(url) ? "Write the full address, starting with https://" : undefined}>
-                  {(id) => <TextInput id={id} type="url" inputMode="url" data-testid="quickstart-url" value={url} placeholder="https://example.com" disabled={busy} onChange={(event) => setUrl(event.target.value)} />}
-                </Field>
-              ) : null}
-              {tab === "upload" ? (
-                <Field label="A document" hint="PDF, TXT or MD, up to 20 MB.">
-                  {(id) => (
-                    <input
-                      id={id}
-                      type="file"
-                      accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
-                      data-testid="quickstart-file"
-                      disabled={busy}
-                      className="block w-full min-w-0 max-w-full text-sm text-slate-700 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium"
-                      onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                    />
-                  )}
-                </Field>
-              ) : null}
-              {tab === "paste" ? (
-                <Field label="Text" hint="Paste your guidelines, strategy or about page.">
-                  {(id) => <TextArea id={id} data-testid="quickstart-text" rows={7} value={text} disabled={busy} placeholder="Who you are, who you serve, how you sound, your colours and fonts…" onChange={(event) => setText(event.target.value)} />}
-                </Field>
-              ) : null}
-            </div>
+        <fieldset className="min-w-0">
+          <legend className="text-sm font-medium text-slate-800">Where should we read your brand from?</legend>
+          <p className="mt-0.5 text-sm text-slate-600">One source is enough. You can add more and edit everything later in Brand settings.</p>
+          <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label="Kinds of source">
+            {SOURCE_CARDS.map((item) => {
+              const state = conn(item.target);
+              const active = tab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-testid={`quickstart-tab-${item.key}`}
+                  data-state={item.target ? (state?.state ?? "not_connected") : "ready"}
+                  disabled={busy}
+                  onClick={() => setTab(item.key)}
+                  className={`min-w-0 rounded-lg border p-3 text-left transition ${active ? "border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600" : "border-slate-200 bg-white hover:border-slate-400"}`}
+                >
+                  <span className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-sm font-semibold text-slate-900">{item.label}</span>
+                    {item.target ? <Badge tone={state?.state === "connected" ? "success" : "neutral"}>{state?.state === "connected" ? "Connected" : "Through Zer0"}</Badge> : null}
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-600">{item.text}</span>
+                </button>
+              );
+            })}
           </div>
-        </div>
+          <div className="mt-4 min-w-0">
+            {card.target && !connected ? (
+              <div data-testid="quickstart-needs-connection" className="min-w-0 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="font-medium">{card.target === "figma" ? "Figma" : "Google Drive"} is not connected for this workspace.</p>
+                <p className="mt-0.5">{cardState?.reason || "Connections come through Zer0."}</p>
+                <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                  {cardState?.action_url ? (
+                    <a href={cardState.action_url} target="_blank" rel="noreferrer" data-testid="quickstart-connect" className="font-medium text-indigo-700 underline">
+                      Connect through Zer0
+                    </a>
+                  ) : null}
+                  <button type="button" className="font-medium text-indigo-700 underline" onClick={() => setTab("upload")}>
+                    Upload a file instead
+                  </button>
+                  <button type="button" className="font-medium text-indigo-700 underline" onClick={() => setTab("paste")}>
+                    Paste text instead
+                  </button>
+                </p>
+              </div>
+            ) : null}
+            {card.target && connected ? (
+              <Field label={tab === "figma" ? "Figma file link" : "Google Doc or Drive link"} hint={tab === "figma" ? "We read colour and text styles, variables, logos and frames." : "Docs, PDFs and text files in Drive can be read."}>
+                {(id) => <TextInput id={id} type="url" inputMode="url" data-testid="quickstart-link" value={link} placeholder={tab === "figma" ? "https://www.figma.com/design/…" : "https://docs.google.com/document/d/…"} disabled={busy} onChange={(event) => setLink(event.target.value)} />}
+              </Field>
+            ) : null}
+            {tab === "website" ? (
+              <Field label="Website address" hint="The start page and up to 8 more pages of the same site are read." error={url && !looksLikeLink(url) ? "Write the full address, starting with https://" : undefined}>
+                {(id) => <TextInput id={id} type="url" inputMode="url" data-testid="quickstart-url" value={url} placeholder="https://example.com" disabled={busy} onChange={(event) => setUrl(event.target.value)} />}
+              </Field>
+            ) : null}
+            {tab === "upload" ? (
+              <Field label="A document" hint="PDF, TXT or MD, up to 20 MB.">
+                {(id) => (
+                  <input
+                    id={id}
+                    type="file"
+                    accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
+                    data-testid="quickstart-file"
+                    disabled={busy}
+                    className="block w-full min-w-0 max-w-full text-sm text-slate-700 file:mr-3 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium"
+                    onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                  />
+                )}
+              </Field>
+            ) : null}
+            {tab === "paste" ? (
+              <Field label="Text" hint="Paste your guidelines, strategy or about page.">
+                {(id) => <TextArea id={id} data-testid="quickstart-text" rows={7} value={text} disabled={busy} placeholder="Who you are, who you serve, how you sound, your colours and fonts…" onChange={(event) => setText(event.target.value)} />}
+              </Field>
+            ) : null}
+          </div>
+        </fieldset>
 
         {error ? <ErrorNote error={error} testId="quickstart-error" /> : null}
         {phase ? (
@@ -181,11 +262,12 @@ export function QuickStart() {
         {!trimmed ? <p className="text-xs text-slate-500">No material at hand? Name the brand and choose “Start with defaults”: neutral colours, a bundled font and every size, ready for posts.</p> : null}
       </form>
 
-      <p className="text-sm text-slate-600">
-        Want to add several sources, edit every field and upload fonts and logos first?{" "}
-        <Link to="/setup?advanced=1" data-testid="setup-advanced" className="font-medium text-indigo-700 hover:underline">
-          Advanced setup
-        </Link>
+      <p className="text-xs text-slate-500">
+        Prefer to fill in every field yourself? Start with defaults, then open Brand settings. The{" "}
+        <Link to="/setup?advanced=1" data-testid="setup-advanced" className="text-indigo-700 hover:underline">
+          step-by-step setup
+        </Link>{" "}
+        is still there too.
       </p>
     </div>
   );

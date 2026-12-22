@@ -1,34 +1,29 @@
-// The brand page (/brands/:id): Profile, Design system, Sources, Fonts and logos, Versions (spec/ui.md).
+// Brand settings (/brands/:id): import and sources, voice, colours, fonts, logos, layout, rules, versions and
+// learned notes, each edited in place with a live preview; one save bar for every change (Phase 3, P3-A).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { describeError } from "../../api/client";
 import type { BrandDetail, BrandVersionSummary, Proposal, SaveVersionRequest } from "../../api/types";
 import { keys } from "../../app/query";
 import { useSession } from "../../app/session";
-import { Badge, Button, ConfirmDialog, EmptyState, ErrorNote, Spinner, Tabs, TextInput, useToast } from "../../ui";
-import type { TabItem } from "../../ui";
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorNote, Spinner, TextInput, useToast } from "../../ui";
 import { brandApi, useBrand, useDesignValidation, useSources, useSourceTitles, useVersions } from "./api";
 import { DesignEditor } from "./DesignEditor";
+import type { DesignSectionKey } from "./DesignEditor";
 import { ExtractPanel } from "./ExtractPanel";
 import { FontsLogos, ReadinessList } from "./FontsLogos";
 import type { Draft } from "./model";
 import { BrandMemory } from "./memory";
 import { cleanDesign, cleanProfile, draftChanged, formatWhen, makeDraft } from "./model";
 import { ProfileEditor } from "./ProfileEditor";
+import { PreviewPanel } from "./PreviewPanel";
 import { ProposalDiff } from "./ProposalDiff";
 import { DesignPane, SaveForm } from "./ReviewPanes";
 import { SourcesPanel, usableSources } from "./SourcesPanel";
 
-type TabKey = "profile" | "design" | "sources" | "fonts" | "versions";
-const TABS: TabItem<TabKey>[] = [
-  { key: "profile", label: "Profile" },
-  { key: "design", label: "Design system" },
-  { key: "sources", label: "Sources" },
-  { key: "fonts", label: "Fonts and logos" },
-  { key: "versions", label: "Versions" },
-];
 
 function Loading({ text }: { text: string }) {
   return (
@@ -276,7 +271,29 @@ function VersionsTab({ brand }: { brand: BrandDetail }) {
   );
 }
 
-// --- the page -----------------------------------------------------------------------------------------
+// --- the page: Brand settings ---------------------------------------------------------------------------
+
+type SectionKey = "import" | "voice" | "colours" | "fonts" | "logos" | "layout" | "rules" | "versions" | "notes";
+const SECTIONS: { key: SectionKey; label: string; hint: string }[] = [
+  { key: "import", label: "Import and sources", hint: "Where the brand comes from. Add a Figma file, a document or your website, then refresh." },
+  { key: "voice", label: "Voice and profile", hint: "How the brand sounds, who it talks to and what it posts about." },
+  { key: "colours", label: "Colours", hint: "The palette and which colour plays which role in each look." },
+  { key: "fonts", label: "Fonts", hint: "The font families and how each kind of text is set." },
+  { key: "logos", label: "Logos", hint: "One logo for light grounds and one for dark grounds." },
+  { key: "layout", label: "Layout and sizes", hint: "Image sizes, margins, the parts of an image and the allowed visuals." },
+  { key: "rules", label: "Rules and checks", hint: "Rules for the words on an image and the brand checks every image must pass." },
+  { key: "versions", label: "Versions", hint: "Every save is a version you can look at or restore." },
+  { key: "notes", label: "Learned notes", hint: "What the agent learned from approvals and edits." },
+];
+/** Links from before Phase 3 (`?tab=`) still land on the right section. */
+const LEGACY: Record<string, SectionKey> = { profile: "voice", design: "colours", sources: "import", fonts: "fonts", versions: "versions" };
+const DESIGN_ONLY: Partial<Record<SectionKey, DesignSectionKey[]>> = {
+  colours: ["colours", "modes"],
+  fonts: ["type"],
+  layout: ["sizes", "margins", "anatomy", "visuals"],
+  rules: ["copy", "checks", "unmapped"],
+};
+const EDITABLE = new Set<SectionKey>(["voice", "colours", "fonts", "layout", "rules"]);
 
 function BrandBody({ brand }: { brand: BrandDetail }) {
   const { can } = useSession();
@@ -284,15 +301,15 @@ function BrandBody({ brand }: { brand: BrandDetail }) {
   const toast = useToast();
   const sourceTitle = useSourceTitles(brand.id);
   const [params, setParams] = useSearchParams();
-  const requested = params.get("tab");
-  const tab: TabKey = TABS.some((item) => item.key === requested) ? (requested as TabKey) : "profile";
+  const requested = params.get("section") ?? params.get("tab") ?? "";
+  const section: SectionKey = SECTIONS.some((item) => item.key === requested) ? (requested as SectionKey) : (LEGACY[requested] ?? (brand.version === null ? "import" : "voice"));
   const admin = can("admin");
   const canCheck = can("editor");
 
   const [draft, setDraft] = useState<Draft | null>(() => (brand.profile && brand.design_system ? makeDraft(brand.profile, brand.design_system, brand.provenance, "version") : null));
-  const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
-  const validation = useDesignValidation(brand.id, draft?.design, canCheck && editing);
+  const changed = draft ? draftChanged(draft) : false;
+  const validation = useDesignValidation(brand.id, draft?.design, canCheck && changed);
 
   const save = useMutation({
     mutationFn: (current: Draft) =>
@@ -309,109 +326,118 @@ function BrandBody({ brand }: { brand: BrandDetail }) {
       toast.show("Brand saved", "success");
     },
   });
-  const cancelEdit = () => {
+  const discard = () => {
     if (brand.profile && brand.design_system) setDraft(makeDraft(brand.profile, brand.design_system, brand.provenance, "version"));
-    setEditing(false);
     save.reset();
   };
-  const changed = draft ? draftChanged(draft) : false;
+  const go = (key: SectionKey) => setParams({ section: key }, { replace: true });
+  const info = SECTIONS.find((item) => item.key === section) ?? { key: section, label: "", hint: "" };
 
   const noVersion = (
     <EmptyState
       testId="brand-no-version"
       title="Nothing is saved for this brand yet"
-      text="Finish the setup to give it a profile and a design system."
+      text="Import it from a Figma file, a document or your website, or start with defaults and edit it here."
       action={
-        <Link to={`/setup/${brand.id}`} data-testid="brand-continue-setup" className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
-          Continue the setup
+        <Link to="/setup" data-testid="brand-continue-setup" className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
+          Import the brand
         </Link>
       }
     />
   );
-  const editBar = draft ? (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2">
-      <p className="min-w-0 text-sm text-slate-600">
-        {editing ? (changed ? "You have changes that are not saved." : "Editing. Change anything, then save it as a new version.") : admin ? "Read-only. Choose Edit to change it." : "Read-only. Only admins change a brand."}
-      </p>
-      {admin ? (
-        editing ? (
-          <Button variant="secondary" size="sm" data-testid="brand-edit-cancel" onClick={cancelEdit}>
-            {changed ? "Discard changes" : "Stop editing"}
-          </Button>
-        ) : (
-          <Button size="sm" data-testid="brand-edit" onClick={() => setEditing(true)}>
-            Edit
-          </Button>
-        )
-      ) : null}
-    </div>
-  ) : null;
-  const saveForm =
-    draft && editing ? (
-      <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
-        <SaveForm note={note} onNote={setNote} onSave={() => save.mutate(draft)} saving={save.isPending} error={save.error} canSave={admin} readiness={validation.readiness} label="Save as new version" draft={draft} />
+
+  let body: ReactNode = null;
+  if (section === "import") body = <SourcesTab brand={brand} />;
+  else if (section === "versions") body = <VersionsTab brand={brand} />;
+  else if (section === "notes") body = <BrandMemory brand={brand} />;
+  else if (!draft) body = noVersion;
+  else if (section === "voice") body = <ProfileEditor draft={draft} disabled={!admin} sourceTitle={sourceTitle} onChange={(profile) => setDraft({ ...draft, profile })} />;
+  else if (section === "logos")
+    body = (
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start">
+        <FontsLogos brand={brand} design={brand.design_system} part="logos" />
+        {canCheck ? <PreviewPanel brandId={brand.id} design={draft.design} live /> : null}
       </div>
-    ) : null;
+    );
+  else
+    body = (
+      <div className="min-w-0 space-y-4">
+        <DesignPane brand={brand} draft={draft} disabled={!admin} canCheck={canCheck} sourceTitle={sourceTitle} only={DESIGN_ONLY[section]} live onChange={(design) => setDraft({ ...draft, design })} />
+        {section === "fonts" ? <FontsLogos brand={brand} design={brand.design_system} part="fonts" /> : null}
+      </div>
+    );
 
   return (
     <div data-testid="brand-page" className="mx-auto min-w-0 max-w-6xl space-y-4">
-      <header className="min-w-0 space-y-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="min-w-0 break-words text-xl font-semibold text-slate-900" data-testid="brand-title">
-            {brand.name}
-          </h1>
-          <Badge tone={brand.version === null ? "warning" : "info"} data-testid="brand-version">
-            {brand.version === null ? "No version yet" : `Version ${brand.version}`}
-          </Badge>
-          <Badge tone={brand.readiness.ready ? "success" : "warning"} data-testid="brand-readiness">
-            {brand.readiness.ready ? "Ready for posts" : "Not ready for posts"}
-          </Badge>
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <p className="text-sm font-medium text-slate-500">Brand settings</p>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h1 className="min-w-0 break-words text-xl font-semibold text-slate-900" data-testid="brand-title">
+              {brand.name}
+            </h1>
+            <Badge tone={brand.version === null ? "warning" : "info"} data-testid="brand-version">
+              {brand.version === null ? "No version yet" : `Version ${brand.version}`}
+            </Badge>
+            <Badge tone={brand.readiness.ready ? "success" : "warning"} data-testid="brand-readiness">
+              {brand.readiness.ready ? "Ready for posts" : "Not ready for posts"}
+            </Badge>
+          </div>
         </div>
-        {brand.readiness.ready ? null : (
-          <details className="min-w-0 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm" open={brand.version !== null}>
-            <summary className="cursor-pointer font-medium text-amber-900">What is missing</summary>
-            <div className="mt-2">
-              <ReadinessList readiness={brand.readiness} />
-              {brand.version === null ? (
-                <p className="mt-2 text-sm text-slate-700">
-                  <Link to={`/setup/${brand.id}`} className="font-medium text-indigo-700 hover:underline">
-                    Continue the setup
-                  </Link>
-                </p>
-              ) : null}
-            </div>
-          </details>
+        {brand.version === null ? (
+          <Link to="/setup" data-testid="brand-primary" className="shrink-0 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
+            Import the brand
+          </Link>
+        ) : (
+          <Button data-testid="brand-primary" className="shrink-0" variant={section === "import" ? "secondary" : "primary"} onClick={() => go("import")}>
+            Refresh from a source
+          </Button>
         )}
       </header>
-      <Tabs tabs={TABS} active={tab} onChange={(key) => setParams(key === "profile" ? {} : { tab: key }, { replace: true })} testIdPrefix="brand-tab" label="Brand sections" />
-      <div className="min-w-0" data-testid={`brand-panel-${tab}`}>
-        {tab === "profile" ? (
-          draft ? (
-            <div className="min-w-0 space-y-4">
-              {editBar}
-              <ProfileEditor draft={draft} disabled={!editing} sourceTitle={sourceTitle} onChange={(profile) => setDraft({ ...draft, profile })} />
-              {saveForm}
-            </div>
-          ) : (
-            noVersion
-          )
-        ) : null}
-        {tab === "design" ? (
-          draft ? (
-            <div className="min-w-0 space-y-4">
-              {editBar}
-              <DesignPane brand={brand} draft={draft} disabled={!editing} canCheck={canCheck} sourceTitle={sourceTitle} onChange={(design) => setDraft({ ...draft, design })} />
-              {saveForm}
-            </div>
-          ) : (
-            noVersion
-          )
-        ) : null}
-        {tab === "sources" ? <SourcesTab brand={brand} /> : null}
-        {tab === "fonts" ? <FontsLogos brand={brand} design={brand.design_system} /> : null}
-        {tab === "versions" ? <VersionsTab brand={brand} /> : null}
+      {brand.readiness.ready ? null : (
+        <details className="min-w-0 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm" open={brand.version !== null}>
+          <summary className="cursor-pointer font-medium text-amber-900">What is missing</summary>
+          <div className="mt-2">
+            <ReadinessList readiness={brand.readiness} />
+          </div>
+        </details>
+      )}
+
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
+        <nav aria-label="Brand settings sections" className="flex min-w-0 flex-wrap gap-1 lg:sticky lg:top-16 lg:flex-col">
+          {SECTIONS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              data-testid={`brand-tab-${item.key}`}
+              aria-current={item.key === section ? "page" : undefined}
+              onClick={() => go(item.key)}
+              className={`rounded-md px-3 py-1.5 text-left text-sm font-medium ${item.key === section ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className="min-w-0 space-y-4" data-testid={`brand-panel-${section}`}>
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-slate-900">{info.label}</h2>
+            <p className="text-sm text-slate-600">
+              {info.hint} {EDITABLE.has(section) ? (admin ? "Edit any field; the preview follows, and nothing is saved until you choose Save." : "Only admins change a brand.") : ""}
+            </p>
+          </div>
+          {body}
+        </div>
       </div>
-      <BrandMemory brand={brand} />
+
+      {draft && changed ? (
+        <div data-testid="brand-save-bar" className="sticky bottom-0 z-20 -mx-3 min-w-0 border-t border-slate-200 bg-white/95 px-3 py-3 shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur sm:-mx-6 sm:px-6">
+          <SaveForm note={note} onNote={setNote} onSave={() => save.mutate(draft)} saving={save.isPending} error={save.error} canSave={admin} readiness={validation.readiness} label="Save changes" draft={draft}>
+            <Button variant="secondary" data-testid="brand-edit-cancel" onClick={discard}>
+              Discard changes
+            </Button>
+          </SaveForm>
+        </div>
+      ) : null}
     </div>
   );
 }

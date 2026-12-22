@@ -161,6 +161,21 @@ marked where it applies with its number.
 - Assumed: [A60] Zer0 lends no social-network connections. The owner's decision overrides the brief's build-order line 5: the cross-repo work in zer0 is only the content0 registry entry and Figma as a lendable connection (infrastructure and deploy files unchanged).
 - Assumed: [A61] when a publisher is connected, a due publication on a channel whose account is set to "through the publisher" is handed to it once with a key that prevents double posting; in every other case it becomes "ready to post" for a person. A failed hand-off can be retried or switched to the pack.
 
+### Phase 3: simpler, import-first, creative video (owner feedback 2026-12-22)
+
+The owner: "It seems over engineered. Don't remove things but make things easier for the user to do things.
+Setting up a brand by hand is impossible ... Our focus should be on sourcing these details from Figma and other
+MCPs, and on the creative side, like making animation videos." Owner decisions: Figma is lent by Zer0 like
+GitHub and Google; testing is on a staging deploy signed in through the real Zer0; video gets animated brand
+posts, prompt to animation, and edit/remix.
+
+- Assumed: [A140] the navigation has five primary items (Create, Calendar, Review, Library, Brand); Properties, Performance and Connections sit under "More", which opens by itself when one of them is the current page.
+- Assumed: [A141] brand setup is import-first: the import screen offers five sources as cards (Figma file, Google Doc or Drive, website, upload, paste). Figma and Google show "Through Zer0" and, when not connected, the reason, "Connect through Zer0" when Zer0 gives an address, and one-click "Upload instead" / "Paste instead". The seven-step wizard stays reachable but is no longer offered as the main path.
+- Assumed: [A142] the brand page becomes "Brand settings": sections (import and sources, voice and profile, colours, fonts, logos, layout and sizes, rules and checks, versions, learned notes), fields editable in place by admins with no separate Edit mode, a live preview that renders again 1.2 s after the last change, and one sticky save bar that appears only when something changed. Old `?tab=` links land on the matching section.
+- Assumed: [A143] the create screen is one prompt box, format chips (agent picks, image, carousel, video) and an optional "creative direction" box (the direction's notes); channel, brand, visual, mode, sizes, labels, source and references are under "More options", whose summary line says what is set.
+- Assumed: [A144] each screen has one primary action at the top; secondary actions are outlined buttons; empty states say what to do next and link to it. Labels avoid internal words: "brand checks" not "preflight", "Plan the week" not "weekly batch", "Posting schedule" not "cadence", "Layout" not "anatomy", "Why it looks like this" not "plan".
+- Assumed: [A145] the post page shows what was made first (visual, captions), then what to do with it (review, pack), then how it was made (direction, plan, history).
+
 From the brief itself (not a new decision): Assumed: match the Zer0 stack's Python agents (Python, FastAPI,
 SQLAlchemy + Alembic, Postgres in production and SQLite on a laptop, a background job runner, LLM through
 router0).

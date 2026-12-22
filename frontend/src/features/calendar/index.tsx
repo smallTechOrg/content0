@@ -30,8 +30,8 @@ type TabKey = "calendar" | "batch" | "cadence" | "themes" | "settings";
 
 const TABS: TabItem<TabKey>[] = [
   { key: "calendar", label: "Calendar" },
-  { key: "batch", label: "Weekly batch" },
-  { key: "cadence", label: "Cadence" },
+  { key: "batch", label: "Plan the week" },
+  { key: "cadence", label: "Posting schedule" },
   { key: "themes", label: "Themes" },
   { key: "settings", label: "Settings" },
 ];
@@ -112,8 +112,8 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
             {rangeLabel}
           </h2>
           {admin ? (
-            <Button size="sm" className="ml-auto" data-testid="slot-add" onClick={() => setAdding(true)}>
-              Add slot
+            <Button size="sm" variant="secondary" className="ml-auto" data-testid="slot-add" onClick={() => setAdding(true)}>
+              Add a time slot
             </Button>
           ) : null}
         </div>
@@ -145,7 +145,7 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
               />
               {items.length === 0 ? (
                 <p className="mt-3 text-sm text-slate-600" data-testid="calendar-no-slots">
-                  No slots in these dates. {admin ? "Add a cadence rule to get slots every week, or add a slot by hand." : "An admin sets the cadence that makes slots."}
+                  Nothing is planned for these dates. {admin ? "Choose “Plan next week” and the agent proposes posts, or set your posting days under Posting schedule." : "An admin sets the posting schedule."}
                 </p>
               ) : null}
             </>
@@ -249,6 +249,11 @@ export default function CalendarPage() {
           <p className="text-xs text-slate-500" data-testid="calendar-timezone">
             Time zone: {timezone}
           </p>
+        ) : null}
+        {brands.length > 0 && params.get("tab") !== "batch" ? (
+          <Button className="ml-auto" data-testid="calendar-plan-week" onClick={() => setParam("tab", "batch")}>
+            Plan next week
+          </Button>
         ) : null}
       </div>
       {body}

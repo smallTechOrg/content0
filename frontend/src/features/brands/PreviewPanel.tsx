@@ -39,9 +39,16 @@ export function PreflightList({ report }: { report: PreflightReport }) {
   );
 }
 
-type Props = { brandId: string; design: DesignSystem; /** Render one sample as soon as the panel shows. */ autoRender?: boolean };
+type Props = {
+  brandId: string;
+  design: DesignSystem;
+  /** Render one sample as soon as the panel shows. */
+  autoRender?: boolean;
+  /** Render again by itself a moment after the design system changes (Brand settings). */
+  live?: boolean;
+};
 
-export function PreviewPanel({ brandId, design, autoRender = false }: Props) {
+export function PreviewPanel({ brandId, design, autoRender = false, live = false }: Props) {
   const modes = Object.keys(design.modes);
   const visuals = design.visuals.allowed.map((visual) => visual.type);
   const [visualChoice, setVisual] = useState("");
@@ -64,11 +71,24 @@ export function PreviewPanel({ brandId, design, autoRender = false }: Props) {
       mutate();
     }
   }, [autoRender, ready, mutate]);
+  // Live preview: one render 1.2 s after the last change (and after a choice of visual, mode or size).
+  const signature = live ? JSON.stringify([design, visual, mode, size]) : "";
+  const first = useRef(true);
+  useEffect(() => {
+    if (!live || !ready) return;
+    if (first.current) {
+      first.current = false;
+      mutate();
+      return;
+    }
+    const timer = window.setTimeout(() => mutate(), 1200);
+    return () => window.clearTimeout(timer);
+  }, [live, ready, signature, mutate]);
 
   return (
     <section data-testid="design-preview" className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
       <h3 className="text-base font-semibold text-slate-900">Preview</h3>
-      <p className="mt-0.5 text-sm text-slate-600">A sample image with the values on this page, before you save them. The text is placeholder text.</p>
+      <p className="mt-0.5 text-sm text-slate-600">{live ? "Updates as you edit. " : ""}A sample image with the values on this page, before you save them. The text is placeholder text.</p>
       <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-3">
         <Mini label="Visual">
           {(id) => (

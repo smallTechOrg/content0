@@ -34,7 +34,7 @@ export function ChecksList({ report }: { report: PreflightReport }) {
   return (
     <div className="min-w-0">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-slate-900">Checks</h3>
+        <h3 className="text-sm font-semibold text-slate-900">Brand checks</h3>
         <Badge tone={passed ? "success" : "danger"} data-testid="preflight-summary" data-passed={passed}>
           {passed ? "All checks passed" : failed === 1 ? "1 check failed" : failed === 0 ? "Checks did not pass" : `${failed} checks failed`}
         </Badge>
