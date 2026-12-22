@@ -8,6 +8,7 @@ import type { Channel, Format, PostList, PostStatus, PostSummary } from "../../a
 import { keys } from "../../app/query";
 import { useBrands, useSession } from "../../app/session";
 import { Badge, Button, EmptyState, ErrorNote, Select, Spinner, TextInput } from "../../ui";
+import { DueToday } from "../publish/DueToday";
 import { ALL_CHANNELS, ALL_FORMATS, ALL_STATUSES, channelName, CheckChip, formatName, formatWhen, linkButtonClass, Loading, StatusBadge, statusName } from "../posts/shared";
 
 const PAGE = 20;
@@ -43,6 +44,11 @@ function PostCard({ post }: { post: PostSummary }) {
           </p>
           <div className="mt-auto flex flex-wrap items-center gap-1.5">
             <StatusBadge status={post.status} testId="post-card-status" />
+            {post.uploaded ? (
+              <Badge tone="neutral" data-testid="card-uploaded">
+                Uploaded
+              </Badge>
+            ) : null}
             {post.preflight ? <CheckChip summary={post.preflight} testId="post-card-checks" /> : null}
             {post.flags_count > 0 ? (
               <Badge tone="warning" data-testid="post-card-flags">
@@ -129,6 +135,10 @@ export default function LibraryPage() {
             New post
           </Link>
         ) : null}
+      </div>
+
+      <div className="mt-4 min-w-0 empty:hidden">
+        <DueToday hideWhenEmpty />
       </div>
 
       <div className="mt-4 grid min-w-0 grid-cols-2 gap-2 md:grid-cols-5" data-testid="library-filters">

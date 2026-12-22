@@ -63,7 +63,8 @@ def test_transitions_outside_the_table_are_refused(alpha, wiring, jobs, client_a
         response = _move(api, post_id, target)
         assert response.status_code == 409, (post_id, target)
         assert response.json()["error"]["code"] == "conflict"
-    assert _move(api, draft.id, "published").status_code == 422
+    assert _move(api, draft.id, "published").status_code == 409     # Phase 4: a status, reached by publishing
+    assert _move(api, draft.id, "posted").status_code == 422
     assert _move(api, "po_missing", "in_review").status_code == 404
     assert post_row(alpha, draft.id).status == "draft" and post_row(alpha, draft.id).revision == 1
 

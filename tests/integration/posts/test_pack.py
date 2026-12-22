@@ -119,11 +119,14 @@ def test_notes_state_the_channel_limits_and_the_override_reason(alpha, wiring, j
 
     x, instagram = client_as(alpha).get(f"/api/posts/{seeded.id}/pack").json()["data"]["channels"]
 
-    assert x["notes"] == ["X allows 280 characters per post; this caption has 300.",
-                          f"Approved with a failed check: {reason}"]
-    assert instagram["notes"] == ["Instagram allows up to 30 hashtags per post; this caption has 31.",
+    assert x["notes"] == ["Shortened to fit X's 280 characters (the approved caption has 300). Check it reads "
+                          "well before posting.", f"Approved with a failed check: {reason}"]
+    assert instagram["notes"] == ["Instagram allows up to 30 hashtags per post; the pack keeps the first 30 of 31.",
                                   f"Approved with a failed check: {reason}"]
-    assert len(instagram["hashtags"]) == 31 and x["hashtags"] == []
+    # A191: the pack's caption is fitted; the approved one is kept beside it
+    assert len(x["caption"]) <= 280 and x["caption"].endswith("…") and x["approved_caption"] == "y" * 300
+    assert len(instagram["hashtags"]) == 30 and "#tag30" not in instagram["caption"]
+    assert instagram["approved_caption"] == many_tags and x["hashtags"] == []
 
 
 def test_channels_sharing_a_size_get_the_same_file(alpha, wiring, jobs, client_as):

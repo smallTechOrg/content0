@@ -19,7 +19,7 @@ from content0.tenancy.context import TenantContext
 
 FileKind = Literal[
     "logo", "font", "source_upload", "reference", "preview", "render_png", "render_html", "render_mp4",
-    "render_gif", "render_pdf", "llm_failure",
+    "render_gif", "render_pdf", "llm_failure", "upload",
 ]
 ADMIN_ONLY_KINDS: frozenset[str] = frozenset({"source_upload", "llm_failure"})
 _SIZED_MIMES = ("image/png", "image/jpeg", "image/gif", "image/webp")

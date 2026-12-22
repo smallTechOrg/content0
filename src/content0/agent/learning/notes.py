@@ -25,7 +25,7 @@ OPENINGS_DAYS = 30
 MAX_OPENINGS = 20               # "already used" lines handed to a prompt
 OPENING_CHARS = 140
 SCAN_POSTS = 40                 # newest approved posts read to pick examples and openings from
-APPROVED = "approved"           # Phase 4 adds "published" here
+APPROVED = ("approved", "scheduled", "published")   # Phase 4: scheduled and published posts count too
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 
@@ -54,7 +54,7 @@ def _approved_captions(ctx: TenantContext, brand_id: str, channels: list[str] | 
     """(channel, text) of the captions of the brand's newest approved posts, newest post first."""
     with tenant_session(ctx) as session:
         posts = select(Post.id, approved_time().label("at")).where(Post.brand_id == brand_id,
-                                                                   Post.status == APPROVED)
+                                                                   Post.status.in_(APPROVED))
         if since is not None:
             posts = posts.where(approved_time() >= since)
         rows = session.execute(posts.order_by(approved_time().desc(), Post.id).limit(SCAN_POSTS)).all()

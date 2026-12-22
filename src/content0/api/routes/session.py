@@ -53,7 +53,9 @@ def get_session(ctx: TenantContext = Depends(require_viewer)) -> JSONResponse:
         mode="dev" if ctx.source == "dev" else "zer0",
         llm_configured=settings.llm_configured,
         capabilities=Capabilities(video=video),
-        connections=Connections(google=connections.state(ctx, "google"), figma=connections.state(ctx, "figma")),
+        connections=Connections(google=connections.state(ctx, "google"), figma=connections.state(ctx, "figma"),
+                                publisher=deps.providers.publisher.state(ctx),
+                                performance=deps.providers.performance.state(ctx)),
         channels=[ChannelInfoView(key=key, label=CHANNELS[key].label, caption_limit=CHANNELS[key].caption_limit)
                   for key in CHANNEL_ORDER],
     ))

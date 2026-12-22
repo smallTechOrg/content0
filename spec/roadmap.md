@@ -486,7 +486,40 @@ post, approve as admin with the confirm card.
 
 ---
 
-### Phase 4: Publishing and performance
+### Phase 4 (revised 2026-12-22): ready-to-post pack, publishing, performance, clean-ups, ease of use
+
+**Why revised.** Owner direction of 2026-12-22 (vision.md › Phase 4, A190 on): keep every feature but make it easy
+for a solo founder: approve → see the pack → copy, post, paste the link; numbers by hand; plain words; one primary
+action per screen. The original plan below is kept for reference; this is what was built.
+
+| Slice | Builds |
+|---|---|
+| **P4-A Pack and publishing** | Migration `0004` (`channel_account`, `publication`, `metric_snapshot`, `calendar_slot.published_url`); post statuses `scheduled` and `published`; approval schedules a slot's post at the slot's time (A190); the pack's caption fitted per channel (A191); "Mark as published" with the live link per channel, undo, the link on the calendar slot (A192); published posts read-only (A193); schedule and unschedule by hand; "Due today" on Calendar and Library (A199); the due tick and the hand-off to the one `Publisher` with retries and the same key (A200); channel accounts under Connections (A201); `FakePublisher` stand-in in `tests/fakes/fake_publisher.py`; the "Coming in phase 4" stubs removed. |
+| **P4-U Upload content made elsewhere** (added 2026-12-22) | A person uploads finished content (one image; several images or a PDF as a carousel; an MP4) with caption, channels and an optional date or slot; it becomes a post that goes through the same review → approval → slot → pack → publish flow, with no re-render; the checks that apply (size or ratio per channel, caption and hashtag limits) shown as warnings. MCP tools `submit_post` and `attach_asset` (role-checked, assets as URLs or base64 within a size cap) so Claude can push content through Zer0. "Upload a post" next to Create, and drag-and-drop of files onto a calendar slot. |
+| **P4-L LinkedIn page publisher** (added 2026-12-22) | zer0 (PR #51 branch): the tenant's own LinkedIn app (client id and secret) in Zer0 admin, OAuth connect by a page admin, organisation pick, token refresh or 60-day expiry warning, token exchange `audience=linkedin` (identity.md C.7). content0: `LinkedInPagePublisher` behind `Publisher` (Images, Documents, Videos and Posts APIs, text only), "Publish to LinkedIn page" with a confirm step, scheduled posting at the slot time through the tick, plain errors, the page's recent posts into Properties, honest "not connected" state; tests against a fake LinkedIn and the fake Zer0 (A208-A210). |
+| **P4-C Clean-ups** | The seven deferred review findings (A130), the safe-margin failure with no logo place and a tight line height, gap ideas for brands with no pillars, the notifications bell, `--update-env-vars` in the deploy, a role change in Zer0 applying within a short window, Figma styles and components through their own endpoints. Each with a test. |
+
+**Parked (owner, 2026-12-22): P4-B performance and P4-D ease-of-use pass.** What was already built when the scope
+changed stays, tested, and is not extended: the `MetricsSource` protocol (= `PerformanceSource`) with its stand-in,
+numbers typed on a published post and pasted as CSV, `GET /api/performance` with per-channel totals, weeks, top
+posts and plain-word "what works", the learned "what works" notes and the weekly batch's performance weight
+(A194-A198), and a basic Performance screen. Not done: polish of the Performance screen, the counted before/after
+founder journey and the friction cuts it would find. The browser journey `--journey phase4` still runs the founder's
+path end to end as the Phase 4 e2e check.
+
+**Gate per slice:** `uv run ruff check src tests scripts`, `uv run pytest -q` (temp database), frontend typecheck,
+lint and build, `alembic upgrade head` on a temp database (`0004 (head)`). At the end: `uv run pytest -m live`,
+`uv run pytest -q --require-postgres`, `uv run python tests/e2e/ui_smoke.py --journey phase4` (no JS errors, no 390 px
+overflow) and `scripts/boot_check.py`.
+
+**How a person tests it.** Approve a post: its pack shows each channel's caption (fitted) and files, with "Mark as
+published". Copy the caption, post it yourself, paste the live link, press "Mark as published" for each channel: the
+post becomes "Published" in the library and on its calendar slot. On the post, type its numbers under "Results"; or
+paste a CSV on Performance. Performance shows per channel numbers, weeks, top posts and what works. A post made for
+a calendar slot is scheduled when approved and shows in "Due today" on its day. Connections says "No publisher is
+connected": the normal state.
+
+### Phase 4 (original plan, kept for reference): Publishing and performance
 
 **Goal.** Approved posts get scheduled, become "ready to post" at their time, and are marked as published with
 the live link by the person who posted them from the pack. One `Publisher` interface is in place for a

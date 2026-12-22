@@ -26,7 +26,7 @@ def nav_link(container, key: str):  # type: ignore[no-untyped-def]
     return container.get_by_test_id(f"nav-{key}")
 # Phase 2 screens show their placeholder (a stub page) until their slice replaces it with the real screen,
 # whose root carries data-testid "<key>-page" and the same heading (ui.md › Later phases).
-PHASE2_SCREENS = {"calendar", "review", "properties"}
+PHASE2_SCREENS = {"calendar", "review", "properties", "performance"}   # performance: Phase 4
 STUBS = {
     "calendar": ("Calendar", "Themes, cadence, slots and the weekly batch.", "Coming in phase 2"),
     "review": ("Review", "The review queue for the content head.", "Coming in phase 2"),

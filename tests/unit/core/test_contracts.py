@@ -185,7 +185,7 @@ def test_status_change_override_reason_is_ten_to_five_hundred_characters() -> No
     with pytest.raises(ValidationError):
         api.StatusChange.model_validate({"status": "approved", "override_reason": "ok"})
     with pytest.raises(ValidationError):
-        api.StatusChange.model_validate({"status": "published"})
+        api.StatusChange.model_validate({"status": "posted"})
 
 
 def test_profile_plan_provenance_and_bundle_round_trip() -> None:

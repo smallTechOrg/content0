@@ -4,7 +4,7 @@
 // editors add ideas, viewers look.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { api } from "../../api/client";
 import { useJob } from "../../api/jobs";
@@ -13,6 +13,8 @@ import { useBrands, useSession } from "../../app/session";
 import { Button, EmptyState, ErrorNote, Select, StepProgress, Tabs, useToast } from "../../ui";
 import type { TabItem } from "../../ui";
 import { linkButtonClass, Loading } from "../posts/shared";
+import { uploadPost } from "../upload/api";
+import { DueToday } from "../publish/DueToday";
 import { calendarKeys, useCalendarSettings, useSlots, useThemes } from "./api";
 import { BacklogPanel } from "./BacklogPanel";
 import { BatchPanel } from "./BatchPanel";
@@ -36,7 +38,7 @@ const TABS: TabItem<TabKey>[] = [
   { key: "settings", label: "Settings" },
 ];
 
-const LEGEND: ShownStatus[] = ["open", "proposed", "accepted", "produced", "in_review", "approved", "skipped", "failed"];
+const LEGEND: ShownStatus[] = ["open", "proposed", "accepted", "produced", "in_review", "approved", "scheduled", "published", "skipped", "failed"];
 
 function defaultView(): CalendarView {
   try {
@@ -49,9 +51,21 @@ function defaultView(): CalendarView {
 function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { brandId: string; timezone: string; today: string; anchor: string; view: CalendarView; setParam: (key: string, value: string) => void }) {
   const { can } = useSession();
   const admin = can("admin");
+  const editor = can("editor");
   const toast = useToast();
   const showError = useErrorToast();
   const client = useQueryClient();
+  const navigate = useNavigate();
+  // files dropped from the desktop on an open slot: upload them at once as that slot's post (P4-U)
+  const dropUpload = useMutation({
+    mutationFn: ({ slot, files }: { slot: CalendarSlot; files: File[] }) => uploadPost({ brandId: slot.brand_id, files, caption: "", slotId: slot.id }),
+    onSuccess: (post) => {
+      void client.invalidateQueries({ queryKey: calendarKeys.all });
+      toast.show("Post uploaded. Add its caption here.", "success");
+      navigate(`/posts/${post.id}`);
+    },
+    onError: showError,
+  });
   const [open, setOpen] = useState<CalendarSlot | null>(null);
   const [adding, setAdding] = useState(false);
   const [retryJobId, setRetryJobId] = useState<string | null>(null);
@@ -142,6 +156,9 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
                 droppable={admin}
                 onOpen={setOpen}
                 onDropIdea={(slotId, ideaId) => assign.mutate({ slotId, ideaId })}
+                fileDroppable={editor}
+                onDropFiles={(slot, files) => dropUpload.mutate({ slot, files })}
+                uploadingId={dropUpload.isPending ? (dropUpload.variables?.slot.id ?? null) : null}
               />
               {items.length === 0 ? (
                 <p className="mt-3 text-sm text-slate-600" data-testid="calendar-no-slots">
@@ -256,6 +273,11 @@ export default function CalendarPage() {
           </Button>
         ) : null}
       </div>
+      {brands.length > 0 ? (
+        <div className="mb-4">
+          <DueToday />
+        </div>
+      ) : null}
       {body}
     </div>
   );

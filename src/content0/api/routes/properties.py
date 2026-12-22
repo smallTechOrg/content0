@@ -89,6 +89,12 @@ def read_links(property_id: str, body: PropertyLinks, ctx: TenantContext = Depen
     return ok(JobStarted(job_id=service.read_links(ctx, property_id, body.urls)), status=202)
 
 
+@router.post("/properties/{property_id}/read-linkedin", response_model=Envelope[ImportResult])
+def read_linkedin_page(property_id: str, ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
+    """P4-L: the connected LinkedIn page's recent posts as this property's history."""
+    return ok(service.import_linkedin_page(ctx, property_id))
+
+
 @router.post("/properties/{property_id}/history", response_model=Envelope[ImportResult])
 def import_history(property_id: str, body: HistoryImport,
                    ctx: TenantContext = Depends(require_editor)) -> JSONResponse:

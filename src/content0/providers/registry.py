@@ -24,12 +24,26 @@ from content0.providers.not_connected import (
 from content0.providers.standalone import StandaloneSources
 from content0.storage.files import FileStore
 
+
 # The browser-automation implementation (separate work) adds one entry to each when it exists.
-PUBLISHERS: dict[str, Callable[[Settings], Publisher]] = {"none": lambda _settings: NoPublisher()}
+def _linkedin(settings: Settings) -> Publisher:
+    from content0.providers.zer0.linkedin import LinkedInPagePublisher
+
+    return LinkedInPagePublisher(settings)
+
+
+def _auto(settings: Settings) -> Publisher:
+    """LinkedIn pages through Zer0 when content0 signs in through Zer0; otherwise none (developer mode)."""
+    return _linkedin(settings) if settings.zer0_issuer else NoPublisher()
+
+
+PUBLISHERS: dict[str, Callable[[Settings], Publisher]] = {
+    "none": lambda _settings: NoPublisher(), "auto": _auto, "linkedin": _linkedin,
+}
 PERFORMANCE_SOURCES: dict[str, Callable[[Settings], PerformanceSource]] = {
     "none": lambda _settings: NoPerformanceSource(),
 }
-CONNECTION_TARGETS: tuple[str, ...] = ("google", "figma")
+CONNECTION_TARGETS: tuple[str, ...] = ("google", "figma", "linkedin")
 
 
 @dataclass

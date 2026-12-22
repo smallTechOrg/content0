@@ -23,6 +23,10 @@ def test_developer_mode_session_is_the_default_tenant_as_admin(client: TestClien
     assert data["connections"] == {
         "google": {"state": "not_connected", "reason": "Connections come through Zer0 (phase 3)"},
         "figma": {"state": "not_connected", "reason": "Connections come through Zer0 (phase 3)"},
+        "publisher": {"state": "not_connected", "reason": "No publisher is connected. Post from the ready-to-post "
+                                                          "pack and mark the post as published."},
+        "performance": {"state": "not_connected",
+                        "reason": "No performance source is connected. Type the numbers in or import a CSV."},
     }
     assert data["channels"] == [
         {"key": "linkedin", "label": "LinkedIn company page", "caption_limit": 3000},

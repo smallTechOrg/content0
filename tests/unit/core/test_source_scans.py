@@ -171,6 +171,8 @@ def test_no_tenant_or_brand_name_lives_in_code() -> None:
 
 def test_no_network_api_host_lives_in_code() -> None:
     hosts = ("api.linkedin.com", "api.twitter.com", "api.x.com", "graph.facebook.com", "graph.instagram.com")
+    allowed = {"api.linkedin.com": {"providers/zer0/linkedin.py", "config.py"}}     # A208: LinkedIn pages only
     problems = [f"{relative(path)}: {host}" for path in scanned_text_files() for host in hosts
-                if host in path.read_text(encoding="utf-8", errors="replace")]
+                if host in path.read_text(encoding="utf-8", errors="replace")
+                and not any(relative(path).endswith(name) for name in allowed.get(host, set()))]
     assert problems == []

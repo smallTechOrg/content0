@@ -10,6 +10,7 @@ import type { Asset, BrandDetail, JobStarted, JobView, PostCreated, PostDetail, 
 import { keys } from "../../app/query";
 import { useSession } from "../../app/session";
 import { Badge, Button, Dialog, EmptyState, ErrorNote, StepProgress, TextArea, TextInput, useToast } from "../../ui";
+import { PostResults } from "../performance/PostResults";
 import { AssetPanel } from "./AssetPanel";
 import { CaptionsPanel } from "./CaptionsPanel";
 import type { PostPanelProps } from "./context";
@@ -447,7 +448,8 @@ export default function PostPage() {
   const lastKind = job?.kind ?? post.job?.kind ?? "";
   const lastId = job?.id ?? post.job?.id ?? "";
   let retry: (() => Promise<void>) | null = null;
-  if (lastKind === "produce_post") {
+  // the server refuses regenerate and render for an uploaded post: its visual is the files given
+  if (lastKind === "produce_post" && !post.uploaded) {
     retry = async () => {
       const body: RegenerateBody = { direction: post.direction };
       await api.post<JobStarted>(`/posts/${post.id}/regenerate`, body);
@@ -455,7 +457,7 @@ export default function PostPage() {
     };
   } else if (lastKind === "refine_post" && lastRefine && lastRefine.jobId === lastId) {
     retry = () => refine(lastRefine.body);
-  } else if (lastKind === "render_post" && selected) {
+  } else if (lastKind === "render_post" && selected && !post.uploaded) {
     retry = async () => {
       await api.put<JobStarted>(`/posts/${post.id}/assets/${selected.id}/spec`, {});
       await onJobStarted();
@@ -473,6 +475,11 @@ export default function PostPage() {
             <Title post={post} editable={editable} canEdit={canEdit} onDetail={onDetail} />
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <StatusBadge status={post.status} testId="post-status" />
+              {post.uploaded ? (
+                <Badge tone="info" data-testid="post-uploaded-badge" title="Made elsewhere and uploaded: its visual is the files given">
+                  Uploaded
+                </Badge>
+              ) : null}
               {post.preflight ? <CheckChip summary={post.preflight} testId="post-checks" /> : null}
               {post.flags_count > 0 ? (
                 <Badge tone="warning" data-testid="post-flags">
@@ -489,7 +496,7 @@ export default function PostPage() {
           </div>
           {canEdit && !working ? (
             <div className="flex flex-wrap items-start gap-2">
-              <MotionAction post={post} />
+              {post.uploaded ? null : <MotionAction post={post} />}
               <StatusActions post={post} onDetail={onDetail} />
             </div>
           ) : null}
@@ -537,6 +544,7 @@ export default function PostPage() {
       <CaptionsPanel {...panel} />
       <PostReview post={post} onChanged={() => void refetchPost()} />
       <PackPanel post={post} />
+      <PostResults post={post} />
       <DirectionPanel {...panel} design={design} />
       {post.plan ? <PlanPanel plan={post.plan} /> : null}
       <HistoryPanel {...panel} />

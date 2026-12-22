@@ -48,6 +48,7 @@ type DetailProps = {
 export function SlotDialog({ slot, themes, timezone, onClose, onRetryStarted }: DetailProps) {
   const { can } = useSession();
   const admin = can("admin");
+  const canUpload = can("editor") && !slot.post_id;
   const toast = useToast();
   const refresh = useRefreshCalendar();
   const pillars = useBrandPillars(slot.brand_id);
@@ -133,6 +134,18 @@ export function SlotDialog({ slot, themes, timezone, onClose, onRetryStarted }: 
           <Link to={`/posts/${slot.post_id}`} data-testid="slot-post-link" className={linkButtonClass("primary")}>
             Open the post
           </Link>
+        ) : canUpload ? (
+          <p className="text-sm text-slate-700">
+            Made the post elsewhere?{" "}
+            <Link
+              to={`/upload?slot=${encodeURIComponent(slot.id)}&date=${encodeURIComponent(slot.local_date)}&channel=${encodeURIComponent(slot.channel)}`}
+              data-testid="slot-upload"
+              className="font-medium text-indigo-700 underline"
+            >
+              Upload
+            </Link>{" "}
+            it for this slot.
+          </p>
         ) : null}
         {slot.error ? (
           <div data-testid="slot-error" className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900" role="alert">

@@ -16,7 +16,7 @@ from content0.contracts.production import Direction, RequestFormat
 
 HHMM = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 Weekday = Literal[0, 1, 2, 3, 4, 5, 6]                 # Monday = 0 (A49)
-SlotStatus = Literal["open", "proposed", "accepted", "produced", "skipped"]
+SlotStatus = Literal["open", "proposed", "accepted", "produced", "skipped", "published"]   # published: Phase 4
 SlotOrigin = Literal["cadence", "manual"]
 IdeaSource = Literal["person", "agent", "activity", "property", "gap"]
 IdeaStatus = Literal["new", "shortlisted", "used", "dismissed"]

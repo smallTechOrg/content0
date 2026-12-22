@@ -55,6 +55,7 @@ class BorrowedToken(BaseModel):
     scope: str = ""
     account: str | None = None
     header_name: str = "Authorization"   # Figma lends a personal access token sent as ``X-Figma-Token``
+    organization_urn: str | None = None  # LinkedIn (P4-L): the page the lent token posts as
 
     def headers(self) -> dict[str, str]:
         """The request header that carries the token."""
@@ -100,6 +101,8 @@ class PublishRequest(BaseModel):
     account: str | None              # the channel account's handle or page address, as the admin entered it
     pack: ChannelPack                # channel, caption, hashtags, files in posting order (file ids)
     idempotency_key: str             # stable per publication; the same key must never produce a second post
+    title: str = ""                  # the post's title (a document's or video's title on the network)
+    on_behalf_of: str | None = None  # email of the person the hand-off acts for (a borrowed connection's subject)
 
 
 class PublishResult(BaseModel):
@@ -126,7 +129,7 @@ class MetricReading(BaseModel):      # any number may be absent
     comments: int | None = None
     shares: int | None = None
     clicks: int | None = None
-    follows: int | None = None
+    saves: int | None = None
 
 
 class Publisher(Protocol):                    # ONE interface for every channel
@@ -143,3 +146,6 @@ class PerformanceSource(Protocol):            # ONE interface for every channel
     def state(self, ctx: TenantContext) -> ConnectionState: ...
 
     async def fetch(self, ctx: TenantContext, refs: list[PublishedRef]) -> list[MetricReading]: ...
+
+
+MetricsSource = PerformanceSource             # the owner's name for it (A197); one protocol, two names

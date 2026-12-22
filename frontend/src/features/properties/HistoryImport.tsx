@@ -6,6 +6,7 @@ import type { ChangeEvent, FormEvent } from "react";
 import { useState } from "react";
 
 import type { ImportResult, Property } from "../../api/types";
+import { describeError } from "../../api/client";
 import { Button, ErrorNote, Field, TextArea, useToast } from "../../ui";
 import { propertyApi, propertyKeys } from "./api";
 
@@ -28,6 +29,42 @@ function ImportReport({ result }: { result: ImportResult }) {
             </li>
           ))}
         </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** A LinkedIn property: read the connected LinkedIn page's recent posts as history (through Zer0). */
+export function ReadLinkedIn({ property }: { property: Property }) {
+  const client = useQueryClient();
+  const run = useMutation({
+    mutationFn: () => propertyApi.readLinkedin(property.id),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: propertyKeys.itemsAll(property.id) });
+      void client.invalidateQueries({ queryKey: propertyKeys.list(property.brand_id) });
+      void client.invalidateQueries({ queryKey: propertyKeys.coverage(property.brand_id) });
+    },
+  });
+  const result = run.data;
+  const error = run.error ? describeError(run.error) : null;
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <Button variant="secondary" size="sm" loading={run.isPending} data-testid="property-read-linkedin" onClick={() => run.mutate()}>
+          Read from LinkedIn page
+        </Button>
+        <span className="text-xs text-slate-500">Reads the connected page&apos;s recent posts.</span>
+      </div>
+      {result ? (
+        <p role="status" data-testid="property-read-linkedin-result" data-count={result.imported} className="min-w-0 break-words text-sm text-slate-800">
+          Read {result.imported} {result.imported === 1 ? "post" : "posts"}; {result.skipped_duplicates} already there
+          {result.errors.length > 0 ? `; ${result.errors.length} could not be read: ${result.errors.map((item) => item.message).join(" ")}` : "."}
+        </p>
+      ) : error ? (
+        <p role="alert" data-testid="property-read-linkedin-result" className="min-w-0 break-words text-sm text-rose-700">
+          {error.message}
+          {error.hint ? ` ${error.hint}` : ""}
+        </p>
       ) : null}
     </div>
   );

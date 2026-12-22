@@ -4,6 +4,7 @@ render, nothing persisted) (A58)."""
 from __future__ import annotations
 
 import io
+import re
 import time
 import zipfile
 
@@ -58,6 +59,46 @@ def extract_hashtags(text: str) -> list[str]:
     return found
 
 
+_SENTENCE = re.compile(r"(?<=[.!?…])\s+")
+ELLIPSIS = "…"
+
+
+def fit_caption(caption: str, channel: str) -> str:
+    """A191: the caption as the channel takes it. Unchanged when it fits the channel's characters and hashtags;
+    otherwise the hashtags (at most the channel's number) go on one last line and the text before them is cut
+    at the last sentence, else word, that fits, ending with "…". The approved caption itself never changes."""
+    info = channel_info(channel)
+    tags = extract_hashtags(caption)
+    too_many = info.hashtag_limit is not None and len(HASHTAG.findall(caption)) > info.hashtag_limit
+    if len(caption) <= info.caption_limit and not too_many:
+        return caption
+    lines = caption.rstrip().splitlines()
+    while lines and (not lines[-1].strip() or all(word.startswith("#") for word in lines[-1].split())):
+        lines.pop()                                     # trailing lines of hashtags only
+    body = "\n".join(lines).rstrip()
+    if too_many and info.hashtag_limit is not None:     # hashtags inside the text beyond the limit go
+        for tag in extract_hashtags(body)[info.hashtag_limit:]:
+            body = re.sub(rf"\s?{re.escape(tag)}(?![\w])", "", body, flags=re.IGNORECASE)
+    keep = tags[: info.hashtag_limit] if info.hashtag_limit is not None else tags
+    in_body = {tag.casefold() for tag in extract_hashtags(body)}
+    tag_line = " ".join(tag for tag in keep if tag.casefold() not in in_body)
+    while tag_line and len(tag_line) > info.caption_limit // 3:   # tags never take more than a third
+        tag_line = tag_line.rsplit(" ", 1)[0] if " " in tag_line else ""
+    room = info.caption_limit - (len(tag_line) + 2 if tag_line else 0)
+    if len(body) > room:
+        cut = ""
+        for sentence in _SENTENCE.split(body):
+            candidate = f"{cut} {sentence}".strip() if cut else sentence
+            if len(candidate) > room:
+                break
+            cut = candidate
+        if not cut:
+            words = body[: max(0, room - 1)].rsplit(None, 1)[0] if " " in body[: room - 1] else body[: room - 1]
+            cut = words.rstrip(" ,;:-") + ELLIPSIS
+        body = cut
+    return f"{body}\n\n{tag_line}" if tag_line else body
+
+
 def _rendition_for(channel: str, renditions: list[Rendition], sizes: dict[str, str]) -> Rendition:
     """The rendition a channel uses (A06): the one rendered for it, else the size the direction names."""
     for rendition in renditions:
@@ -69,9 +110,11 @@ def _rendition_for(channel: str, renditions: list[Rendition], sizes: dict[str, s
     return renditions[0]
 
 
-def _files(kind: str, channel: str, rendition: Rendition) -> list[PackFile]:
+def _files(kind: str, channel: str, rendition: Rendition, *, pdf_only: bool = False) -> list[PackFile]:
     named: list[tuple[str, str, FileRef]] = []
-    if kind == "image":
+    if kind == "carousel" and pdf_only and rendition.pdf is not None:     # P4-U: a PDF uploaded without images
+        named.append(("carousel.pdf", "document", rendition.pdf))
+    elif kind == "image":
         named.append(("image.png", "image", rendition.slides[0].image))
     elif kind == "carousel":
         named.extend((f"slide-{number:02d}.png", "slide", slide.image)
@@ -94,8 +137,8 @@ def _notes(kind: str, channel: str, caption: str, rendition: Rendition, files: l
     if not caption:
         notes.append(f"This post has no caption for {info.label}.")
     if len(caption) > info.caption_limit:
-        notes.append(f"{info.label} allows {info.caption_limit} characters per post; "
-                     f"this caption has {len(caption)}.")
+        notes.append(f"Shortened to fit {info.label}'s {info.caption_limit} characters "
+                     f"(the approved caption has {len(caption)}). Check it reads well before posting.")
     if kind == "carousel":
         has_document = any(file.role == "document" for file in files)
         slides = len(rendition.slides)
@@ -107,7 +150,7 @@ def _notes(kind: str, channel: str, caption: str, rendition: Rendition, files: l
     hashtags = len(HASHTAG.findall(caption))
     if info.hashtag_limit is not None and hashtags > info.hashtag_limit:
         notes.append(f"{info.label} allows up to {info.hashtag_limit} hashtags per post; "
-                     f"this caption has {hashtags}.")
+                     f"the pack keeps the first {info.hashtag_limit} of {hashtags}.")
     if kind == "video" and padded:
         notes.append(PADDING_NOTE)
     if override_reason:
@@ -118,7 +161,7 @@ def _notes(kind: str, channel: str, caption: str, rendition: Rendition, files: l
 def _assemble(ctx: TenantContext, post_id: str) -> PostPack:
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
-        if post.status != "approved" or post.approved_at is None:
+        if post.status not in ("approved", "scheduled", "published") or post.approved_at is None:
             raise _unavailable(NOT_APPROVED)
         if is_working(session, ctx, post_id):
             raise _unavailable(WORKING_MESSAGE)
@@ -142,11 +185,13 @@ def _assemble(ctx: TenantContext, post_id: str) -> PostPack:
         for channel in channels:
             info = channel_info(channel)
             caption = captions.get(channel, "")
+            fitted = fit_caption(caption, channel)
             rendition = _rendition_for(channel, renditions, sizes)
-            files = _files(selected.kind, channel, rendition)
+            files = _files(selected.kind, channel, rendition, pdf_only=bool((post.upload or {}).get("pdf_only")))
             packs.append(ChannelPack(
-                channel=channel, label=info.label, caption=caption, hashtags=extract_hashtags(caption),  # type: ignore[arg-type]
-                chars=len(caption), limit=info.caption_limit, size_key=rendition.size_key,
+                channel=channel, label=info.label, caption=fitted, hashtags=extract_hashtags(fitted),  # type: ignore[arg-type]
+                approved_caption=caption if fitted != caption else None,
+                chars=len(fitted), limit=info.caption_limit, size_key=rendition.size_key,
                 width=rendition.width, height=rendition.height, files=files,
                 notes=_notes(selected.kind, channel, caption, rendition, files,
                              padded=rendition.size_key in padded, override_reason=post.override_reason),

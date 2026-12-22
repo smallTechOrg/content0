@@ -93,7 +93,7 @@ def test_paging_returns_the_total_and_the_requested_window(alpha, wiring, jobs, 
 
     assert _ids(page) == [posts[2].id, posts[1].id] and page.json()["data"]["total"] == 4
     assert _ids(api.get("/api/posts?limit=2&offset=4")) == []
-    for bad in ("limit=0", "limit=51", "offset=-1", "status=published", "channel=mastodon", "format=auto"):
+    for bad in ("limit=0", "limit=51", "offset=-1", "status=posted", "channel=mastodon", "format=auto"):
         response = api.get(f"/api/posts?{bad}")
         assert response.status_code == 422, bad
         assert response.json()["error"]["code"] == "validation_error"

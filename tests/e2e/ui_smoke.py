@@ -70,13 +70,10 @@ VIDEO_TOPIC = ("68% of enterprises moved at least one AI pilot into production i
                "model, it is the workflow around it.")
 PASTED = ("Company facts. We run a yearly survey called State of AI. The 2026 edition covered 420 enterprises. "
           "Our workshops run for two days and take at most 12 people.")
-STUBS = {                       # Calendar, Review and Properties are real pages since Phase 2
-    "performance": ("Performance", "Coming in phase 4"),
-    "connections": ("Connections", "Coming in phase 3"),
-}
+# Phase 4 replaced the last stub (Performance).
 
 # Phase 2
-JOURNEYS = ("phase1", "phase2", "quickstart", "phase3", "all")
+JOURNEYS = ("phase1", "phase2", "quickstart", "phase3", "phase4", "all")
 ZONE = "Europe/Berlin"              # the browser's zone; "Use my time zone" takes it
 CADENCE = [("linkedin", 1, "09:00"), ("linkedin", 3, "09:00"), *[("x", day, "12:30") for day in range(7)]]
 THEME = "Pilots that reach production"
@@ -507,8 +504,10 @@ def journey(run: Run, server: Server, page: Page) -> dict[str, str]:  # noqa: C9
         for channel in ("linkedin", "x"):
             pngs = [name for name in names if name.startswith(f"{channel}/") and name.endswith(".png")]
             assert len(pngs) == 1, f"{channel}: {pngs}"
-        expect(t("pack-mark-published-stub")).to_be_disabled()
-        expect(t("pack-mark-published-label")).to_contain_text("Coming in phase 4")
+        for channel in ("linkedin", "x"):                    # Phase 4: "Mark as published" replaced the stub
+            expect(t(f"publish-row-{channel}")).to_be_visible()
+            expect(t(f"publish-mark-{channel}")).to_be_disabled()   # needs the live link first
+        expect(t("publish-publisher-state")).to_contain_text("Post it yourself")
         run.shot(page, "post-approved-pack")
 
     def library() -> None:
@@ -589,8 +588,8 @@ def journey(run: Run, server: Server, page: Page) -> dict[str, str]:  # noqa: C9
 
 
 def stub_pages(run: Run, page: Page, record: bool = True) -> None:
-    """Performance is a labelled stub; Connections is a real page (P3-C) that lists no social network. Both sit
-    under "More" in the navigation (P3-A)."""
+    """Performance (Phase 4) explains how to add numbers; Connections is a real page (P3-C) that lists no social
+    network and says no publisher is connected. Both sit under "More" in the navigation (P3-A)."""
     t = page.get_by_test_id
     sidebar = t("sidebar")
 
@@ -600,9 +599,9 @@ def stub_pages(run: Run, page: Page, record: bool = True) -> None:
         sidebar.get_by_test_id(f"nav-{key}").click()
 
     open_more("performance")
-    stub = t("stub-page")
-    expect(stub.get_by_role("heading", name="Performance")).to_be_visible()
-    expect(stub.get_by_test_id("stub-phase")).to_have_text(STUBS["performance"][1])
+    expect(page.get_by_role("heading", name="Performance")).to_be_visible()
+    page.wait_for_selector("[data-testid=perf-empty], [data-testid^=perf-channel-]", timeout=20_000)
+    assert page.locator("text=Coming in phase").count() == 0
     open_more("connections")
     expect(t("connections-page")).to_be_visible()
     if record:
@@ -1320,13 +1319,254 @@ def phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]) -> No
     run.step("the wizard at 390 px has no horizontal scroll", wizard)
 
 
+# ==================================================================== Phase 4: the founder's whole week
+
+P4_BRAND = "Northwind Studio"
+P4_TEXT = ("Northwind Studio builds booking software for independent yoga and pilates studios. We sound friendly, "
+           "plain and encouraging, never salesy. Our audience is studio owners who run classes themselves. Colours: "
+           "Night #1B2A41 for headlines and dark grounds, Mist #EEF2F5 for light grounds, Coral #F2765A as the one "
+           "highlight. We use Montserrat for everything.")
+P4_TOPIC = ("In our 2026 survey of 310 independent studios, 58% filled more classes after they added online "
+            "booking. Lead with the number and say what to try first.")
+P4_NUMBERS = {"impressions": "1840", "reactions": "96", "comments": "14", "shares": "9", "clicks": "31", "saves": "12"}
+SCREENS = REPO_ROOT / "data" / "screens"
+
+
+class Effort:
+    """What a person had to do: clicks and typed or chosen fields, per step of the journey."""
+
+    def __init__(self) -> None:
+        self.steps: dict[str, dict[str, int]] = {}
+        self.current = "start"
+
+    def at(self, name: str) -> None:
+        self.current = name
+        self.steps.setdefault(name, {"clicks": 0, "fields": 0})
+
+    def click(self, locator: Any, **kwargs: Any) -> None:
+        locator.click(**kwargs)
+        self.steps.setdefault(self.current, {"clicks": 0, "fields": 0})["clicks"] += 1
+
+    def fill(self, locator: Any, value: str) -> None:
+        locator.fill(value)
+        self.steps.setdefault(self.current, {"clicks": 0, "fields": 0})["fields"] += 1
+
+    def select(self, locator: Any, value: str) -> None:
+        locator.select_option(value)
+        self.steps.setdefault(self.current, {"clicks": 0, "fields": 0})["fields"] += 1
+
+    def totals(self) -> dict[str, int]:
+        return {key: sum(step[key] for step in self.steps.values()) for key in ("clicks", "fields")}
+
+
+def phase4_journey(run: Run, server: Server, page: Page, phone: Page, tag: str) -> dict[str, Any]:  # noqa: PLR0915
+    """A brand-new solo founder, start to finish: quick start from pasted text -> an image post -> make it a
+    video -> approve -> the pack -> mark every channel as published -> type the numbers -> Performance ->
+    propose next week. Every click and field is counted (``Effort``); each screen is shot at 1280 and 390 px into
+    ``data/screens/p4-<tag>-*.png``. No JS error, no 390 px overflow."""
+    base = server.base_url
+    t = page.get_by_test_id
+    effort = Effort()
+    ids: dict[str, str] = {}
+    SCREENS.mkdir(parents=True, exist_ok=True)
+    count = {"n": 0}
+
+    def shoot(name: str, path: str | None = None) -> None:
+        count["n"] += 1
+        stem = f"p4-{tag}-{count['n']:02d}-{name}"
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(SCREENS / f"{stem}-1280.png"), full_page=True)
+        phone.goto(base + (path or page.url.replace(base, "")))
+        phone.wait_for_load_state("networkidle")
+        phone.wait_for_timeout(500)
+        phone.screenshot(path=str(SCREENS / f"{stem}-390.png"), full_page=True)
+        if overflow(phone) > 0:
+            run.problems.append(f"[phone] {path or page.url}: horizontal overflow {overflow(phone)} px")
+        run.shot(page, f"p4-{name}")
+
+    def quick_start() -> None:
+        effort.at("quick start")
+        page.goto(base + "/")
+        page.wait_for_url(re.compile(r"/setup"), timeout=20_000)
+        effort.fill(t("quickstart-name"), P4_BRAND)
+        if t("quickstart-text").count() == 0 or not t("quickstart-text").is_visible():
+            effort.click(t("quickstart-tab-paste"))
+        effort.fill(t("quickstart-text"), P4_TEXT)
+        shoot("quickstart", "/setup")
+        effort.click(t("quickstart-build"))
+        page.wait_for_url(re.compile(r"/setup/br_\w+"), timeout=60_000)
+        ids["brand"] = re.search(r"/setup/(br_\w+)", page.url).group(1)  # type: ignore[union-attr]
+        page.wait_for_selector("[data-testid=quick-review], [data-testid=extract-error]", timeout=EXTRACT_TIMEOUT_MS)
+        if t("extract-error").count():
+            raise AssertionError("extraction failed: " + t("extract-error").first.inner_text()[:600])
+        page.wait_for_selector("[data-testid=preview-image], [data-testid=preview-error]", timeout=90_000)
+        shoot("review")
+        effort.click(t("quick-save"))
+        page.wait_for_url(re.compile(r"/brands/br_|/create"), timeout=30_000)
+
+    def image_post() -> None:
+        effort.at("image post")
+        if "/create" not in page.url:
+            effort.click(t("nav-create").first)
+            page.wait_for_url("**/create")
+        expect(t("create-form")).to_be_visible()
+        effort.fill(t("create-topic"), P4_TOPIC)
+        shoot("create", "/create")
+        effort.click(t("create-submit"))
+        page.wait_for_url(re.compile(r"/posts/po_"), timeout=30_000)
+        ids["image"] = page.url.rstrip("/").rsplit("/", 1)[1].split("#")[0]
+        wait_for_run(page, PRODUCE_TIMEOUT_MS)
+        expect(t("asset-status")).to_have_attribute("data-status", re.compile("ready|flagged"))
+        shoot("image-post")
+
+    def video() -> None:
+        effort.at("make it a video")
+        effort.click(t("post-make-video"))
+        page.wait_for_function(f"!location.pathname.endsWith('{ids['image']}')", timeout=30_000)
+        ids["video"] = page.url.rstrip("/").rsplit("/", 1)[1].split("#")[0]
+        wait_for_run(page, VIDEO_TIMEOUT_MS)
+        expect(t("asset-status")).to_have_attribute("data-status", re.compile("ready|flagged"))
+        shoot("video-post")
+
+    def approve() -> None:
+        effort.at("approve")
+        if t("post-approve").count() == 0:
+            effort.click(t("post-submit"))
+            expect(t("post-approve")).to_be_visible(timeout=20_000)
+        effort.click(t("post-approve"))
+        if t("approve-override-reason").count():
+            effort.fill(t("approve-override-reason"), "Looked at the flagged check; it is fine for this post.")
+            effort.click(t("approve-override-confirm"))
+        expect(t("post-status")).to_have_attribute("data-status", re.compile("approved|scheduled"), timeout=20_000)
+
+    def pack_and_publish() -> None:
+        effort.at("pack and mark published")
+        channels = api(server, f"/api/posts/{ids['video']}")["channels"]
+        ids["channels"] = ",".join(channels)
+        first = t(f"pack-channel-{channels[0]}")
+        expect(first).to_be_visible(timeout=30_000)
+        effort.click(first.get_by_test_id("pack-copy-caption"))
+        expect(t("toast").filter(has_text="Caption copied").last).to_be_visible()
+        href = t("pack-download-all").get_attribute("href") or ""
+        status, body = fetch(page, server, href)
+        assert status == 200 and zipfile.ZipFile(io.BytesIO(body)).namelist(), "the whole pack is empty"
+        assert any(name.endswith(".mp4") for name in zipfile.ZipFile(io.BytesIO(body)).namelist())
+        shoot("pack", f"/posts/{ids['video']}#pack")
+        for channel in channels:
+            effort.fill(t(f"publish-url-{channel}"), f"https://{channel}.example.com/posts/northwind-58")
+            effort.click(t(f"publish-mark-{channel}"))
+            expect(t(f"publish-status-{channel}")).to_have_attribute("data-status", "published", timeout=20_000)
+        expect(t("post-status")).to_have_attribute("data-status", "published", timeout=20_000)
+        shoot("published", f"/posts/{ids['video']}#pack")
+
+    def numbers() -> None:
+        effort.at("type the numbers")
+        channel = ids["channels"].split(",")[0]
+        panel = t("metrics-panel")
+        expect(panel).to_be_visible(timeout=20_000)
+        for field, value in P4_NUMBERS.items():
+            effort.fill(t(f"metrics-{channel}-{field}"), value)
+        effort.click(t(f"metrics-save-{channel}"))
+        expect(t(f"metrics-latest-{channel}")).to_contain_text("1,840", timeout=20_000)
+        saved = api(server, f"/api/posts/{ids['video']}/metrics")["channels"][0]["latest"]
+        assert saved["impressions"] == 1840 and saved["origin"] == "typed", saved
+
+    def performance() -> None:
+        effort.at("see performance")
+        sidebar = t("sidebar")
+        if sidebar.get_by_test_id("nav-performance").count() == 0 or \
+                not sidebar.get_by_test_id("nav-performance").is_visible():
+            effort.click(sidebar.get_by_test_id("nav-more"))
+        effort.click(sidebar.get_by_test_id("nav-performance"))
+        page.wait_for_url("**/performance*")
+        channel = ids["channels"].split(",")[0]
+        expect(t(f"perf-channel-{channel}")).to_be_visible(timeout=20_000)
+        expect(t(f"perf-channel-{channel}")).to_contain_text("1,840")
+        shoot("performance", "/performance")
+
+    def propose_next_week() -> None:
+        effort.at("propose next week")
+        effort.click(t("nav-calendar").first)
+        page.wait_for_url("**/calendar*")
+        if t("tz-use-browser").count():
+            effort.click(t("tz-use-browser"))
+        if t("cadence-row").count() == 0 and t("propose-week").count() == 0:
+            effort.click(t("calendar-tab-cadence"))
+        if t("cadence-row").count() == 0 and t("cadence-add").count():
+            for weekday in (1, 3):
+                effort.click(t("cadence-add"))
+                form = t("cadence-form")
+                effort.select(form.get_by_test_id("cadence-channel"), "linkedin")
+                effort.select(form.get_by_test_id("cadence-weekday"), str(weekday))
+                effort.fill(form.get_by_test_id("cadence-time"), "09:00")
+                effort.click(form.get_by_test_id("cadence-save"))
+                expect(t("cadence-form")).to_have_count(0)
+        if t("propose-week").count() == 0:
+            effort.click(t("calendar-tab-batch"))
+        shoot("calendar", "/calendar")
+        effort.click(t("propose-week"))
+        page.wait_for_function(
+            "(() => { const v = document.querySelector('[data-testid=batch-view] [data-batch-id]');"
+            " return (v && v.dataset.status !== 'proposing')"
+            " || document.querySelector('[data-testid=batch-job-error]'); })()", timeout=PROPOSE_TIMEOUT_MS)
+        if t("batch-job-error").count():
+            raise AssertionError("the proposal failed: " + t("batch-job-error").inner_text()[:600])
+        expect(t("batch-slot").first).to_be_visible()
+        shoot("week-proposed")
+
+    def upload_post() -> None:
+        effort.at("upload a post made elsewhere")
+        from PIL import Image
+
+        made = SCREENS / f"p4-{tag}-upload-input.png"
+        Image.new("RGB", (1080, 1350), (27, 42, 65)).save(made)
+        effort.click(t("nav-create").first)
+        page.wait_for_url("**/create")
+        effort.click(t("create-upload-link"))
+        page.wait_for_url("**/upload*")
+        t("upload-files").set_input_files(str(made))
+        effort.fill(t("upload-caption"), "Made in Claude: 58% of studios filled more classes. #Studios")
+        shoot("upload", "/upload")
+        effort.click(t("upload-submit"))
+        page.wait_for_url(re.compile(r"/posts/po_"), timeout=60_000)
+        ids["upload"] = page.url.rstrip("/").rsplit("/", 1)[1].split("#")[0]
+        expect(t("post-uploaded-badge")).to_be_visible(timeout=20_000)
+        if t("post-approve").count() == 0:
+            effort.click(t("post-submit"))
+            expect(t("post-approve")).to_be_visible(timeout=20_000)
+        effort.click(t("post-approve"))
+        expect(t("pack-channel-linkedin")).to_be_visible(timeout=30_000)
+        effort.fill(t("publish-url-linkedin"), "https://www.linkedin.com/feed/update/urn:li:share:58")
+        effort.click(t("publish-mark-linkedin"))
+        expect(t("post-status")).to_have_attribute("data-status", "published", timeout=20_000)
+        shoot("upload-published", f"/posts/{ids['upload']}#pack")
+
+    chain(run, [(f"phase 4 ({tag}): quick start from pasted text", quick_start),
+                (f"phase 4 ({tag}): an image post from one prompt", image_post),
+                (f"phase 4 ({tag}): make it a video", video),
+                (f"phase 4 ({tag}): approve", approve),
+                (f"phase 4 ({tag}): the pack; copy; download all; mark every channel published", pack_and_publish),
+                (f"phase 4 ({tag}): type its numbers", numbers),
+                (f"phase 4 ({tag}): Performance shows them", performance),
+                (f"phase 4 ({tag}): propose next week", propose_next_week)])
+    run.step(f"phase 4 ({tag}): upload a post made elsewhere; approve; mark published", upload_post)
+    report = {"tag": tag, "totals": effort.totals(), "steps": effort.steps}
+    (SCREENS / f"p4-{tag}-effort.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"ui_smoke: founder journey ({tag}): {report['totals']['clicks']} clicks, "
+          f"{report['totals']['fields']} fields", flush=True)
+    for name, step in effort.steps.items():
+        print(f"    {name}: {step['clicks']} clicks, {step['fields']} fields", flush=True)
+    return report
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="The browser journeys with the real LLM.")
     parser.add_argument("out", nargs="?", help="screenshot directory (a temporary one by default)")
     parser.add_argument("--journey", choices=JOURNEYS, default="phase1",
                         help="phase1 (the default), phase2 (sets up its own brand first), quickstart (the quick "
-                             "start and Start with defaults, on brands of their own) or all (phase1, then phase2 on "
-                             "its brand, then quickstart)")
+                             "start and Start with defaults, on brands of their own), phase3, phase4 (the founder's "
+                             "week, counted) or all (every one in that order)")
+    parser.add_argument("--tag", default="after", help="phase4: screenshot tag in data/screens (before, after)")
     return parser.parse_args(argv)
 
 
@@ -1364,6 +1604,17 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915
                     run.watch(phone, "phone")
                     try:
                         phase3_journey(run, server, page, phone)
+                    except Exception as error:  # noqa: BLE001 - reported below; the run fails
+                        run.problems.append(f"THE JOURNEY STOPPED: {str(error)[:800]}")
+                    context.close()
+                    return finish(run, out, server)
+                if args.journey == "phase4":
+                    print("ui_smoke: phase 4", flush=True)
+                    phone = context.new_page()
+                    phone.set_viewport_size(PHONE)
+                    run.watch(phone, "phone")
+                    try:
+                        phase4_journey(run, server, page, phone, args.tag)
                     except Exception as error:  # noqa: BLE001 - reported below; the run fails
                         run.problems.append(f"THE JOURNEY STOPPED: {str(error)[:800]}")
                     context.close()
@@ -1424,6 +1675,11 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915
                         phase3_journey(run, server, page, phone)
                     except Exception as error:  # noqa: BLE001 - reported below; the run fails
                         run.problems.append(f"THE PHASE 3 JOURNEY STOPPED: {str(error)[:800]}")
+                    print("ui_smoke: phase 4", flush=True)
+                    try:
+                        phase4_journey(run, server, page, phone, args.tag)
+                    except Exception as error:  # noqa: BLE001 - reported below; the run fails
+                        run.problems.append(f"THE PHASE 4 JOURNEY STOPPED: {str(error)[:800]}")
                 context.close()
             finally:
                 browser.close()

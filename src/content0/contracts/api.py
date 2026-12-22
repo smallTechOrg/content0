@@ -109,6 +109,8 @@ class Capabilities(ApiModel):
 class Connections(ApiModel):
     google: ConnState
     figma: ConnState
+    publisher: ConnState                   # Phase 4: "not connected" is the normal state (A52)
+    performance: ConnState                 # Phase 4: the metrics source
 
 
 class ChannelInfoView(ApiModel):
@@ -440,7 +442,7 @@ class VideoInfo(ApiModel):
     poster: FileRef
     duration_ms: int
     fps: int
-    motion_source: Literal["llm", "preset", "brand", "animation"]
+    motion_source: Literal["llm", "preset", "brand", "animation", "upload"]   # upload: P4-U
     notes: list[str]
 
 
@@ -492,6 +494,7 @@ class PostSummary(ApiModel):
     flags_count: int
     working: bool                          # a job is running on it
     origin: PostOrigin | None = None       # Phase 2; left out for a post made from the create form
+    uploaded: bool | None = None           # Phase 4 (P4-U): true for content made elsewhere; else left out
     created_at: UtcDateTime
     updated_at: UtcDateTime
 
@@ -610,7 +613,8 @@ class PackFile(ApiModel):
 class ChannelPack(ApiModel):
     channel: Channel
     label: str
-    caption: str                           # exactly the approved caption, hashtags included
+    caption: str                           # the approved caption, fitted to the channel's limits (A191)
+    approved_caption: str | None = None    # only when the caption had to be shortened to fit
     hashtags: list[str]                    # read from the caption by code: in order, each once, with "#"
     chars: int
     limit: int

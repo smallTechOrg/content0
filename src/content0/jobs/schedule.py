@@ -41,6 +41,8 @@ class TickResult:
     weekly_batches: list[str] = field(default_factory=list)
     property_reads: list[str] = field(default_factory=list)
     learning: list[str] = field(default_factory=list)
+    publications: dict[str, int] = field(default_factory=dict)      # Phase 4: due publications moved on
+    metrics: int = 0                                                 # Phase 4: readings from a MetricsSource
     not_built: set[str] = field(default_factory=set)
     errors: int = 0
 
@@ -89,7 +91,7 @@ def brands_due_for_learning(ctx: TenantContext, now: dt.datetime) -> list[str]:
     with tenant_session(ctx) as session:
         with_approvals = session.scalars(
             select(Post.brand_id).join(Brand, Brand.id == Post.brand_id)
-            .where(Post.status == "approved", Brand.archived_at.is_(None)).distinct()
+            .where(Post.status.in_(("approved", "scheduled", "published")), Brand.archived_at.is_(None)).distinct()
         ).all()
         recent = set(session.scalars(select(Job.subject_id).where(
             Job.kind == "learn_notes", Job.subject_type == "brand", Job.created_at > cutoff)))
@@ -131,7 +133,26 @@ def tick_tenant(tenant: str, now: dt.datetime | None = None) -> TickResult:
                result.property_reads)
     for brand_id in brands_due_for_learning(ctx, now):
         _start(result, "learn_notes", lambda brand_id=brand_id: start_learning(ctx, brand_id), result.learning)
+    _phase4(ctx, now, result)
     return result
+
+
+def _phase4(ctx: TenantContext, now: dt.datetime, result: TickResult) -> None:
+    """Due publications become ready to post (or go to a connected publisher); a connected metrics source is
+    asked for numbers once a day. Neither ever stops the rest of the tick."""
+    from content0.performance.service import refresh_due
+    from content0.publishing.service import process_due
+
+    try:
+        result.publications = process_due(ctx, now)
+    except Exception as exc:  # noqa: BLE001
+        result.errors += 1
+        log.warning("schedule_start_failed", kind="publish_due", error=type(exc).__name__)
+    try:
+        result.metrics = refresh_due(ctx, now)
+    except Exception as exc:  # noqa: BLE001
+        result.errors += 1
+        log.warning("schedule_start_failed", kind="performance_refresh", error=type(exc).__name__)
 
 
 def tick(now: dt.datetime | None = None) -> TickResult:

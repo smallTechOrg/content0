@@ -78,6 +78,7 @@ class FakeZer0:
         self.delegations: dict[str, dict[str, Any]] = {}       # z0d_ token -> person
         self.people: dict[str, dict[str, Any]] = {}            # email -> person (mailbox subjects)
         self.exchange_down = False
+        self.linkedin_org: dict[str, str] = {}                 # tenant -> LinkedIn organization id
 
     def connect(self, target: str, scopes: set[str], tenant: str = TENANT) -> None:
         """The tenant connected ``target`` (google | figma) and enabled the link content0 -> target."""
@@ -204,11 +205,11 @@ class FakeZer0:
         else:
             return self._refuse("invalid_request", "Unsupported subject type.")
         target, scopes = form.get("audience", ""), set(form.get("scope", "").split())
-        if target not in ("google", "figma") or not requested.endswith(":access_token"):
-            return self._refuse("invalid_request", "Only google and figma are lent here.")
+        if target not in ("google", "figma", "linkedin") or not requested.endswith(":access_token"):
+            return self._refuse("invalid_request", "Only google, figma and linkedin are lent here.")
         tenant = person["tenant"]
         if (tenant, target) not in self.connected:
-            name = "Figma" if target == "figma" else "Google"
+            name = {"figma": "Figma", "linkedin": "LinkedIn"}.get(target, "Google")
             return self._refuse("invalid_target", f"{name} is not connected for {tenant}. Ask a Zer0 admin to connect "
                                                   f"it at {self.issuer}/admin/t/{tenant}/connections.")
         allowed = self.links.get((tenant, target), set())
@@ -219,6 +220,9 @@ class FakeZer0:
                                 "issued_token_type": requested, "expires_in": 3600, "scope": " ".join(sorted(scopes))}
         if target == "figma":
             body.update({"figma_account": "design@smalltech.in", "figma_header": "X-Figma-Token"})
+        elif target == "linkedin":          # identity.md C.7: the page the token posts as
+            body.update({"organization_urn": f"urn:li:organization:{self.linkedin_org.get(tenant, '1001')}",
+                         "organization_name": f"{tenant} page"})
         else:
             body["google_email"] = person["email"]
         return httpx.Response(200, json=body)

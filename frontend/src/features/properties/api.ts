@@ -39,6 +39,7 @@ export const propertyApi = {
   create: (body: PropertyCreate) => api.post<Property>("/properties", body),
   remove: (propertyId: string) => api.delete<{ deleted: boolean }>(`/properties/${enc(propertyId)}`),
   read: (propertyId: string) => api.post<JobStarted>(`/properties/${enc(propertyId)}/read`),
+  readLinkedin: (propertyId: string) => api.post<ImportResult>(`/properties/${enc(propertyId)}/read-linkedin`),
   history: (propertyId: string, body: HistoryImport) => api.post<ImportResult>(`/properties/${enc(propertyId)}/history`, body),
   items: (propertyId: string, q: string, offset: number) =>
     api.get<Page<PropertyItem>>(`/properties/${enc(propertyId)}/items`, { q, limit: ITEMS_PAGE, offset }),

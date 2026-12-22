@@ -92,6 +92,12 @@ class Zer0Connections:
                 return held[0]
         return self._borrow(ctx, target, SCOPES[target], None, fresh=True)[1]   # the probe asks Zer0
 
+    def state_for(self, ctx: TenantContext, target: str, on_behalf_of: str | None) -> ConnectionState:
+        """The state for a job acting for a person (the tick has no person of its own)."""
+        if target not in SCOPES:
+            return ConnectionState(state="not_connected", reason=f"content0 does not borrow {target}.")
+        return self._borrow(ctx, target, SCOPES[target], on_behalf_of)[1]
+
     async def access_token(self, ctx: TenantContext, target: str, scopes: list[str],
                            on_behalf_of: str | None = None) -> BorrowedToken:
         """A lent token. Raises ``SourceError``: ``needs_connection`` (409, Zer0's plain reason) or

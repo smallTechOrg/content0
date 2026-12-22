@@ -116,10 +116,22 @@ def is_working(session: Session, ctx: TenantContext, post_id: str) -> bool:
 ARCHIVED_MESSAGE = "This post is archived. Restore it to change it."
 
 
+PUBLISHED_MESSAGE = "This post is published, so it stays as it was posted."
+
+
 def refuse_if_archived(post: Post) -> None:
-    """A70: an archived post is read-only until an admin restores it (comments stay allowed, A82)."""
+    """A70: an archived post is read-only until an admin restores it (comments stay allowed, A82).
+    A193: a published post is read-only too; "Make a video" or a new post reuses it instead."""
     if post.status == "archived":
         raise Conflict("conflict", ARCHIVED_MESSAGE, hint="Restore it from the archive first.")
+    if post.status == "published":
+        raise Conflict("conflict", PUBLISHED_MESSAGE, hint="Create a new post to say it again differently.")
+
+
+def refuse_if_uploaded(post: Post) -> None:
+    from content0.posts.upload import refuse_if_uploaded as refuse
+
+    refuse(post)
 
 
 def refuse_while_working(session: Session, ctx: TenantContext, post_id: str) -> None:
@@ -128,15 +140,19 @@ def refuse_while_working(session: Session, ctx: TenantContext, post_id: str) -> 
 
 
 def return_to_draft(session: Session, ctx: TenantContext, post: Post, reason: str) -> bool:
-    """A13: a content change withdraws the approval. True when the post was approved."""
-    if post.status != "approved":
+    """A13: a content change withdraws the approval (and cancels a schedule). True when the post was approved."""
+    if post.status not in ("approved", "scheduled"):
         return False
+    from content0.publishing.service import cancel_pending
+
+    cancel_pending(session, post.id)
+    source = post.status
     post.status = "draft"
     post.approved_by = None
     post.approved_at = None
     post.override_reason = None
     session.add(AuditEvent(actor_sub=ctx.actor.sub, action="post.status", subject_type="post",
-                           subject_id=post.id, data={"from": "approved", "to": "draft", "reason": reason}))
+                           subject_id=post.id, data={"from": source, "to": "draft", "reason": reason}))
     return True
 
 
@@ -327,6 +343,7 @@ def regenerate(ctx: TenantContext, post_id: str, body: RegenerateBody) -> str:
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
         refuse_if_archived(post)
+        refuse_if_uploaded(post)
         refuse_while_working(session, ctx, post_id)
         brand_id = post.brand_id
         channels = list(body.channels) if body.channels is not None else list(post.channels or [])
@@ -370,6 +387,7 @@ def submit_refine(ctx: TenantContext, post_id: str, body: RefineRequest) -> str:
             raise _invalid([{"path": "channel", "message": "This post has no caption for that channel."}])
         remix = False
         if body.target == "asset":
+            refuse_if_uploaded(post)
             remix = _asset_row(session, post, body.asset_id or "").kind == "animation"
         _require_llm()
         return_to_draft(session, ctx, post, "refine")
@@ -464,7 +482,7 @@ def rendition_views(asset: Asset, post_channels: list[str], refs: dict[str, File
             video = VideoInfo(mp4=refs[mp4.file_id], gif=refs[gif.file_id], poster=refs[poster.file_id],
                               duration_ms=int(meta.get("duration_ms") or 0), fps=int(meta.get("fps") or 0),
                               motion_source=meta.get("motion_source") if meta.get("motion_source") in (
-                                  "llm", "brand", "animation") else "preset",
+                                  "llm", "brand", "animation", "upload") else "preset",
                               notes=[str(note) for note in (meta.get("notes") or [])])
         pdf = exports.get((size_key, "pdf"))
         views.append((
@@ -511,7 +529,8 @@ def _summary_fields(session: Session, ctx: TenantContext, post: Post, selected: 
         "channels": [channel for channel in (post.channels or []) if channel in CHANNELS], "status": post.status,
         "thumbnail": thumbnail, "preflight": preflight,
         "flags_count": sum(len(row.flags or []) for row in captions), "working": working,
-        "origin": origin_of(post), "created_at": post.created_at, "updated_at": post.updated_at,
+        "origin": origin_of(post), "uploaded": True if post.upload else None,
+        "created_at": post.created_at, "updated_at": post.updated_at,
     }
 
 
@@ -556,7 +575,7 @@ def post_detail(session: Session, ctx: TenantContext, post: Post) -> PostDetail:
     except ValidationError:
         plan = None
     approval = None
-    if post.status == "approved" and post.approved_at is not None:
+    if post.status in ("approved", "scheduled", "published") and post.approved_at is not None:
         approval = Approval(by=post.approved_by or "", at=post.approved_at,
                             override_reason=post.override_reason or None)
     return PostDetail(
@@ -700,6 +719,7 @@ def set_asset_spec(ctx: TenantContext, post_id: str, asset_id: str, body: AssetS
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
         refuse_if_archived(post)
+        refuse_if_uploaded(post)
         asset = _asset_row(session, post, asset_id)
         refuse_while_working(session, ctx, post_id)
         bundle = brand_service.load_bundle(ctx, post.brand_id)

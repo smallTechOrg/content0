@@ -22,7 +22,14 @@ from content0.db.session import tenant_session
 from content0.deps import get_deps
 from content0.errors import NotFound, ValidationFailed
 from content0.jobs import runner
-from content0.posts.service import _require_video, post_row, refuse_if_archived, refuse_while_working, return_to_draft
+from content0.posts.service import (
+    _require_video,
+    post_row,
+    refuse_if_archived,
+    refuse_if_uploaded,
+    refuse_while_working,
+    return_to_draft,
+)
 from content0.render.animation import build_animation_page
 from content0.render.document import RENDER_ORIGIN, VideoPlan, build_page, resolve_size, used_file_ids
 from content0.render.motion import preset_motion
@@ -103,6 +110,7 @@ def animate_post(ctx: TenantContext, post_id: str) -> PostCreated:
     _require_video("video")
     with tenant_session(ctx) as session:
         source = post_row(session, post_id)
+        refuse_if_uploaded(source)
         if source.format == "video":
             raise ValidationFailed("This post is already a video.", hint="Open it in the video editor instead.")
         asset = _selected_asset(session, post_id)
@@ -139,6 +147,7 @@ def animate_post(ctx: TenantContext, post_id: str) -> PostCreated:
 def _asset_of(ctx: TenantContext, post_id: str, asset_id: str) -> tuple[Post, Asset]:
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
+        refuse_if_uploaded(post)
         asset = session.get(Asset, asset_id)
         if asset is None or asset.post_id != post.id:
             raise NotFound("This visual does not exist.")

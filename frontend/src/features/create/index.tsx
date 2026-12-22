@@ -8,7 +8,7 @@ import type { BrandDetail, BrandSummary, Channel, CreateFormat, PostCreate, Post
 import { keys } from "../../app/query";
 import { useBrands, useSession } from "../../app/session";
 import { Button, EmptyState, ErrorNote, Field, Select, TextArea } from "../../ui";
-import { ALL_CHANNELS, channelName, formatName, IssueList, issuesOf, Loading } from "../posts/shared";
+import { ALL_CHANNELS, channelName, formatName, IssueList, issuesOf, linkButtonClass, Loading } from "../posts/shared";
 import type { DirectionForm } from "./direction";
 import { directionProblems, emptyDirection, formToDirection } from "./direction";
 import { DirectionFields } from "./DirectionFields";
@@ -142,7 +142,12 @@ export default function CreatePage() {
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl">
-      <h1 className="text-xl font-semibold text-slate-900">Create a post</h1>
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        <h1 className="text-xl font-semibold text-slate-900">Create a post</h1>
+        <Link to="/upload" data-testid="create-upload-link" className={linkButtonClass()}>
+          Made it elsewhere? Upload a post
+        </Link>
+      </div>
       <p className="mt-1 text-sm text-slate-600">Describe the idea. The agent writes the captions and designs the visual in {brand?.name ?? "your brand"}'s style; you review it before anything goes out.</p>
 
       <form

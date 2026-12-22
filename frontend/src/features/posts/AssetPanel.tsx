@@ -6,6 +6,7 @@ import { Link } from "react-router";
 import { api, downloadUrl } from "../../api/client";
 import type { Asset, DesignSystem, PostDetail, Rendition, Slide } from "../../api/types";
 import { Badge, Button, ErrorNote, Tabs, TextArea } from "../../ui";
+import { attachFiles, UPLOAD_ACCEPT } from "../upload/api";
 import { ChecksList } from "./ChecksList";
 import type { PostPanelProps } from "./context";
 import { channelName, linkButtonClass, Section } from "./shared";
@@ -128,6 +129,43 @@ function Media({ asset, rendition, slideIndex, onSlide }: { asset: Asset; rendit
           </>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** An uploaded post's visual is the files given: replace them or add slides (P4-U). */
+function UploadedFiles({ post, editable, onDetail }: Pick<PostPanelProps, "post" | "editable" | "onDetail">) {
+  const send = useMutation({
+    mutationFn: ({ files, replace }: { files: File[]; replace: boolean }) => attachFiles(post.id, files, replace),
+    onSuccess: onDetail,
+  });
+  const busy = send.isPending;
+  const picker = (testId: string, label: string, replace: boolean, off = false) => (
+    <label className={`${linkButtonClass()} ${editable && !busy && !off ? "cursor-pointer" : "cursor-not-allowed opacity-50"} focus-within:ring-2 focus-within:ring-indigo-400`}>
+      <input
+        type="file"
+        className="sr-only"
+        accept={UPLOAD_ACCEPT}
+        multiple
+        data-testid={testId}
+        disabled={!editable || busy || off}
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          if (files.length > 0) send.mutate({ files, replace });
+        }}
+      />
+      {busy && send.variables?.replace === replace ? "Uploading…" : label}
+    </label>
+  );
+  return (
+    <div className="grid min-w-0 gap-2" data-testid="uploaded-files">
+      <p className="text-sm text-slate-700">This post was uploaded, so its visual is the files you gave. Replace them, or add slides to a carousel.</p>
+      <div className="flex flex-wrap gap-2">
+        {picker("post-replace-files", "Replace files", true)}
+        {picker("post-add-files", "Add slides", false, post.format === "video")}
+      </div>
+      {send.error ? <ErrorNote error={send.error} testId="post-upload-error" /> : null}
     </div>
   );
 }
@@ -296,12 +334,13 @@ export function AssetPanel({ post, editable, canEdit, onDetail, onJobStarted, re
           </p>
         )}
 
-        {canEdit && unreadable ? (
+        {canEdit && post.uploaded ? <UploadedFiles post={post} editable={editable} onDetail={onDetail} /> : null}
+        {canEdit && unreadable && !post.uploaded ? (
           <p className="text-sm text-slate-700" data-testid="asset-unreadable">
             This visual cannot be edited or refined. Use "Change direction and regenerate" above to make it again.
           </p>
         ) : null}
-        {canEdit && !unreadable ? (
+        {canEdit && !unreadable && !post.uploaded ? (
           <div className="grid min-w-0 gap-3">
             {panel === "none" ? (
               <div className="flex flex-wrap gap-2">

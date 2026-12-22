@@ -417,8 +417,9 @@ Zip layout (UTF-8 text files, `\n` line ends; with `channel` only that folder):
 <channel>/<PackFile.name>      # every file of that channel's pack
 ```
 
-Phase 4 extends `PostStatus` with `scheduled` and `published`; the pack stays available in those statuses, and
-`ChannelPack` gains nothing: "mark as published" lives on the publication routes (A59).
+Phase 4 extends `PostStatus` with `scheduled` and `published`; the pack stays available in those statuses.
+`ChannelPack.caption` is the approved caption fitted to the channel (A191) and `approved_caption?: string` carries
+the approved one when they differ. "Mark as published" lives on the publication routes (A59).
 
 ## Phase 2: calendar, backlog, weekly batch, review, notifications, properties, learned notes
 
@@ -700,6 +701,29 @@ A note learned again with the same text keeps its switch; an `edited` note is ne
 
 A batch is produced by the ordinary `produce_post` job (`{"post_ids": [...]}`, subject `weekly_batch`); a post
 it produces counts as "working" through `post.job_id`.
+
+## Phase 4: publishing and performance (`api/routes/publications.py`, `performance.py`)
+
+Shapes: `contracts/publishing.py` and `contracts/performance.py`, mirrored at the end of `frontend/src/api/types.ts`.
+
+| Method and path | Role | Body → answer |
+|---|---|---|
+| `GET /api/posts/{id}/publishing` | viewer | → `PublishingState` (publisher state, one `Publication` per scheduled or marked channel, the slot's time, limit warnings) |
+| `PUT /api/posts/{id}/schedule` | editor | `ScheduleRequest {at, channels?}` → `PublishingState`; 409 unless approved, scheduled or published |
+| `DELETE /api/posts/{id}/schedule` | editor | → `PublishingState` (pending channels become "ready to post") |
+| `POST /api/posts/{id}/publications/{channel}/published` | editor | `MarkPublished {url, published_at?}` (http or https, else 422) → `PublishingState` |
+| `DELETE /api/posts/{id}/publications/{channel}/published` | editor | undo → `PublishingState` |
+| `POST /api/publications/{id}/retry`, `.../by-hand` | editor | → `PublishingState` |
+| `GET /api/publishing/due` | viewer | → `DueToday {date, items: DueItem[], unscheduled}` |
+| `GET /api/brands/{id}/channel-accounts` | viewer | → `ChannelAccount[]` (one per channel; default "by hand") |
+| `PUT /api/brands/{id}/channel-accounts/{channel}` | admin | `ChannelAccountUpdate` → `ChannelAccount[]` |
+| `GET /api/posts/{id}/metrics` | viewer | → `PostMetrics` (per published channel: latest and history, newest first) |
+| `POST /api/posts/{id}/metrics` | editor | `MetricEntry {channel, impressions?, reactions?, comments?, shares?, clicks?, saves?}` → `PostMetrics`; 409 unless that channel is published |
+| `POST /api/performance/import` | editor | `CsvImport {text}` → `CsvImportResult {imported, errors: [{line, message}]}` |
+| `GET /api/performance?brand_id=&days=90` | viewer | → `PerformanceSummary` |
+| `POST /api/performance/refresh` | editor | 409 with the source's reason unless a metrics source is connected |
+
+`GET /api/session` → `connections` gains `publisher` and `performance` (`ConnState`).
 
 ## Later phases (route groups; shapes fixed by each phase's contracts slice)
 

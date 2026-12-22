@@ -9,7 +9,7 @@ import { EmptyState, ErrorNote, Select } from "../../ui";
 import { Loading, Section } from "../posts/shared";
 import { useProperties } from "./api";
 import { CoveragePanel } from "./CoveragePanel";
-import { HistoryImport } from "./HistoryImport";
+import { HistoryImport, ReadLinkedIn } from "./HistoryImport";
 import { ItemsPanel } from "./ItemsPanel";
 import { isSocial, KIND_NAMES } from "./parts";
 import { PropertyList } from "./PropertyList";
@@ -26,7 +26,10 @@ function PropertyDetail({ brandId, propertyId }: { brandId: string; propertyId: 
       </Section>
       {isSocial(property.kind) && can("editor") ? (
         <Section title="Import past posts" testId="history-panel" note="Paste them or upload a CSV export. Duplicates are skipped.">
-          <HistoryImport property={property} />
+          <div className="grid min-w-0 gap-4">
+            {property.kind === "linkedin" ? <ReadLinkedIn property={property} /> : null}
+            <HistoryImport property={property} />
+          </div>
         </Section>
       ) : null}
     </div>

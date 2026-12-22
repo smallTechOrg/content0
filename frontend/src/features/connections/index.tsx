@@ -1,9 +1,15 @@
 // Connections (/connections; P3-C): what Zer0 lends content0 for this person and tenant. Google and Figma are
 // connected once in Zer0 by a tenant admin; content0 only borrows short-lived access through it. Upload and paste
 // never need a connection.
-import { useSession } from "../../app/session";
-import type { ConnState } from "../../api/types";
-import { Badge } from "../../ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { api, describeError } from "../../api/client";
+import type { Channel, ChannelAccount, ChannelAccountUpdate, ConnState, PostingMode } from "../../api/types";
+import { keys } from "../../app/query";
+import { useBrands, useSession } from "../../app/session";
+import { Badge, Button, ErrorNote, Select, TextInput, useToast } from "../../ui";
+import { channelName, Loading } from "../posts/shared";
 
 type Row = { key: "google" | "figma"; name: string; usedFor: string };
 
@@ -58,8 +64,151 @@ function ConnectionRow({ row, state }: { row: Row; state: ConnState | undefined 
   );
 }
 
+// --- publishing (phase 4): not connected is the normal, calm state ------------------------------------------
+
+type PublishingRow = { key: "publisher" | "performance"; name: string; usedFor: string; calm: string };
+
+const PUBLISHING_ROWS: PublishingRow[] = [
+  {
+    key: "publisher",
+    name: "Publisher",
+    usedFor: "Posts approved posts for you at their scheduled time.",
+    calm: "You post by hand from the ready-to-post pack, then paste the live link.",
+  },
+  {
+    key: "performance",
+    name: "Metrics source",
+    usedFor: "Brings in the numbers of published posts.",
+    calm: "You type the numbers in on the post page or paste a CSV on Performance.",
+  },
+];
+
+function PublishingRowView({ row, state }: { row: PublishingRow; state: ConnState | undefined }) {
+  const value = state?.state ?? "not_connected";
+  return (
+    <li data-testid={`conn-${row.key}`} data-state={value} className="flex flex-wrap items-start justify-between gap-3 px-4 py-4">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-slate-900">{row.name}</p>
+        <p className="text-sm text-slate-600">{row.usedFor}</p>
+        <p data-testid={`conn-${row.key}-reason`} className="mt-1 text-sm text-slate-700">
+          {state?.reason || (value === "connected" ? "" : row.calm)}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-2">
+        <Badge tone={value === "connected" ? "success" : "neutral"}>{STATE_LABEL[value]}</Badge>
+        {value !== "connected" && state?.action_url ? (
+          <a
+            href={state.action_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid={`conn-${row.key}-connect`}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-slate-50"
+          >
+            Connect in Zer0
+          </a>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+const MODES: { value: PostingMode; label: string }[] = [
+  { value: "by_hand", label: "By hand" },
+  { value: "publisher", label: "Through the publisher" },
+];
+
+function AccountRow({ brandId, account, publisherOn }: { brandId: string; account: ChannelAccount; publisherOn: boolean }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const [handle, setHandle] = useState(account.handle);
+  const [pageUrl, setPageUrl] = useState(account.page_url);
+  const [mode, setMode] = useState<PostingMode>(account.mode);
+  const channel: Channel = account.channel;
+  // Today the publisher posts to LinkedIn pages only.
+  const publisherHere = publisherOn && channel === "linkedin";
+  const publisherNote = publisherHere ? "" : publisherOn ? " (LinkedIn only)" : " (not connected)";
+  const save = useMutation({
+    mutationFn: (body: ChannelAccountUpdate) => api.put<ChannelAccount[]>(`/brands/${encodeURIComponent(brandId)}/channel-accounts/${channel}`, body),
+    onSuccess: (accounts) => {
+      client.setQueryData(keys.channelAccounts(brandId), accounts);
+      toast.show(`${channelName(channel)} saved`, "success");
+    },
+  });
+  const changed = handle !== account.handle || pageUrl !== account.page_url || mode !== account.mode;
+  const error = save.error ? describeError(save.error) : null;
+  return (
+    <li data-testid={`conn-account-${channel}`} className="grid min-w-0 gap-2 px-4 py-4">
+      <p className="text-sm font-medium text-slate-900">{channelName(channel)}</p>
+      <div className="grid min-w-0 gap-2 sm:grid-cols-3">
+        <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-700">
+          Handle
+          <TextInput data-testid={`conn-account-${channel}-handle`} value={handle} placeholder="@yourbrand" onChange={(event) => setHandle(event.target.value)} />
+        </label>
+        <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-700">
+          Page link
+          <TextInput data-testid={`conn-account-${channel}-page`} value={pageUrl} placeholder="https://…" inputMode="url" onChange={(event) => setPageUrl(event.target.value)} />
+        </label>
+        <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-700">
+          How it gets posted
+          <Select data-testid={`conn-account-${channel}-mode`} value={mode} onChange={(event) => setMode(event.target.value as PostingMode)}>
+            {MODES.map((item) => (
+              <option key={item.value} value={item.value} disabled={item.value === "publisher" && !publisherHere}>
+                {item.label}
+                {item.value === "publisher" ? publisherNote : ""}
+              </option>
+            ))}
+          </Select>
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="secondary" data-testid={`conn-account-${channel}-save`} disabled={!changed} loading={save.isPending} onClick={() => save.mutate({ handle, page_url: pageUrl, mode })}>
+          Save
+        </Button>
+        {error ? (
+          <p role="alert" className="text-sm text-rose-700">
+            {error.message}
+            {error.hint ? ` ${error.hint}` : ""}
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function ChannelAccounts({ publisherOn }: { publisherOn: boolean }) {
+  const { current } = useBrands();
+  const brandId = current?.id ?? "";
+  const query = useQuery({
+    queryKey: keys.channelAccounts(brandId),
+    queryFn: () => api.get<ChannelAccount[]>(`/brands/${encodeURIComponent(brandId)}/channel-accounts`),
+    enabled: brandId !== "",
+  });
+  return (
+    <details data-testid="conn-channel-accounts" className="min-w-0 rounded-lg border border-slate-200 bg-white">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-900">Channel accounts{current ? ` for ${current.name}` : ""}</summary>
+      {!current ? (
+        <p className="px-4 pb-4 text-sm text-slate-600">Set up a brand first.</p>
+      ) : query.isPending ? (
+        <div className="px-4 pb-4">
+          <Loading />
+        </div>
+      ) : query.error ? (
+        <div className="px-4 pb-4">
+          <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
+        </div>
+      ) : (
+        <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          {(query.data ?? []).map((account) => (
+            <AccountRow key={`${brandId}-${account.channel}-${account.handle}-${account.page_url}-${account.mode}`} brandId={brandId} account={account} publisherOn={publisherOn} />
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
 export default function ConnectionsPage() {
-  const { session } = useSession();
+  const { session, can } = useSession();
   return (
     <div data-testid="connections-page" className="mx-auto grid max-w-3xl min-w-0 gap-5">
       <div>
@@ -77,9 +226,20 @@ export default function ConnectionsPage() {
       <p data-testid="connections-always" className="text-sm text-slate-700">
         Uploading files and pasting text always work, with or without a connection.
       </p>
-      <p data-testid="publisher-line" className="text-sm text-slate-700">
-        Publisher: none connected. Post from the ready-to-post pack on any approved post.
-      </p>
+      <section className="grid min-w-0 gap-3" data-testid="connections-publishing">
+        <h2 className="text-base font-semibold text-slate-900">Publishing</h2>
+        {session?.connections.publisher?.state !== "connected" ? (
+          <p data-testid="publisher-line" className="text-sm text-slate-700">
+            Publisher: none connected. Post from the ready-to-post pack on any approved post.
+          </p>
+        ) : null}
+        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+          {PUBLISHING_ROWS.map((row) => (
+            <PublishingRowView key={row.key} row={row} state={session?.connections[row.key]} />
+          ))}
+        </ul>
+        {can("admin") ? <ChannelAccounts publisherOn={session?.connections.publisher?.state === "connected"} /> : null}
+      </section>
     </div>
   );
 }

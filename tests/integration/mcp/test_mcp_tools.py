@@ -192,3 +192,45 @@ def test_get_ready_to_post_pack(mcp: Mcp, smalltech: TenantContext) -> None:
 
     assert refused(mcp.call("get_ready_to_post_pack", {"post_id": draft.id})) == (
         "Approve this post to get its ready-to-post pack.")
+
+
+# ---------------------------------------------------------------------- P4-U: submit_post, attach_asset
+def _png_b64(width: int = 1080, height: int = 1080, colour: str = "#336699") -> str:
+    import base64
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), colour).save(out, format="PNG")
+    return base64.b64encode(out.getvalue()).decode("ascii")
+
+
+def test_submit_post_and_attach_asset(mcp: Mcp, smalltech: TenantContext) -> None:
+    brand_id = make_brand(smalltech, mcp.wiring, "Smalltech")
+    args = {"caption": "Made in Claude. #AI", "assets": [{"base64": _png_b64(), "filename": "card.png"}],
+            "channels": ["linkedin", "x"], "publish_at": "2030-01-02T09:00:00Z"}
+
+    assert "needs the editor role" in refused(mcp.call("submit_post", args, role="viewer"))
+    result = ok(mcp.call("submit_post", args, role="editor", sub="u_editor"))
+
+    post_id = result["post_id"]
+    assert (result["format"], result["status"], result["url"]) == ("image", "draft", f"{PUBLIC}/posts/{post_id}")
+    assert mcp.jobs.of("render_post") == [] and mcp.jobs.of("produce_post") == []
+    with tenant_session(smalltech) as session:
+        post = session.get(Post, post_id)
+        assert post.created_by == "u_editor" and post.channels == ["linkedin", "x"]
+        assert post.upload["publish_at"].startswith("2030-01-02T09:00")
+
+    grown = ok(mcp.call("attach_asset", {"post_id": post_id, "assets": [{"base64": _png_b64(colour="#000000")}]},
+                        role="editor"))
+    assert grown["format"] == "carousel"
+    assert "base64 could not be decoded" in refused(mcp.call("submit_post", {**args, "assets": [{"base64": "@@"}]},
+                                                             role="editor"))
+    assert "url or base64" in refused(mcp.call("submit_post", {**args, "assets": [{}]}, role="editor"))
+    blocked = refused(mcp.call("submit_post", {**args, "assets": [{"url": "http://127.0.0.1/card.png"}]},
+                               role="editor"))
+    assert blocked                                           # private addresses are never fetched
+    assert "Only an uploaded post" in refused(mcp.call("attach_asset", {
+        "post_id": seed_post(smalltech, mcp.wiring, brand_id).id, "assets": [{"base64": _png_b64()}]},
+        role="editor"))

@@ -1,11 +1,16 @@
 // The ready-to-post pack: per chosen channel the caption, hashtags, files and notes, with copy and download.
-// Locked until the post is approved (the pack route is not called before that).
+// Locked until the post is approved (the pack route is not called before that). From approval on (approved,
+// scheduled, published) the panel opens with where the post stands per channel and the "Mark as published" step.
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useLocation } from "react-router";
 
 import { api, downloadUrl } from "../../../api/client";
 import type { ChannelPack, PackFile, PostDetail, PostPack } from "../../../api/types";
 import { keys } from "../../../app/query";
 import { Badge, Button, ErrorNote } from "../../../ui";
+import { hasPack } from "../../publish/api";
+import { PublishPanel } from "../../publish/PublishPanel";
 import { CopyFallback, formatWhen, linkButtonClass, Loading, Section, useCopy } from "../shared";
 
 const LOCKED = "Approve this post to get its ready-to-post pack.";
@@ -54,6 +59,14 @@ function ChannelBlock({ pack }: { pack: ChannelPack }) {
         )}
       </div>
       <CopyFallback text={fallback} onClose={clear} />
+
+      {pack.approved_caption ? (
+        <details data-testid="pack-approved-caption" className="min-w-0 text-sm">
+          <summary className="cursor-pointer text-xs font-medium text-slate-600">Show the approved caption</summary>
+          <p className="mt-2 whitespace-pre-wrap break-words rounded-md bg-slate-50 p-3 text-slate-700">{pack.approved_caption}</p>
+          <p className="mt-1 text-xs text-slate-500">The caption above was shortened to fit {pack.label}.</p>
+        </details>
+      ) : null}
 
       <ul className="grid min-w-0 gap-2" data-testid="pack-files">
         {pack.files.map((item) => {
@@ -105,32 +118,32 @@ function ChannelBlock({ pack }: { pack: ChannelPack }) {
   );
 }
 
-function PublishedStub() {
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-      <Button variant="secondary" disabled data-testid="pack-mark-published-stub" title="Coming in phase 4">
-        Mark as published
-      </Button>
-      <span className="text-xs text-slate-500" data-testid="pack-mark-published-label">
-        Coming in phase 4
-      </span>
-    </div>
-  );
+/** /posts/:id#pack scrolls here once the pack is on the page. */
+function useScrollToPack(ready: boolean) {
+  const { hash } = useLocation();
+  const done = useRef(false);
+  useEffect(() => {
+    if (hash !== "#pack" || !ready || done.current) return;
+    done.current = true;
+    const timer = window.setTimeout(() => document.getElementById("pack")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    return () => window.clearTimeout(timer);
+  }, [hash, ready]);
 }
 
 export function PackPanel({ post }: { post: PostDetail }) {
-  const approved = post.status === "approved";
+  const ready = hasPack(post.status);
   const query = useQuery({
     queryKey: keys.postPack(post.id, post.revision, post.status),
     queryFn: () => api.get<PostPack>(`/posts/${post.id}/pack`),
-    enabled: approved && !post.working,
+    enabled: ready && !post.working,
   });
   const pack = query.data;
+  useScrollToPack(!ready || Boolean(pack) || Boolean(query.error));
 
   return (
-    <Section title="Ready-to-post pack" testId="pack-panel" note={approved && pack ? `Approved ${formatWhen(pack.approved_at)} by ${pack.approved_by}` : undefined}>
+    <Section title="Ready-to-post pack" id="pack" testId="pack-panel" note={ready && pack ? `Approved ${formatWhen(pack.approved_at)} by ${pack.approved_by}` : undefined}>
       <div className="grid min-w-0 gap-4">
-        {!approved ? (
+        {!ready ? (
           <p data-testid="pack-locked" className="rounded-md bg-slate-50 p-3 text-sm text-slate-700">
             {LOCKED}
           </p>
@@ -138,23 +151,27 @@ export function PackPanel({ post }: { post: PostDetail }) {
           <p data-testid="pack-waiting" className="rounded-md bg-slate-50 p-3 text-sm text-slate-700">
             The pack is available again when the agent has finished working on this post.
           </p>
-        ) : query.isPending ? (
-          <Loading label="Building the pack…" />
-        ) : query.error ? (
-          <ErrorNote error={query.error} onRetry={() => void query.refetch()} testId="pack-error" />
-        ) : pack ? (
+        ) : (
           <>
-            {pack.channels.map((channel) => (
-              <ChannelBlock key={channel.channel} pack={channel} />
-            ))}
-            <div>
-              <a href={pack.zip_url} download data-testid="pack-download-all" className={linkButtonClass("primary")}>
-                Download the whole pack
-              </a>
-            </div>
+            <PublishPanel post={post} />
+            {query.isPending ? (
+              <Loading label="Building the pack…" />
+            ) : query.error ? (
+              <ErrorNote error={query.error} onRetry={() => void query.refetch()} testId="pack-error" />
+            ) : pack ? (
+              <>
+                {pack.channels.map((channel) => (
+                  <ChannelBlock key={channel.channel} pack={channel} />
+                ))}
+                <div>
+                  <a href={pack.zip_url} download data-testid="pack-download-all" className={linkButtonClass("primary")}>
+                    Download the whole pack
+                  </a>
+                </div>
+              </>
+            ) : null}
           </>
-        ) : null}
-        <PublishedStub />
+        )}
       </div>
     </Section>
   );

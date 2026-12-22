@@ -1,0 +1,463 @@
+// Post it (phase 4): per channel, where the post stands, and the one thing to do next: paste the live link once it
+// is posted. When the tenant's LinkedIn page is connected through Zer0, the LinkedIn row can also publish now, after
+// an inline confirm that shows exactly what goes (caption and files). Scheduling is secondary and tucked below.
+// Mounted at the top of the ready-to-post pack.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { api, describeError } from "../../api/client";
+import type {
+  Channel,
+  ChannelAccount,
+  ChannelAccountUpdate,
+  ChannelPack,
+  ConnState,
+  MarkPublished,
+  PostDetail,
+  PostPack,
+  Publication,
+  PublishingState,
+  ScheduleRequest,
+} from "../../api/types";
+import { keys } from "../../app/query";
+import { useSession } from "../../app/session";
+import { Badge, Button, ErrorNote, TextInput, useToast } from "../../ui";
+import { channelName, Loading } from "../posts/shared";
+import { defaultScheduleValue, localTime, publicationLabel, publicationTone, usePublishing, useRefreshPublishing } from "./api";
+import type { ShownPublication } from "./api";
+
+const BY_HAND = "Post it yourself: copy the caption, download the files, post, then paste the live link here.";
+
+function InlineError({ error, testId }: { error: unknown; testId: string }) {
+  if (!error) return null;
+  const { message, hint } = describeError(error);
+  return (
+    <p role="alert" data-testid={testId} className="text-sm text-rose-700">
+      {message}
+      {hint ? ` ${hint}` : ""}
+    </p>
+  );
+}
+
+/** What the LinkedIn page publisher can do for this row; absent for other channels and when there is no publisher. */
+type Direct = {
+  /** Publish now is offered (connected, post approved or scheduled). */
+  canPublish: boolean;
+  /** The publisher exists but is not connected: the reason and where to connect. */
+  notConnected: ConnState | null;
+  /** The brand posts this channel through the publisher and the post has a time. */
+  autoAt: string | null;
+  post: PostDetail;
+};
+
+/** The files that go with the post, in plain words; pictures as thumbnails. */
+function ConfirmFiles({ pack }: { pack: ChannelPack }) {
+  const document = pack.files.find((item) => item.role === "document");
+  const slides = pack.files.filter((item) => item.role === "slide").length;
+  const video = pack.files.find((item) => item.role === "video");
+  const images = pack.files.filter((item) => item.role === "image");
+  const gif = pack.files.find((item) => item.role === "gif");
+  let body;
+  if (document) body = <p>{slides > 0 ? `PDF document, ${slides} ${slides === 1 ? "slide" : "slides"}` : "PDF document"}</p>;
+  else if (video) body = <p>Video (MP4)</p>;
+  else if (images.length > 0)
+    body = (
+      <div className="flex min-w-0 flex-wrap gap-2">
+        {images.map((item) => (
+          <img
+            key={`${item.index}-${item.name}`}
+            src={item.file.url}
+            alt={`Image ${item.index}`}
+            data-testid="publish-confirm-thumb"
+            className="h-20 w-20 rounded border border-slate-200 bg-slate-100 object-contain"
+          />
+        ))}
+      </div>
+    );
+  else if (gif) body = <p>Animated GIF</p>;
+  else body = <p>No files: the caption only.</p>;
+  return (
+    <div data-testid="publish-confirm-files" className="min-w-0 text-sm text-slate-800">
+      {body}
+    </div>
+  );
+}
+
+function PublishNow({ post, onDone }: { post: PostDetail; onDone: (state: PublishingState) => void }) {
+  const [open, setOpen] = useState(false);
+  const packQuery = useQuery({
+    queryKey: keys.postPack(post.id, post.revision, post.status),
+    queryFn: () => api.get<PostPack>(`/posts/${post.id}/pack`),
+    enabled: open,
+  });
+  const pack = packQuery.data?.channels.find((item) => item.channel === "linkedin");
+  const go = useMutation({
+    mutationFn: () => api.post<PublishingState>(`/posts/${encodeURIComponent(post.id)}/publications/linkedin/publish`),
+    onSuccess: (state) => {
+      setOpen(false);
+      onDone(state);
+    },
+  });
+
+  if (!open) {
+    return (
+      <div>
+        <Button size="sm" data-testid="publish-now-linkedin" onClick={() => setOpen(true)}>
+          Publish to LinkedIn page
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="publish-confirm" className="grid min-w-0 gap-3 rounded-md border border-indigo-200 bg-indigo-50/40 p-3">
+      <p className="text-sm font-semibold text-slate-900">This goes to the LinkedIn page:</p>
+      {packQuery.isPending ? (
+        <Loading label="Loading what will be posted…" />
+      ) : packQuery.error ? (
+        <ErrorNote error={packQuery.error} onRetry={() => void packQuery.refetch()} testId="publish-confirm-error" />
+      ) : !pack ? (
+        <p className="text-sm text-slate-700">This post has no LinkedIn caption in its pack, so it cannot be published from here.</p>
+      ) : (
+        <>
+          <p data-testid="publish-confirm-text" className="whitespace-pre-wrap break-words rounded-md bg-white p-3 text-sm text-slate-900">
+            {pack.caption}
+          </p>
+          <ConfirmFiles pack={pack} />
+        </>
+      )}
+      {go.isPending ? (
+        <p role="status" data-testid="publish-posting" className="text-sm text-slate-700">
+          Posting to LinkedIn…
+        </p>
+      ) : null}
+      <InlineError error={go.error} testId="publish-now-error-linkedin" />
+      <div className="flex flex-wrap gap-2">
+        <Button data-testid="publish-confirm-go" disabled={!pack} loading={go.isPending} onClick={() => go.mutate()}>
+          Publish now
+        </Button>
+        <Button variant="secondary" data-testid="publish-confirm-cancel" disabled={go.isPending} onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+type RowProps = { postId: string; channel: Channel; publication: Publication | undefined; canEdit: boolean; direct?: Direct };
+
+function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps) {
+  const toast = useToast();
+  const refresh = useRefreshPublishing();
+  const [url, setUrl] = useState("");
+  const status: ShownPublication = publication?.status ?? "not_posted";
+  const path = `/posts/${encodeURIComponent(postId)}/publications/${channel}/published`;
+  const done = (message: string) => () => {
+    toast.show(message, "success");
+    refresh(postId);
+  };
+
+  const mark = useMutation({
+    mutationFn: (body: MarkPublished) => api.post<PublishingState>(path, body),
+    onSuccess: () => {
+      setUrl("");
+      done(`Marked as published on ${channelName(channel)}`)();
+    },
+  });
+  const undo = useMutation({ mutationFn: () => api.delete<PublishingState>(path), onSuccess: done("Back to not posted") });
+  const retry = useMutation({
+    mutationFn: () => api.post<PublishingState>(`/publications/${publication?.id ?? ""}/retry`),
+    onSuccess: done("Trying again"),
+  });
+  const byHand = useMutation({
+    mutationFn: () => api.post<PublishingState>(`/publications/${publication?.id ?? ""}/by-hand`),
+    onSuccess: done("Ready for you to post by hand"),
+  });
+  const value = url.trim();
+  const client = useQueryClient();
+  const published = (state: PublishingState) => {
+    client.setQueryData(keys.postPublishing(postId), state);
+    const now = state.publications.find((item) => item.channel === channel);
+    if (now?.status === "published") toast.show(`Published on ${channelName(channel)}`, "success");
+    else if (now?.status === "failed") toast.show("Posting did not go through", "error");
+    refresh(postId);
+  };
+  const offerNow = Boolean(direct?.canPublish) && canEdit && status !== "failed" && status !== "publishing";
+
+  return (
+    <li data-testid={`publish-row-${channel}`} data-status={status} className="grid min-w-0 gap-2 rounded-md border border-slate-200 p-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-slate-900">{channelName(channel)}</span>
+        <Badge tone={publicationTone(status)} data-testid={`publish-status-${channel}`} data-status={status}>
+          {publicationLabel(status, publication?.scheduled_at)}
+        </Badge>
+      </div>
+
+      {status === "published" ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {publication?.url ? (
+            <a
+              href={publication.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid={`publish-link-${channel}`}
+              className="min-w-0 break-all text-sm font-medium text-indigo-700 hover:underline"
+            >
+              {publication.url}
+            </a>
+          ) : null}
+          {publication?.published_at ? <span className="text-xs text-slate-500">{localTime(publication.published_at)}</span> : null}
+          {canEdit ? (
+            <Button size="sm" variant="ghost" data-testid={`publish-undo-${channel}`} loading={undo.isPending} onClick={() => undo.mutate()}>
+              Undo
+            </Button>
+          ) : null}
+          <InlineError error={undo.error} testId={`publish-error-${channel}`} />
+        </div>
+      ) : (
+        <>
+          {direct?.autoAt && status === "scheduled" ? (
+            <p data-testid="publish-auto-linkedin" className="text-sm text-slate-700">
+              Posts to the LinkedIn page automatically at {localTime(direct.autoAt)}
+            </p>
+          ) : null}
+          {direct?.notConnected ? (
+            <p data-testid="publish-linkedin-not-connected" className="break-words text-sm text-slate-600">
+              {direct.notConnected.reason || "The LinkedIn page is not connected."}{" "}
+              {direct.notConnected.action_url ? (
+                <a href={direct.notConnected.action_url} data-testid="publish-linkedin-connect" target="_blank" rel="noopener noreferrer" className="font-medium text-indigo-700 hover:underline">
+                  Connect in Zer0
+                </a>
+              ) : null}
+            </p>
+          ) : null}
+          {offerNow && direct ? <PublishNow post={direct.post} onDone={published} /> : null}
+          {status === "failed" ? (
+            <div className="grid min-w-0 gap-2 rounded-md border border-rose-200 bg-rose-50 p-2 text-sm text-rose-900">
+              <p className="break-words">{publication?.error?.message ?? "Posting did not go through."}</p>
+              {canEdit ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" data-testid={`publish-retry-${channel}`} loading={retry.isPending} onClick={() => retry.mutate()}>
+                    Retry
+                  </Button>
+                  <Button size="sm" variant="secondary" data-testid={`publish-by-hand-${channel}`} loading={byHand.isPending} onClick={() => byHand.mutate()}>
+                    Post by hand instead
+                  </Button>
+                </div>
+              ) : null}
+              <InlineError error={retry.error ?? byHand.error} testId={`publish-failed-error-${channel}`} />
+            </div>
+          ) : null}
+          {canEdit ? (
+            <form
+              className="flex min-w-0 flex-col gap-2 sm:flex-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (value) mark.mutate({ url: value });
+              }}
+            >
+              <TextInput
+                type="text"
+                inputMode="url"
+                autoComplete="off"
+                aria-label={`Live link on ${channelName(channel)}`}
+                placeholder="Paste the live link"
+                data-testid={`publish-url-${channel}`}
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                className="sm:flex-1"
+              />
+              <Button type="submit" data-testid={`publish-mark-${channel}`} disabled={!value} loading={mark.isPending} className="shrink-0">
+                Mark as published
+              </Button>
+            </form>
+          ) : null}
+          <InlineError error={mark.error} testId={`publish-error-${channel}`} />
+        </>
+      )}
+    </li>
+  );
+}
+
+function ScheduleControl({ state, canEdit }: { state: PublishingState; canEdit: boolean }) {
+  const toast = useToast();
+  const refresh = useRefreshPublishing();
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(() => defaultScheduleValue(state.suggested_at));
+  const path = `/posts/${encodeURIComponent(state.post_id)}/schedule`;
+  const save = useMutation({
+    mutationFn: (body: ScheduleRequest) => api.put<PublishingState>(path, body),
+    onSuccess: () => {
+      setOpen(false);
+      toast.show("Scheduled", "success");
+      refresh(state.post_id);
+    },
+  });
+  const unschedule = useMutation({
+    mutationFn: () => api.delete<PublishingState>(path),
+    onSuccess: () => {
+      toast.show("Unscheduled", "success");
+      refresh(state.post_id);
+    },
+  });
+
+  const pending = state.publications.filter((item) => item.status !== "published" && item.status !== "cancelled");
+  if (state.post_status === "published" || (state.publications.length > 0 && pending.length === 0)) return null;
+  const scheduledAt = pending.find((item) => item.status === "scheduled" && item.scheduled_at)?.scheduled_at ?? null;
+
+  if (scheduledAt) {
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-700">
+        <span data-testid="publish-scheduled-at">Scheduled for {localTime(scheduledAt)}</span>
+        {canEdit ? (
+          <Button size="sm" variant="secondary" data-testid="publish-unschedule" loading={unschedule.isPending} onClick={() => unschedule.mutate()}>
+            Unschedule
+          </Button>
+        ) : null}
+        <InlineError error={unschedule.error} testId="publish-schedule-error" />
+      </div>
+    );
+  }
+  if (!canEdit) return null;
+  if (!open) {
+    return (
+      <div>
+        <Button size="sm" variant="secondary" data-testid="publish-schedule" onClick={() => setOpen(true)}>
+          Schedule
+        </Button>
+      </div>
+    );
+  }
+  const date = new Date(at);
+  const valid = at !== "" && !Number.isNaN(date.getTime());
+  return (
+    <form
+      className="grid min-w-0 gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) save.mutate({ at: date.toISOString() });
+      }}
+    >
+      <label className="grid min-w-0 gap-1 text-sm text-slate-800">
+        When to post (your local time)
+        <TextInput type="datetime-local" data-testid="publish-schedule-at" value={at} onChange={(event) => setAt(event.target.value)} className="sm:max-w-xs" />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" variant="secondary" data-testid="publish-schedule-save" disabled={!valid} loading={save.isPending}>
+          Save time
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+      <InlineError error={save.error} testId="publish-schedule-error" />
+    </form>
+  );
+}
+
+/** The brand's channel accounts (any member may read them); used for the LinkedIn posting mode. */
+function useChannelAccounts(brandId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.channelAccounts(brandId),
+    queryFn: () => api.get<ChannelAccount[]>(`/brands/${encodeURIComponent(brandId)}/channel-accounts`),
+    enabled: enabled && brandId !== "",
+  });
+}
+
+/** Admin only: post to the LinkedIn page automatically at the scheduled time (the brand's LinkedIn posting mode). */
+function AutoToggle({ postId, brandId, account }: { postId: string; brandId: string; account: ChannelAccount | undefined }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const refresh = useRefreshPublishing();
+  const save = useMutation({
+    mutationFn: (body: ChannelAccountUpdate) => api.put<ChannelAccount[]>(`/brands/${encodeURIComponent(brandId)}/channel-accounts/linkedin`, body),
+    onSuccess: (accounts, body) => {
+      client.setQueryData(keys.channelAccounts(brandId), accounts);
+      toast.show(body.mode === "publisher" ? "LinkedIn posts go out automatically at their time" : "LinkedIn posts are posted by hand", "success");
+      refresh(postId);
+    },
+  });
+  const on = account?.mode === "publisher";
+  return (
+    <div className="grid min-w-0 gap-1">
+      <label className="inline-flex min-w-0 items-start gap-2 text-sm text-slate-800">
+        <input
+          type="checkbox"
+          data-testid="publish-auto-toggle"
+          className="mt-0.5 shrink-0"
+          checked={on}
+          disabled={!account || save.isPending}
+          onChange={(event) => save.mutate({ mode: event.target.checked ? "publisher" : "by_hand" })}
+        />
+        <span className="min-w-0">Post to LinkedIn automatically at the scheduled time</span>
+      </label>
+      <InlineError error={save.error} testId="publish-auto-error" />
+    </div>
+  );
+}
+
+export function PublishPanel({ post }: { post: PostDetail }) {
+  const { can } = useSession();
+  const canEdit = can("editor");
+  const isAdmin = can("admin");
+  const query = usePublishing(post.id, true);
+  const state = query.data;
+  const linkedinPublisher = Boolean(state?.publisher_channels?.includes("linkedin"));
+  const accounts = useChannelAccounts(post.brand_id, linkedinPublisher);
+
+  if (query.isPending) return <Loading label="Loading where this post stands…" />;
+  if (query.error || !state) return <ErrorNote error={query.error} onRetry={() => void query.refetch()} testId="publish-error" />;
+
+  const connected = state.publisher.state === "connected";
+  const linkedinLive = linkedinPublisher && connected;
+  const channels: Channel[] = [...post.channels];
+  for (const item of state.publications) if (!channels.includes(item.channel)) channels.push(item.channel);
+  const byChannel = new Map(state.publications.map((item) => [item.channel, item]));
+  const linkedinAccount = accounts.data?.find((item) => item.channel === "linkedin");
+  const linkedinPub = byChannel.get("linkedin");
+  const postReady = state.post_status === "approved" || state.post_status === "scheduled";
+  const direct: Direct | undefined = linkedinPublisher
+    ? {
+        canPublish: linkedinLive && postReady,
+        notConnected: connected ? null : state.publisher,
+        autoAt: linkedinLive && linkedinAccount?.mode === "publisher" && linkedinPub?.status === "scheduled" ? linkedinPub.scheduled_at : null,
+        post,
+      }
+    : undefined;
+  const showToggle =
+    linkedinLive && isAdmin && channels.includes("linkedin") && state.post_status !== "published" && linkedinPub?.status !== "published";
+
+  return (
+    <div data-testid="publish-panel" className="grid min-w-0 gap-3">
+      <p data-testid="publish-publisher-state" data-state={state.publisher.state} className="rounded-md bg-slate-50 p-3 text-sm text-slate-700">
+        {linkedinLive
+          ? "Publish to the LinkedIn page from here, or post it yourself and paste the live link."
+          : connected
+            ? "The publisher posts it for you at the scheduled time. You can still post it yourself and paste the live link here."
+            : BY_HAND}
+      </p>
+      <ul className="grid min-w-0 gap-2">
+        {channels.map((channel) => (
+          <ChannelRow
+            key={channel}
+            postId={post.id}
+            channel={channel}
+            publication={byChannel.get(channel)}
+            canEdit={canEdit}
+            direct={channel === "linkedin" ? direct : undefined}
+          />
+        ))}
+      </ul>
+      {state.warnings.length > 0 ? (
+        <ul className="grid gap-1">
+          {state.warnings.map((warning, index) => (
+            <li key={index} data-testid="publish-warning" className="break-words rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-sm text-amber-900">
+              {warning}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <ScheduleControl key={state.suggested_at ?? ""} state={state} canEdit={canEdit} />
+      {showToggle ? <AutoToggle postId={post.id} brandId={post.brand_id} account={linkedinAccount} /> : null}
+    </div>
+  );
+}

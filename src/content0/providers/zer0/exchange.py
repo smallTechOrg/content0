@@ -26,8 +26,9 @@ from content0.tenancy.context import TenantContext
 
 log = get_logger(__name__)
 
-SCOPES: dict[str, tuple[str, ...]] = {"google": ("google:drive.read",), "figma": ("figma:read",)}
-LABELS: dict[str, str] = {"google": "Google Drive", "figma": "Figma"}
+SCOPES: dict[str, tuple[str, ...]] = {"google": ("google:drive.read",), "figma": ("figma:read",),
+                                      "linkedin": ("linkedin:read",)}     # P4-L: posting asks linkedin:post
+LABELS: dict[str, str] = {"google": "Google Drive", "figma": "Figma", "linkedin": "LinkedIn page"}
 EARLY_S = 60                 # a lent token this close to the end of its lease is asked for again
 _NO_PERSON = frozenset({"", "system", "dev"})
 
@@ -106,7 +107,8 @@ class Borrower:
             raise
         lease = max(0, int(answer.expires_in))
         body = answer.body
-        account = body.get("figma_account") if target == "figma" else body.get("google_email")
+        account = {"figma": body.get("figma_account"), "linkedin": body.get("organization_name")}.get(
+            target, body.get("google_email"))
         token = BorrowedToken(
             access_token=answer.access_token,
             token_type=str(body.get("token_type") or "Bearer"),
@@ -114,6 +116,8 @@ class Borrower:
             scope=answer.scope or scope,
             account=str(account) if isinstance(account, str) and account else None,
             header_name=str(body.get("figma_header") or "Authorization") if target == "figma" else "Authorization",
+            organization_urn=str(body["organization_urn"]) if target == "linkedin" and isinstance(
+                body.get("organization_urn"), str) and body["organization_urn"] else None,
         )
         with self._lock:
             self._tokens[key] = (token, self._clock() + max(0, lease - EARLY_S))

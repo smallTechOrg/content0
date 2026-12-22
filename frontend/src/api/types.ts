@@ -13,7 +13,7 @@ export type RequestFormat = "auto" | Format;
 export type CreateFormat = RequestFormat | "animation";
 export type AssetKind = Format | "animation";
 // Phase 2 adds "changes_requested" and "archived"; Phase 4 adds "scheduled" and "published".
-export type PostStatus = "draft" | "in_review" | "changes_requested" | "approved" | "archived";
+export type PostStatus = "draft" | "in_review" | "changes_requested" | "approved" | "scheduled" | "published" | "archived";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type StepStatus = "pending" | "running" | "done" | "skipped" | "error";
 
@@ -146,6 +146,8 @@ export type Capabilities = {
 export type Connections = {
   google: ConnState;
   figma: ConnState;
+  publisher: ConnState; // Phase 4: "not connected" is the normal state
+  performance: ConnState; // Phase 4: the metrics source
 };
 
 export type ChannelInfoView = {
@@ -884,7 +886,7 @@ export type VideoInfo = {
   poster: FileRef;
   duration_ms: number;
   fps: number;
-  motion_source: "llm" | "preset" | "brand" | "animation";
+  motion_source: "llm" | "preset" | "brand" | "animation" | "upload";
   notes: string[];
 };
 
@@ -966,6 +968,7 @@ export type PostSummary = {
   flags_count: number;
   working: boolean; // a job is running on it
   origin?: PostOrigin; // Phase 2; left out for a post made from the create form
+  uploaded?: boolean; // Phase 4 (P4-U): content made elsewhere
   created_at: string;
   updated_at: string;
 };
@@ -1092,7 +1095,8 @@ export type PackFile = {
 export type ChannelPack = {
   channel: Channel;
   label: string; // "LinkedIn company page", "X", "Instagram"
-  caption: string; // exactly the approved caption, hashtags included
+  caption: string; // the approved caption, fitted to the channel's limits
+  approved_caption?: string; // only when the caption had to be shortened to fit
   hashtags: string[]; // read from the caption by code: in order, each once, with the leading "#"
   chars: number;
   limit: number;
@@ -1124,7 +1128,7 @@ export type PostPack = {
 // --- calendar ---------------------------------------------------------------------------------------------
 
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6; // Monday = 0
-export type SlotStatus = "open" | "proposed" | "accepted" | "produced" | "skipped";
+export type SlotStatus = "open" | "proposed" | "accepted" | "produced" | "skipped" | "published";
 export type SlotOrigin = "cadence" | "manual";
 export type IdeaSource = "person" | "agent" | "activity" | "property" | "gap";
 export type IdeaStatus = "new" | "shortlisted" | "used" | "dismissed";
@@ -1653,4 +1657,180 @@ export type MemoryNote = {
 export type MemoryNoteUpdate = {
   text?: string;
   enabled?: boolean;
+};
+
+// --- Phase 4: publishing (contracts/publishing.py) ------------------------------------------------------------
+
+export type PublicationStatus = "scheduled" | "ready_to_post" | "publishing" | "published" | "failed" | "cancelled";
+export type PostingMode = "by_hand" | "publisher";
+
+export type Publication = {
+  id: string;
+  post_id: string;
+  channel: Channel;
+  status: PublicationStatus;
+  mode: PostingMode;
+  scheduled_at: string | null;
+  url: string | null;
+  published_at: string | null;
+  published_by: string | null;
+  attempts: number;
+  error: ErrorInfo | null;
+  slot_id: string | null;
+};
+
+export type PublishingState = {
+  post_id: string;
+  post_status: PostStatus;
+  publisher: ConnState;
+  publisher_channels: Channel[]; // where "Publish now" can post (LinkedIn pages); empty when none
+  publications: Publication[];
+  suggested_at: string | null;
+  warnings: string[];
+};
+
+export type ScheduleRequest = {
+  at: string;
+  channels?: Channel[];
+};
+
+export type MarkPublished = {
+  url: string;
+  published_at?: string;
+};
+
+export type DueItem = {
+  publication_id: string;
+  post_id: string;
+  title: string;
+  brand_id: string;
+  brand_name: string;
+  channel: Channel;
+  status: PublicationStatus;
+  scheduled_at: string | null;
+  thumbnail?: FileRef;
+};
+
+export type DueToday = {
+  date: string;
+  items: DueItem[];
+  unscheduled: number;
+};
+
+export type ChannelAccount = {
+  brand_id: string;
+  channel: Channel;
+  handle: string;
+  page_url: string;
+  mode: PostingMode;
+};
+
+export type ChannelAccountUpdate = {
+  handle?: string;
+  page_url?: string;
+  mode?: PostingMode;
+};
+
+// --- Phase 4: performance (contracts/performance.py) ----------------------------------------------------------
+
+export type MetricOrigin = "typed" | "csv" | "source";
+export type InsightDimension = "format" | "theme" | "visual" | "motion" | "channel";
+
+export type MetricEntry = {
+  channel: Channel;
+  impressions?: number;
+  reactions?: number;
+  comments?: number;
+  shares?: number;
+  clicks?: number;
+  saves?: number;
+};
+
+export type MetricSnapshot = {
+  id: string;
+  publication_id: string;
+  post_id: string;
+  channel: Channel;
+  captured_at: string;
+  origin: MetricOrigin;
+  impressions: number | null;
+  reactions: number | null;
+  comments: number | null;
+  shares: number | null;
+  clicks: number | null;
+  saves: number | null;
+  entered_by: string | null;
+};
+
+export type ChannelMetrics = {
+  channel: Channel;
+  publication_id: string;
+  url: string | null;
+  latest: MetricSnapshot | null;
+  history: MetricSnapshot[];
+};
+
+export type PostMetrics = {
+  post_id: string;
+  channels: ChannelMetrics[];
+};
+
+export type CsvImport = {
+  text: string;
+};
+
+export type CsvRowError = {
+  line: number;
+  message: string;
+};
+
+export type CsvImportResult = {
+  imported: number;
+  errors: CsvRowError[];
+};
+
+export type ChannelTotals = {
+  channel: Channel;
+  posts: number;
+  impressions: number;
+  engagements: number; // reactions + comments + shares + saves
+  clicks: number;
+  engagement_rate: number | null;
+};
+
+export type WeekPoint = {
+  week_start: string;
+  posts: number;
+  impressions: number;
+  engagements: number;
+};
+
+export type TopPost = {
+  post_id: string;
+  title: string;
+  channel: Channel;
+  format: Format;
+  url: string | null;
+  impressions: number;
+  engagements: number;
+  engagement_rate: number | null;
+};
+
+export type Insight = {
+  dimension: InsightDimension;
+  text: string;
+  evidence: string;
+  post_ids: string[];
+};
+
+export type PerformanceSummary = {
+  brand_id: string | null;
+  days: number;
+  published: number;
+  with_numbers: number;
+  totals: ChannelTotals[];
+  weeks: WeekPoint[];
+  top_posts: TopPost[];
+  insights: Insight[];
+  source: ConnState;
 };

@@ -133,7 +133,7 @@ export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 // --- statuses ------------------------------------------------------------------------------------------------
 
 /** What a slot shows: its own status until a post exists, then the post's status (capability › Outputs). */
-export type ShownStatus = "open" | "proposed" | "accepted" | "produced" | "in_review" | "changes_requested" | "approved" | "archived" | "skipped" | "failed";
+export type ShownStatus = "open" | "proposed" | "accepted" | "produced" | "in_review" | "changes_requested" | "approved" | "scheduled" | "published" | "archived" | "skipped" | "failed";
 
 const SHOWN: Record<ShownStatus, { label: string; tone: BadgeTone; cell: string }> = {
   open: { label: "Open", tone: "neutral", cell: "border-slate-300 bg-white" },
@@ -143,6 +143,8 @@ const SHOWN: Record<ShownStatus, { label: string; tone: BadgeTone; cell: string 
   in_review: { label: "In review", tone: "info", cell: "border-violet-400 bg-violet-50" },
   changes_requested: { label: "Changes requested", tone: "warning", cell: "border-amber-400 bg-amber-50" },
   approved: { label: "Approved", tone: "success", cell: "border-emerald-500 bg-emerald-50" },
+  scheduled: { label: "Scheduled", tone: "info", cell: "border-teal-500 bg-teal-50" },
+  published: { label: "Published", tone: "success", cell: "border-emerald-700 bg-emerald-100" },
   archived: { label: "Archived", tone: "neutral", cell: "border-slate-300 bg-slate-100" },
   skipped: { label: "Skipped", tone: "neutral", cell: "border-dashed border-slate-300 bg-slate-50 text-slate-500" },
   failed: { label: "Failed", tone: "danger", cell: "border-rose-400 bg-rose-50" },
@@ -153,6 +155,8 @@ const FROM_POST: Record<PostStatus, ShownStatus> = {
   in_review: "in_review",
   changes_requested: "changes_requested",
   approved: "approved",
+  scheduled: "scheduled",
+  published: "published",
   archived: "archived",
 };
 

@@ -31,4 +31,11 @@ export const keys = {
   post: (id: string) => ["post", id] as const,
   postRevisions: (id: string) => ["post", id, "revisions"] as const,
   postPack: (id: string, revision: number, status: string) => ["post", id, "pack", revision, status] as const,
+  // Phase 4: publishing and numbers. Under ["post", id] so invalidating the post refreshes them too.
+  postPublishing: (id: string) => ["post", id, "publishing"] as const,
+  postMetrics: (id: string) => ["post", id, "metrics"] as const,
+  dueToday: ["publishing", "due"] as const,
+  channelAccounts: (brandId: string) => ["brands", brandId, "channel-accounts"] as const,
+  performance: (brandId: string, days: number) => ["performance", brandId, days] as const,
+  performanceAll: ["performance"] as const,
 };

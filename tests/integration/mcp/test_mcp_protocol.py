@@ -8,7 +8,7 @@ from content0.config import reset_settings
 from tests.integration.mcp.support import OTHER_TOKEN, Mcp, refused
 
 READ_TOOLS = {"list_brands", "list_calendar", "list_review_queue", "get_ready_to_post_pack"}
-WRITE_TOOLS = {"create_post", "propose_week", "review_post"}
+WRITE_TOOLS = {"create_post", "propose_week", "review_post", "submit_post", "attach_asset"}
 
 
 def test_bearer_missing_or_wrong_is_401(mcp: Mcp) -> None:

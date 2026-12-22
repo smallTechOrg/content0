@@ -115,8 +115,10 @@ class Settings(BaseSettings):
     cloud_tasks_queue: str | None = None
     agent_urls: str | None = None
 
-    publisher: str = "none"
+    publisher: str = "auto"              # auto: "linkedin" when signed in through Zer0, else "none" (A208)
     performance_source: str = "none"
+    linkedin_version: str = "202511"     # LinkedIn-Version header of the REST API (YYYYMM)
+    linkedin_api_base: str = "https://api.linkedin.com"
 
     @field_validator(*_ENUM_FIELDS, mode="before")
     @classmethod

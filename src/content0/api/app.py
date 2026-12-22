@@ -25,12 +25,15 @@ from content0.api.routes import (
     mcp,
     memory,
     notifications,
+    performance,
     posts,
     properties,
+    publications,
     references,
     review,
     session,
     sources,
+    uploads,
     usage,
     video,
     weekly_batches,
@@ -49,7 +52,9 @@ API_ROUTERS = (session, jobs, files, usage, brands, sources, brand_assets, extra
                # Phase 2 (contracts slice P2-0; each owning slice replaces the 501 bodies)
                calendar, ideas, weekly_batches, review, notifications, properties, memory,
                # Phase 3
-               video)
+               video,
+               # Phase 4
+               publications, performance, uploads)
 SWEEP_SECONDS = 300
 
 

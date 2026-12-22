@@ -8,7 +8,6 @@ export { ErrorNote } from "./ErrorNote";
 export { Field, Select, TextArea, TextInput } from "./Field";
 export { Spinner } from "./Spinner";
 export { StepProgress } from "./StepProgress";
-export { FeaturePlaceholder, StubPage } from "./StubPage";
 export { Tabs } from "./Tabs";
 export type { TabItem } from "./Tabs";
 export { ToastProvider } from "./Toast";

@@ -1,5 +1,6 @@
 // Month and week views of the slots, with themes as bands. Below 768 px the week view becomes a list of days;
 // the month view keeps seven narrow columns and shows each slot as a small chip.
+import type { DragEvent } from "react";
 import { useState } from "react";
 
 import type { CalendarSlot, Theme } from "../../api/types";
@@ -16,12 +17,24 @@ type CellProps = {
   droppable: boolean;
   onOpen: (slot: CalendarSlot) => void;
   onDropIdea: (slotId: string, ideaId: string) => void;
+  /** Files from the desktop may be dropped on an open slot: they become an uploaded post (P4-U). */
+  fileDroppable: boolean;
+  onDropFiles: (slot: CalendarSlot, files: File[]) => void;
+  /** The slot whose dropped files are being uploaded now. */
+  uploadingId: string | null;
 };
 
-function SlotCell({ slot, compact, droppable, onOpen, onDropIdea }: CellProps) {
+function hasFiles(event: DragEvent<HTMLElement>): boolean {
+  return Array.from(event.dataTransfer.types).includes("Files");
+}
+
+function SlotCell({ slot, compact, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId }: CellProps) {
   const [over, setOver] = useState(false);
+  const [fileOver, setFileOver] = useState(false);
   const status = shownStatus(slot);
   const accepts = droppable && !slot.post_id;
+  const acceptsFiles = fileDroppable && !slot.post_id && uploadingId === null;
+  const uploading = uploadingId === slot.id;
   const label = `${slot.local_time} ${channelName(slot.channel)}: ${shownLabel(status)}${slot.topic ? `, ${slot.topic}` : ""}`;
   return (
     <button
@@ -36,21 +49,42 @@ function SlotCell({ slot, compact, droppable, onOpen, onDropIdea }: CellProps) {
       aria-label={label}
       onClick={() => onOpen(slot)}
       onDragOver={(event) => {
+        if (hasFiles(event)) {
+          if (!acceptsFiles) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+          setFileOver(true);
+          return;
+        }
         if (!accepts || !event.dataTransfer.types.includes(IDEA_DRAG_TYPE)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
         setOver(true);
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={() => {
+        setOver(false);
+        setFileOver(false);
+      }}
       onDrop={(event) => {
         setOver(false);
+        setFileOver(false);
+        if (event.dataTransfer.files.length > 0) {
+          event.preventDefault();
+          if (acceptsFiles) onDropFiles(slot, Array.from(event.dataTransfer.files));
+          return;
+        }
         const ideaId = event.dataTransfer.getData(IDEA_DRAG_TYPE);
         if (!accepts || !ideaId) return;
         event.preventDefault();
         onDropIdea(slot.id, ideaId);
       }}
-      className={`block w-full min-w-0 rounded border text-left text-xs text-slate-800 hover:ring-2 hover:ring-indigo-300 focus-visible:outline-2 focus-visible:outline-indigo-600 ${cellClass(status)} ${over ? "ring-2 ring-indigo-500" : ""} ${compact ? "px-1 py-0.5" : "px-2 py-1.5"}`}
+      className={`block w-full min-w-0 rounded border text-left text-xs text-slate-800 hover:ring-2 hover:ring-indigo-300 focus-visible:outline-2 focus-visible:outline-indigo-600 ${cellClass(status)} ${over ? "ring-2 ring-indigo-500" : ""} ${fileOver ? "ring-2 ring-emerald-500 bg-emerald-50" : ""} ${compact ? "px-1 py-0.5" : "px-2 py-1.5"}`}
     >
+      {fileOver || uploading ? (
+        <span data-testid={fileOver ? "slot-drop-hint" : "slot-uploading"} className="pointer-events-none block min-w-0 break-words text-[11px] font-semibold text-emerald-800">
+          {fileOver ? "Drop to upload a post here" : "Uploading…"}
+        </span>
+      ) : null}
       {compact ? (
         <span className="flex min-w-0 items-center gap-1">
           <span className="shrink-0 font-semibold">{CHANNEL_SHORT[slot.channel]}</span>
@@ -114,9 +148,12 @@ type GridProps = {
   droppable: boolean;
   onOpen: (slot: CalendarSlot) => void;
   onDropIdea: (slotId: string, ideaId: string) => void;
+  fileDroppable: boolean;
+  onDropFiles: (slot: CalendarSlot, files: File[]) => void;
+  uploadingId: string | null;
 };
 
-export function CalendarGrid({ view, days, month, today, slots, themes, droppable, onOpen, onDropIdea }: GridProps) {
+export function CalendarGrid({ view, days, month, today, slots, themes, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId }: GridProps) {
   const byDay = new Map<string, CalendarSlot[]>();
   for (const slot of slots) {
     const list = byDay.get(slot.local_date) ?? [];
@@ -151,7 +188,7 @@ export function CalendarGrid({ view, days, month, today, slots, themes, droppabl
                 <div className="mt-1.5 grid min-w-0 gap-1">
                   {list.length === 0 ? <p className="text-xs text-slate-400">No slot</p> : null}
                   {list.map((slot) => (
-                    <SlotCell key={slot.id} slot={slot} compact={false} droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} />
+                    <SlotCell key={slot.id} slot={slot} compact={false} droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} />
                   ))}
                 </div>
               </li>
@@ -190,7 +227,7 @@ export function CalendarGrid({ view, days, month, today, slots, themes, droppabl
                     <p className={`text-[11px] font-semibold ${day === today ? "text-indigo-700" : ""}`}>{Number(day.slice(8))}</p>
                     <div className="mt-0.5 grid min-w-0 gap-0.5">
                       {list.map((slot) => (
-                        <SlotCell key={slot.id} slot={slot} compact droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} />
+                        <SlotCell key={slot.id} slot={slot} compact droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} />
                       ))}
                     </div>
                   </div>

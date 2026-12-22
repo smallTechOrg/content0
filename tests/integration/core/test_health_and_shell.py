@@ -46,7 +46,7 @@ def test_every_router_is_mounted(app) -> None:  # type: ignore[no-untyped-def]
     names = {module.__name__.rsplit(".", 1)[-1] for module in API_ROUTERS}
     assert names == {"session", "jobs", "files", "usage", "brands", "sources", "brand_assets", "extraction",
                      "posts", "references", "calendar", "ideas", "weekly_batches", "review", "notifications",
-                     "properties", "memory", "video"}
+                     "properties", "memory", "video", "publications", "performance", "uploads"}
     paths = set(app.openapi()["paths"])
     assert {"/health", "/api/session", "/api/jobs/{job_id}", "/api/jobs/{job_id}/cancel", "/api/files/{file_id}",
             "/api/usage"} <= paths

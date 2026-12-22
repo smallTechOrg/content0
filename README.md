@@ -19,8 +19,8 @@ this table is Phase 1's.
 |---|---|
 | Brand setup by import: sources by paste, upload (PDF, TXT, MD), link and whole website; extraction with live steps; review and edit of the profile and the design system with provenance; bundled and uploaded fonts; logos for light and dark grounds; versions and restore; refresh from sources as a diff | Calendar, Review and Properties were stubs in Phase 1; they are real since Phase 2 |
 | Production: topic, creative direction and references to a caption per channel and a single image, a carousel or a motion video, rendered in a real browser from the brand's design system data only | Connections ("Coming in phase 3"): Google Drive and Figma show "Not connected" |
-| Preflight: every rule of the design system per slide, pass or fail, failures flagged and never hidden | Performance ("Coming in phase 4") |
-| Review basics: edit, refine by instruction, change mode, size and on-image text, history and restore, `draft → in_review → approved` | "Mark as published" on the pack: a disabled button labelled "Coming in phase 4" |
+| Preflight: every rule of the design system per slide, pass or fail, failures flagged and never hidden | |
+| Review basics: edit, refine by instruction, change mode, size and on-image text, history and restore, `draft → in_review → approved` | (Phase 4: "Mark as published" and Performance are real; see [Phase 4](#phase-4-post-from-the-pack-numbers-by-hand)) |
 | Ready-to-post pack of an approved post: caption, hashtags and files per channel, one-click copy, file and archive downloads | Google Doc and Figma sources: accepted, shown as "Needs a Zer0 connection" with what to do instead |
 | Library with filters; phone width without horizontal scroll | Zer0 sign-in, MCP, publishing through a publisher, deployment (phases 3 to 5) |
 
@@ -166,6 +166,34 @@ work on a throwaway file, with the setting on the command itself:
 CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic upgrade head
 CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic downgrade 0001
 ```
+
+## Phase 4: post from the pack, numbers by hand
+
+- **Approve → pack → post → paste the link.** An approved post's pack (on the post page) has, per channel, the
+  caption fitted to that channel's limits with its hashtags, the files at the right size (PNG; a carousel as PDF for
+  LinkedIn and numbered slides for Instagram; MP4 and GIF for a video), "Copy caption" and "Download the whole pack".
+  Post it yourself, paste the live link and press **Mark as published** for each channel: the post becomes
+  "Published" and the link is kept on its calendar slot. "Undo" fixes a mistake.
+- **Scheduling.** A post made for a calendar slot is scheduled at the slot's time when it is approved; any approved
+  post can be given a time from the pack. **Due today** (top of Calendar, and of Library when something is due)
+  lists what to post now, one click from its pack.
+- **Numbers.** On a published post, **Results** takes views, reactions, comments, shares, link clicks and saves per
+  channel (blank means unknown). On **Performance** (under More) paste a CSV for many posts
+  (`url,impressions,reactions,comments,shares,clicks,saves`; `url` is the live link). Performance shows per channel
+  totals, weeks, top posts and what works in plain words with the numbers behind it; the same "what works" becomes
+  learned notes and weighs the weekly batch.
+- **Upload a post made elsewhere** (`/upload`, or "Made it elsewhere? Upload a post" on Create, or drop files on an
+  open calendar slot): one image, several images or a PDF (a carousel), or one MP4, with the caption, channels and
+  an optional time. It becomes a draft that goes through review, approval, the slot, the pack and publishing like
+  any post; content0 does not redraw it but warns about sizes, slides and caption limits. Claude can push the same
+  through Zer0 with the MCP tools `submit_post` and `attach_asset`.
+- **LinkedIn pages, posted for you.** Each organisation connects its own LinkedIn app and page in Zer0; content0
+  borrows it. An approved post then offers "Publish to LinkedIn page" (with a confirm step showing exactly what
+  goes), and a scheduled post goes at its time when Connections › Channel accounts says LinkedIn is posted "through
+  the publisher". X and Instagram are posted by hand from the pack, which stays the fallback for everything. Without
+  Zer0 (developer mode) there is no publisher: "No publisher is connected" is the normal state there.
+- The founder's journey, counted: `uv run python tests/e2e/ui_smoke.py --journey phase4 --tag after` (screens and
+  `p4-after-effort.json` in `data/screens/`).
 
 ## Phase 3: simpler screens and creative video
 

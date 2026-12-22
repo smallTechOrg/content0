@@ -20,6 +20,7 @@ GAP_WEIGHT = 3.0
 SIMILARITY_WEIGHT = 2.0
 SLOT_PILLAR_BONUS = 0.5
 THEME_BONUS = 0.3
+PERFORMANCE_WEIGHT = 1.0           # Phase 4: lift of the pillar and format over the brand's mean engagement rate
 SAME_TOPIC = 0.8                   # word overlap (Jaccard) from which two topics are "one topic"
 PRIORITY = {"high": 1.0, "normal": 0.6, "low": 0.2}
 ORIGIN_PRIORITY = {"property_item": 0.6, "activity": 0.6, "strategy": 0.3, "knowledge": 0.3}
@@ -136,9 +137,12 @@ def gap_format(slot: SlotInfo, candidate: Candidate) -> str:
 
 
 def score(candidate: Candidate, slot: SlotInfo, *, gaps: dict[tuple[str, str, str], float],
-          recent: list[frozenset[str]]) -> float:
+          recent: list[frozenset[str]], performed: dict[str, dict[str, float]] | None = None) -> float:
     value = PINNED_BONUS if candidate.pinned else 0.0
     pillar = (candidate.pillar or "").strip().lower()
+    if performed:                      # A198: the weekly batch prefers what performed
+        value += PERFORMANCE_WEIGHT * performed.get("pillar", {}).get(pillar, 0.0)
+        value += PERFORMANCE_WEIGHT * performed.get("format", {}).get(gap_format(slot, candidate), 0.0)
     if pillar:
         value += GAP_WEIGHT * gaps.get((pillar, slot.channel, gap_format(slot, candidate)), 0.0)
     if candidate.origin.kind == "idea":
@@ -183,7 +187,8 @@ class _Taken:
 
 def assign(slots: list[SlotInfo], candidates: list[Candidate], *, matrix: CoverageMatrix | None,
            recent_topics: list[str], taken_topics: Iterable[str] = (),
-           taken_ideas: Iterable[str] = ()) -> dict[str, Assignment]:
+           taken_ideas: Iterable[str] = (),
+           performed: dict[str, dict[str, float]] | None = None) -> dict[str, Assignment]:
     """Best candidate per slot and its runner-up. ``taken_*``: topics and ideas already on the week (slots
     with a hand-set topic). Slots the model did not answer stay without a candidate, except that a pinned
     idea may be placed on one when no answered slot is free."""
@@ -196,7 +201,7 @@ def assign(slots: list[SlotInfo], candidates: list[Candidate], *, matrix: Covera
     used: set[int] = set()
 
     def value(candidate: Candidate, slot: SlotInfo) -> float:
-        return score(candidate, slot, gaps=gaps, recent=recent)
+        return score(candidate, slot, gaps=gaps, recent=recent, performed=performed)
 
     # 1. each slot's own candidates, best first over the whole week
     pairs = [(value(candidate, by_key[candidate.slot_key]), -by_key[candidate.slot_key].order, index)

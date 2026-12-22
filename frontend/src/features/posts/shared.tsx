@@ -16,6 +16,8 @@ const STATUS_NAMES: Record<PostStatus, string> = {
   in_review: "In review",
   changes_requested: "Changes requested",
   approved: "Approved",
+  scheduled: "Scheduled",
+  published: "Published",
   archived: "Archived",
 };
 const STATUS_TONES: Record<PostStatus, BadgeTone> = {
@@ -23,10 +25,12 @@ const STATUS_TONES: Record<PostStatus, BadgeTone> = {
   in_review: "info",
   changes_requested: "warning",
   approved: "success",
+  scheduled: "info",
+  published: "success",
   archived: "neutral",
 };
 // The library's status filter; archived posts are listed only when this filter asks for them (A70).
-export const ALL_STATUSES: PostStatus[] = ["draft", "in_review", "changes_requested", "approved", "archived"];
+export const ALL_STATUSES: PostStatus[] = ["draft", "in_review", "changes_requested", "approved", "scheduled", "published", "archived"];
 export const ALL_FORMATS: Format[] = ["image", "carousel", "video"];
 
 export function channelName(channel: Channel): string {
@@ -94,11 +98,11 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
   );
 }
 
-type SectionProps = { title: string; testId?: string; actions?: ReactNode; children: ReactNode; note?: string };
+type SectionProps = { title: string; testId?: string; actions?: ReactNode; children: ReactNode; note?: string; id?: string };
 
-export function Section({ title, testId, actions, children, note }: SectionProps) {
+export function Section({ title, testId, actions, children, note, id }: SectionProps) {
   return (
-    <section data-testid={testId} className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
+    <section id={id} data-testid={testId} className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base font-semibold text-slate-900">{title}</h2>

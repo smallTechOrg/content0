@@ -19,10 +19,12 @@ from content0.contracts import (
     design_system,
     jobs,
     memory,
+    performance,
     planning,
     preflight,
     production,
     properties,
+    publishing,
     review,
     specs,
 )
@@ -30,9 +32,10 @@ from content0.contracts.base import ApiModel
 
 TYPES_TS = Path(__file__).resolve().parents[3] / "frontend" / "src" / "api" / "types.ts"
 MODULES = (api, design_system, brand, specs, production, jobs, preflight, base,
-           calendar, planning, review, properties, memory)          # Phase 2
+           calendar, planning, review, properties, memory,          # Phase 2
+           publishing, performance)                                 # Phase 4
 # Modules whose every HTTP shape (ApiModel) must have its object type in types.ts.
-API_MODULES = (api, calendar, planning, review, properties, memory)
+API_MODULES = (api, calendar, planning, review, properties, memory, publishing, performance)
 
 # TypeScript name -> the model it mirrors, where the names differ.
 RENAMED: dict[str, type[BaseModel]] = {
@@ -136,7 +139,7 @@ def test_union_types_of_the_api_are_declared() -> None:
                  "BatchStatus", "ItemState", "CurateActionKind", "AnchorKind", "NotificationKind", "PropertyKind",
                  "CandidateStatus", "MemoryKind"):
         assert re.search(rf"^export type {name}\b", text, re.M), name
-    for literal in ('"draft" | "in_review" | "changes_requested" | "approved" | "archived"',
+    for literal in ('"draft" | "in_review" | "changes_requested" | "approved" | "scheduled" | "published" | "archived"',
                     '"linkedin" | "x" | "instagram"',
                     '"shorter" | "punchier" | "proof" | "cta" | "less_salesy" | "story"'):
         assert literal in text

@@ -215,10 +215,13 @@ async def handle_weekly_batch(ctx: TenantContext, input: dict, report: StepRepor
         report.done("rank", f"{_plural(len(pool), 'candidate')}")
 
         report.start("assign")
+        from content0.performance.service import planning_weights
+
+        performed = await anyio.to_thread.run_sync(planning_weights, ctx, inputs.brand_id)
         plan = rank_step.assign(
             _slot_infos(inputs, found), pool, matrix=matrix, recent_topics=inputs.recent_topics(),
             taken_topics=[slot.hand_topic for slot in inputs.slots if slot.hand_topic],
-            taken_ideas=[slot.hand_idea_id for slot in inputs.slots if slot.hand_idea_id])
+            taken_ideas=[slot.hand_idea_id for slot in inputs.slots if slot.hand_idea_id], performed=performed)
         summary = await anyio.to_thread.run_sync(_save, ctx, inputs, matrix, plan, found)
         report.done("assign", f"{summary.proposed} of {summary.open_slots} slots proposed")
     except BaseException:

@@ -143,7 +143,8 @@ def start_learning(ctx: TenantContext, brand_id: str) -> str:
             Job.status.in_(ACTIVE)).limit(1))
         if running:
             raise Conflict("conflict", RUNNING)
-        approved = session.scalar(select(Post.id).where(Post.brand_id == brand.id, Post.status == "approved")
+        approved = session.scalar(select(Post.id).where(Post.brand_id == brand.id,
+                                                        Post.status.in_(("approved", "scheduled", "published")))
                                   .limit(1))
         if approved is None:
             raise Conflict("conflict", NOTHING_APPROVED)

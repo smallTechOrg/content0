@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import delete, select
 
-from content0.db.models import Asset, AuditEvent, Post, PostCaption, PostRevision
+from content0.db.models import Asset, Post, PostCaption, PostRevision
 from content0.db.session import tenant_session
 from content0.errors import Conflict, NotFound
 from content0.tenancy.context import TenantContext
@@ -72,13 +72,14 @@ def restore_revision(ctx: TenantContext, post_id: str, number: int) -> str:
     An approved post returns to ``draft`` (A13). ``Conflict`` while a job is running on the post.
     """
     from content0.jobs import runner
-    from content0.posts.service import is_working, refuse_if_archived
+    from content0.posts.service import is_working, refuse_if_archived, refuse_if_uploaded
 
     with tenant_session(ctx) as session:
         post = session.get(Post, post_id)
         if post is None:
             raise NotFound("This post does not exist.")
         refuse_if_archived(post)
+        refuse_if_uploaded(post)
         if is_working(session, ctx, post_id):
             raise Conflict("conflict", WORKING_MESSAGE)
         revision = session.scalar(
@@ -108,14 +109,9 @@ def restore_revision(ctx: TenantContext, post_id: str, number: int) -> str:
             for asset in assets.values():
                 asset.selected = asset.id == selected
 
-        if post.status == "approved":
-            post.status = "draft"
-            post.approved_by = None
-            post.approved_at = None
-            post.override_reason = None
-            session.add(AuditEvent(actor_sub=ctx.actor.sub, action="post.status", subject_type="post",
-                                   subject_id=post_id,
-                                   data={"from": "approved", "to": "draft", "reason": "restore"}))
+        from content0.posts.service import return_to_draft
+
+        return_to_draft(session, ctx, post, "restore")
         record_revision(session, ctx, post_id, "restore", f"Restored revision {number}")
         animated = session.scalar(select(Asset.id).where(Asset.post_id == post_id, Asset.kind == "animation"))
         if animated is not None:        # an animation is checked and exported again by its own job (P3-B)

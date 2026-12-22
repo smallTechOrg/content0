@@ -131,7 +131,7 @@ def collect(ctx: TenantContext, brand_id: str, *, job_id: str | None = None) -> 
         brand = session.get(Brand, brand_id)
         if brand is None:
             raise NotFound("This brand does not exist.")
-        query = select(Post).where(Post.brand_id == brand_id, Post.status == APPROVED)
+        query = select(Post).where(Post.brand_id == brand_id, Post.status.in_(APPROVED))
         if since is not None:
             query = query.where(approved_time() > since)
         posts = session.scalars(query.order_by(approved_time().desc(), Post.id).limit(MAX_POSTS)).all()
@@ -162,7 +162,7 @@ def collect(ctx: TenantContext, brand_id: str, *, job_id: str | None = None) -> 
 
 
 def _pair(post: Post, revisions: list[PostRevision], current: dict[str, str], refines: list[Job]) -> EditPair | None:
-    approvals = [rev for rev in revisions if rev.kind == "status" and (rev.snapshot or {}).get("status") == APPROVED]
+    approvals = [rev for rev in revisions if rev.kind == "status" and (rev.snapshot or {}).get("status") == "approved"]
     approval = approvals[-1] if approvals else None
     approved_snapshot = (approval.snapshot or {}) if approval else {}
     approved_captions = _captions(approved_snapshot) if approval else dict(current)

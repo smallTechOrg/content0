@@ -6,6 +6,7 @@ candidate of another tenant is "not found". Write operations refuse an archived 
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -352,6 +353,32 @@ def import_history(ctx: TenantContext, property_id: str, body: HistoryImport) ->
             prop.status = "ready"
     errors.sort(key=lambda error: error.line)
     return ImportResult(imported=imported, skipped_duplicates=duplicates, errors=errors)
+
+
+def import_linkedin_page(ctx: TenantContext, property_id: str) -> ImportResult:
+    """P4-L: the connected LinkedIn page's recent posts into a LinkedIn property as "already said" history, through
+    the tenant's own LinkedIn app lent by Zer0 (``linkedin:read``). Posts already stored are counted, not added."""
+    from content0.deps import get_deps
+    from content0.providers.zer0.linkedin import recent_page_posts
+    from content0.publishing.service import _run
+
+    require_role(ctx, "editor")
+    with tenant_session(ctx) as session:
+        prop = _property(session, property_id, write=True)
+        if prop.kind != "linkedin":
+            raise Conflict("conflict", "Only a LinkedIn property is read from the connected LinkedIn page.")
+    posts = _run(recent_page_posts(ctx, get_deps().settings))
+    blocks = []
+    for post in posts:
+        when = str(post.get("published_at") or "")
+        day = ""
+        if when.isdigit():                           # LinkedIn gives epoch milliseconds
+            day = dt.datetime.fromtimestamp(int(when) / 1000, tz=dt.UTC).date().isoformat()
+        text = "\n".join(line for line in str(post["text"]).splitlines() if line.strip() != "---")
+        blocks.append("\n".join(part for part in (day, str(post["url"]), text) if part))
+    if not blocks:
+        return ImportResult(imported=0, skipped_duplicates=0, errors=[])
+    return import_history(ctx, property_id, HistoryImport(format="paste", text="\n---\n".join(blocks)))
 
 
 # --- repurposing -------------------------------------------------------------------------------------------

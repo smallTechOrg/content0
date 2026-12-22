@@ -48,6 +48,10 @@ TRANSITIONS: dict[tuple[str, str], Role] = {
     ("changes_requested", "archived"): "admin",
     ("approved", "archived"): "admin",
     ("archived", "draft"): "admin",
+    # Phase 4: approved -> scheduled -> published go through publishing/ (schedule, mark as published).
+    ("scheduled", "draft"): "editor",
+    ("scheduled", "archived"): "admin",
+    ("published", "archived"): "admin",
 }
 # Moves that exist but go through their own route (a comment is required).
 REVIEW_ONLY: frozenset[tuple[str, str]] = frozenset({("in_review", "changes_requested")})
@@ -63,6 +67,7 @@ _SUMMARIES = {
     ("changes_requested", "in_review"): "Resubmitted for review",
     ("changes_requested", "draft"): "Returned to draft",
     ("archived", "draft"): "Restored from the archive",
+    ("scheduled", "draft"): "Returned to draft",
 }
 
 
@@ -179,6 +184,12 @@ def apply_transition(session: Session, ctx: TenantContext, post: Post, target: s
                            subject_id=post_id, data={"from": source, "to": target}))
     record_revision(session, ctx, post_id, "status", summary)
     _notify_change(session, ctx, post, target, body=comment or reason)
+    from content0.publishing import service as publishing
+
+    if source in ("approved", "scheduled") and target != "approved":
+        publishing.cancel_pending(session, post_id)
+    if target == "approved":
+        publishing.on_approved(session, ctx, post)      # A190: a slot's post is scheduled at the slot's time
 
 
 def _notify_change(session: Session, ctx: TenantContext, post: Post, target: str, *, body: str) -> None:

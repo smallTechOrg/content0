@@ -419,7 +419,74 @@ def probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
             Probe("/api/references/upload", data={"brand_id": a.brand}, files={"file": ("planted.png", _png(),
                                                                                          "image/png")})],
         **phase2_probes(a, b),
+        **phase4_probes(a, b),
     }
+
+
+def phase4_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
+    """Publishing and performance. Alpha gets one publication (published, with a link and numbers) stored
+    directly, so beta can aim at a real id and a real live link."""
+    from content0.db.models import MetricSnapshot, Publication
+
+    link = "https://alpha.example/post/1"
+    with tenant_session(a.ctx) as session:
+        row = Publication(post_id=a.post, channel="linkedin", status="published", url=link,
+                          idempotency_key="planted:1", published_by="alpha")
+        session.add(row)
+        session.flush()
+        publication = row.id
+        session.add(MetricSnapshot(publication_id=publication, post_id=a.post, channel="linkedin", impressions=7))
+    P, A = f"/api/posts/{a.post}", f"/api/brands/{a.brand}"
+
+    def no_alpha(body: Any) -> None:
+        assert all(item["post_id"] != a.post for item in body["data"]["items"]), body
+
+    def nothing_imported(body: Any) -> None:
+        assert body["data"]["imported"] == 0, body
+
+    def nothing_published(body: Any) -> None:
+        assert body["data"]["published"] == 0 and body["data"]["totals"] == [], body
+
+    return {
+        ("GET", "/api/posts/{post_id}/publishing"): [Probe(f"{P}/publishing")],
+        ("PUT", "/api/posts/{post_id}/schedule"): [Probe(f"{P}/schedule", json={"at": "2030-01-01T09:00:00Z"})],
+        ("DELETE", "/api/posts/{post_id}/schedule"): [Probe(f"{P}/schedule")],
+        ("POST", "/api/posts/{post_id}/publications/{channel}/published"): [
+            Probe(f"{P}/publications/linkedin/published", json={"url": "https://beta.example/x"})],
+        ("DELETE", "/api/posts/{post_id}/publications/{channel}/published"): [
+            Probe(f"{P}/publications/linkedin/published")],
+        ("POST", "/api/posts/{post_id}/publications/{channel}/publish"): [
+            Probe(f"{P}/publications/linkedin/publish", "conflict")],     # no publisher: refused before the post
+        ("POST", "/api/publications/{publication_id}/retry"): [Probe(f"/api/publications/{publication}/retry")],
+        ("POST", "/api/publications/{publication_id}/by-hand"): [Probe(f"/api/publications/{publication}/by-hand")],
+        ("GET", "/api/publishing/due"): [Probe("/api/publishing/due", "ok", check=no_alpha)],
+        ("GET", "/api/brands/{brand_id}/channel-accounts"): [Probe(f"{A}/channel-accounts")],
+        ("PUT", "/api/brands/{brand_id}/channel-accounts/{channel}"): [
+            Probe(f"{A}/channel-accounts/x", json={"mode": "publisher"})],
+        ("GET", "/api/posts/{post_id}/metrics"): [Probe(f"{P}/metrics")],
+        ("POST", "/api/posts/{post_id}/metrics"): [Probe(f"{P}/metrics", json={"channel": "linkedin",
+                                                                              "impressions": 1})],
+        ("POST", "/api/performance/import"): [
+            Probe("/api/performance/import", "ok", json={"text": f"url,impressions\n{link},99\n"},
+                  check=nothing_imported),
+            Probe("/api/performance/import", "ok", json={"text": f"post_id,channel,impressions\n{a.post},linkedin,9\n"},
+                  check=nothing_imported)],
+        ("GET", "/api/performance"): [Probe("/api/performance", "ok", check=nothing_published),
+                                      Probe(f"/api/performance?brand_id={a.brand}")],
+        ("POST", "/api/performance/refresh"): [Probe("/api/performance/refresh", "conflict")],
+        # P4-U: an upload into alpha's brand or onto alpha's post
+        ("POST", "/api/posts/upload"): [
+            Probe("/api/posts/upload", data={"brand_id": a.brand, "caption": "Planted", "channels": "x"},
+                  files={"files": ("planted.png", _png_big(), "image/png")})],
+        ("POST", "/api/posts/{post_id}/upload"): [
+            Probe(f"{P}/upload", files={"files": ("planted.png", _png_big(), "image/png")})],
+    }
+
+
+def _png_big() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (1080, 1080), "#ffffff").save(out, format="PNG")
+    return out.getvalue()
 
 
 def phase2_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
@@ -529,6 +596,7 @@ def phase2_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
         ("POST", "/api/properties/{property_id}/read"): [Probe(f"{PP}/read")],
         ("POST", "/api/properties/{property_id}/links"): [Probe(f"{PP}/links",
                                                                 json={"urls": ["https://example.com/a"]})],
+        ("POST", "/api/properties/{property_id}/read-linkedin"): [Probe(f"{PP}/read-linkedin")],
         ("POST", "/api/properties/{property_id}/history"): [Probe(f"{PP}/history",
                                                                   json={"format": "paste", "text": "Planted"})],
         ("GET", "/api/properties/{property_id}/items"): [Probe(f"{PP}/items"), Probe(f"{PP}/items?q={SECRET}")],

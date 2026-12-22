@@ -107,7 +107,7 @@ export function HistoryPanel({ post, editable, canEdit, onJobStarted }: PostPane
                     <Button size="sm" variant="ghost" data-testid="revision-view" aria-expanded={viewing === revision.number} onClick={() => setViewing(viewing === revision.number ? null : revision.number)}>
                       {viewing === revision.number ? "Hide" : "View"}
                     </Button>
-                    {canEdit && !current ? (
+                    {canEdit && !current && !post.uploaded ? (
                       <Button
                         size="sm"
                         variant="secondary"

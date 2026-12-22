@@ -246,6 +246,8 @@ class Post(TenantOwned, Timestamps, Base):
     idea_id: Mapped[str | None] = mapped_column(ID)                 # -> idea.id
     property_item_id: Mapped[str | None] = mapped_column(ID)        # -> property_item.id (the fact source)
     pillar: Mapped[str | None] = mapped_column(String(120))
+    # Phase 4 (P4-U): content made elsewhere: {"files": [{file_id, name, mime}], "publish_at", "pdf_only"}
+    upload: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
 
     captions: Mapped[list[PostCaption]] = relationship(
         back_populates="post", cascade="all, delete-orphan", passive_deletes=True,
@@ -517,6 +519,7 @@ class CalendarSlot(TenantOwned, Timestamps, Base):
     post_id: Mapped[str | None] = mapped_column(ID)
     batch_id: Mapped[str | None] = mapped_column(ID)
     error: Mapped[dict[str, Any] | None] = mapped_column(JSONType)           # ErrorInfo
+    published_url: Mapped[str | None] = mapped_column(Text)                  # Phase 4: the live link
 
 
 class WeeklyBatchItem(TenantOwned, Timestamps, Base):
@@ -674,3 +677,70 @@ class BrandMemory(TenantOwned, Timestamps, Base):
     origin: Mapped[str] = mapped_column(String(20), default="learned", nullable=False)        # learned | edited
     job_id: Mapped[str | None] = mapped_column(ID)
     edited_by: Mapped[str | None] = mapped_column(String(200))
+
+
+# --- Phase 4 (migration 0004): publishing and performance -----------------------------------------------------
+
+class ChannelAccount(TenantOwned, Timestamps, Base):
+    """Per brand and channel: the account's handle and page address, and how it is posted (A61)."""
+
+    __tablename__ = "channel_account"
+    __table_args__ = (UniqueConstraint("tenant", "brand_id", "channel"),)
+
+    id: Mapped[str] = _pk("ca_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    handle: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    page_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    mode: Mapped[str] = mapped_column(String(20), default="by_hand", nullable=False)     # by_hand | publisher
+
+
+class Publication(TenantOwned, Timestamps, Base):
+    """One post on one channel: when it goes out, how, and its live link once published."""
+
+    __tablename__ = "publication"
+    __table_args__ = (
+        UniqueConstraint("tenant", "post_id", "channel"),
+        Index("ix_publication_tenant_status_at", "tenant", "status", "scheduled_at"),
+    )
+
+    id: Mapped[str] = _pk("pub_")
+    post_id: Mapped[str] = _fk("post.id")
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    slot_id: Mapped[str | None] = mapped_column(ID)
+    # scheduled | ready_to_post | publishing | published | failed | cancelled
+    status: Mapped[str] = mapped_column(String(20), default="scheduled", nullable=False)
+    mode: Mapped[str] = mapped_column(String(20), default="by_hand", nullable=False)
+    scheduled_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    url: Mapped[str | None] = mapped_column(Text)
+    external_id: Mapped[str | None] = mapped_column(String(200))
+    published_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    published_by: Mapped[str | None] = mapped_column(String(200))
+    idempotency_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONType)           # ErrorInfo
+
+
+class MetricSnapshot(TenantOwned, Timestamps, Base):
+    """Numbers of one publication at one time, with their origin; a number nobody gave stays NULL."""
+
+    __tablename__ = "metric_snapshot"
+    __table_args__ = (
+        Index("ix_metric_snapshot_tenant_publication", "tenant", "publication_id", "captured_at"),
+        Index("ix_metric_snapshot_tenant_post", "tenant", "post_id"),
+    )
+
+    id: Mapped[str] = _pk("ms_")
+    publication_id: Mapped[str] = _fk("publication.id")
+    post_id: Mapped[str] = mapped_column(ID, nullable=False)
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+    origin: Mapped[str] = mapped_column(String(10), default="typed", nullable=False)    # typed | csv | source
+    impressions: Mapped[int | None] = mapped_column(Integer)
+    reactions: Mapped[int | None] = mapped_column(Integer)
+    comments: Mapped[int | None] = mapped_column(Integer)
+    shares: Mapped[int | None] = mapped_column(Integer)
+    clicks: Mapped[int | None] = mapped_column(Integer)
+    saves: Mapped[int | None] = mapped_column(Integer)
+    entered_by: Mapped[str | None] = mapped_column(String(200))

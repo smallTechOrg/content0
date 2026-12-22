@@ -27,6 +27,7 @@ from content0.contracts.production import CreateFormat, Direction
 from content0.contracts.review import RequestChanges
 from content0.db.models import Job, Post
 from content0.db.session import tenant_session
+from content0.errors import AppError
 from content0.posts import pack as post_pack
 from content0.posts import service as post_service
 from content0.posts import status as post_status
@@ -218,6 +219,83 @@ def create_post(ctx: TenantContext, args: dict[str, Any]) -> dict[str, Any]:
         "message": "The post is being made; open it in content0 to follow it, then submit it for review.",
         "url": _post_url(post_id),
     }
+
+
+# ---------------------------------------------------------------------- submit_post, attach_asset (P4-U)
+MAX_ASSETS = 10
+
+
+def _assets(args: dict[str, Any], *, required: bool = True) -> list[Any]:
+    from content0.posts import upload
+    from content0.publishing.service import _run
+
+    raw = args.get("assets")
+    if raw is None and not required:
+        return []
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_ASSETS or not all(isinstance(i, dict) for i in raw):
+        raise ToolError(f"assets must be a list of 1 to {MAX_ASSETS} objects, each with url or base64.")
+    try:
+        return _run(upload.incoming_from(raw))
+    except AppError as exc:
+        raise ToolError(exc.message) from exc
+
+
+def _publish_at(args: dict[str, Any]) -> dt.datetime | None:
+    value = _text(args, "publish_at", max_len=40)
+    if value is None:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise ToolError("publish_at must be a date and time like 2027-01-31T09:00:00Z.") from None
+    if parsed.tzinfo is None:
+        raise ToolError("publish_at needs a time zone, for example ending in Z.")
+    return parsed.astimezone(dt.UTC)
+
+
+def submit_post(ctx: TenantContext, args: dict[str, Any]) -> dict[str, Any]:
+    from content0.posts import upload
+
+    caption = _required_text(args, "caption", min_len=1, max_len=10_000)
+    slot_id = _text(args, "slot_id", max_len=40)
+    channels = _channels(args) if args.get("channels") is not None or not slot_id else []
+    brand = _brand(ctx, args)
+    files = _assets(args)
+    try:
+        post_id = upload.create_post(ctx, brand_id=brand.id, files=files, caption=caption, channels=channels or None,
+                                     title=_text(args, "title", max_len=300) or "", publish_at=_publish_at(args),
+                                     slot_id=slot_id)
+    except AppError as exc:
+        raise ToolError(exc.message + (f" {exc.hint}" if exc.hint else "")) from exc
+    summary = post_service.get_post(ctx, post_id)
+    return {"post_id": post_id, "brand": brand.name, "format": summary.format, "status": summary.status,
+            "checks": _checks(summary), "url": _post_url(post_id),
+            "message": "The post is in content0 as a draft. Submit it for review there, or with review_post after "
+                       "someone submits it."}
+
+
+def attach_asset(ctx: TenantContext, args: dict[str, Any]) -> dict[str, Any]:
+    from content0.posts import upload
+
+    post_id = _required_text(args, "post_id", max_len=40)
+    files = _assets(args)
+    try:
+        upload.attach(ctx, post_id, files, replace=_flag(args, "replace"))
+    except AppError as exc:
+        raise ToolError(exc.message + (f" {exc.hint}" if exc.hint else "")) from exc
+    summary = post_service.get_post(ctx, post_id)
+    return {"post_id": post_id, "format": summary.format, "status": summary.status, "checks": _checks(summary),
+            "url": _post_url(post_id)}
+
+
+ASSETS_PROP = {
+    "type": "array", "minItems": 1, "maxItems": MAX_ASSETS,
+    "description": ("The finished files in order: images (PNG, JPEG, WebP; several make a carousel), one PDF, or one "
+                    "MP4. Each item gives url (a public http or https link, at most 5 MB) or base64 (at most 20 MB)."),
+    "items": {"type": "object", "properties": {
+        "url": {"type": "string"}, "base64": {"type": "string"}, "filename": {"type": "string"},
+        "mime": {"type": "string"}}},
+}
 
 
 # ---------------------------------------------------------------------- list_calendar
@@ -420,6 +498,40 @@ TOOLS: list[Tool] = [
                      "posting notes."),
         input_schema=_schema({"post_id": {"type": "string", "description": "The approved post's id."}}, ["post_id"]),
         role="viewer", write=False, run=get_ready_to_post_pack,
+    ),
+]
+TOOLS += [
+    Tool(
+        name="submit_post",
+        description=("Put a finished post made elsewhere (for example in Claude) into content0: its files, caption and "
+                     "channels, optionally a calendar slot or a time to publish. It becomes a draft post that goes "
+                     "through review, approval and the ready-to-post pack like any other; content0 does not redraw "
+                     "it but checks sizes and caption limits as warnings. Needs the editor role."),
+        input_schema=_schema({
+            "caption": {"type": "string", "minLength": 1, "maxLength": 10000,
+                        "description": "The caption, hashtags included, used for every channel."},
+            "assets": ASSETS_PROP,
+            "brand": BRAND_PROP,
+            "channels": {"type": "array", "items": {"type": "string", "enum": list(CHANNELS)}, "minItems": 1,
+                         "maxItems": 3, "uniqueItems": True,
+                         "description": "Where it will be posted (default LinkedIn, or the slot's channel)."},
+            "title": {"type": "string", "maxLength": 300},
+            "slot_id": {"type": "string", "description": "A calendar slot (from list_calendar) to put it on."},
+            "publish_at": {"type": "string", "format": "date-time",
+                           "description": "When to post it once approved (ISO date and time with zone)."},
+        }, ["caption", "assets"]),
+        role="editor", write=True, run=submit_post,
+    ),
+    Tool(
+        name="attach_asset",
+        description=("Add files to a post uploaded with submit_post (another slide, say), or replace its files with "
+                     "replace=true. An approved post goes back to draft. Needs the editor role."),
+        input_schema=_schema({
+            "post_id": {"type": "string"},
+            "assets": ASSETS_PROP,
+            "replace": {"type": "boolean", "default": False},
+        }, ["post_id", "assets"]),
+        role="editor", write=True, run=attach_asset,
     ),
 ]
 BY_NAME = {tool.name: tool for tool in TOOLS}

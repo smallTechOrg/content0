@@ -60,7 +60,7 @@ export function DirectionPanel({ post, editable, canEdit, onJobStarted, design }
       title="Direction"
       testId="post-direction"
       actions={
-        canEdit && !open ? (
+        canEdit && !open && !post.uploaded ? (
           <Button
             variant="secondary"
             size="sm"
