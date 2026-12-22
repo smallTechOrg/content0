@@ -29,6 +29,7 @@ from content0.api.routes import (
     session,
     sources,
     usage,
+    video,
     weekly_batches,
 )
 from content0.api.spa import install_spa
@@ -43,7 +44,9 @@ log = get_logger(__name__)
 
 API_ROUTERS = (session, jobs, files, usage, brands, sources, brand_assets, extraction, posts, references,
                # Phase 2 (contracts slice P2-0; each owning slice replaces the 501 bodies)
-               calendar, ideas, weekly_batches, review, notifications, properties, memory)
+               calendar, ideas, weekly_batches, review, notifications, properties, memory,
+               # Phase 3
+               video)
 SWEEP_SECONDS = 300
 
 

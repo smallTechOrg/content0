@@ -167,6 +167,25 @@ CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic upgrade
 CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic downgrade 0001
 ```
 
+## Phase 3: simpler screens and creative video
+
+- **Import first.** `/setup` offers a Figma file, a Google Doc or Drive file, a website, an upload or pasted text.
+  Everything can be edited later in **Brand settings** (`/brands/<id>`), section by section with a live preview.
+- **Make a video** on any image or carousel post makes a new draft video in the brand's motion (numbers count up,
+  bars grow, dots fill, steps and quotes arrive, carousel slides become scenes). The motion comes from the brand's
+  `motion` tokens (Brand settings › Motion); no model is called.
+- **Animation from my idea** on the create screen: the model writes a looping animation inside a stage that code
+  frames with the brand's colours, fonts, logo and footer; it is checked in a real browser at every size (loop,
+  colours, fonts, safe area, overlaps, composition, errors), repaired at most twice, and goes to review like any
+  post.
+- **Video editor** (`/posts/<id>/video`): live preview of the real page, scenes (text, duration, order), speed and
+  look, "Make 3 variants" side by side, export MP4 and GIF at any of the brand's sizes; remix for animations.
+- Look at real output: `uv run python scripts/video_sheet.py --out data/video-sheet [--replay]` renders the demo
+  brand's posts as videos and writes `video-sheet.png`; `uv run python scripts/screens.py data/screens/<name>`
+  screenshots every page at 1280 and 390 px. The browser journey for this phase:
+  `uv run python tests/e2e/ui_smoke.py --journey phase3 data/screens/p3-e2e`; the live model test:
+  `uv run pytest -q -m live tests/live/test_animation_live.py`.
+
 ## Settings
 
 Everything is an environment variable or a line in `.env`; `.env.example` documents every one. The ones that

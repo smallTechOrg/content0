@@ -11,6 +11,7 @@ from content0.clock import ensure_utc, iso_z
 
 Channel = Literal["linkedin", "x", "instagram"]
 Format = Literal["image", "carousel", "video"]
+AssetKind = Literal["image", "carousel", "video", "animation"]     # an animation is a video post (P3-B)
 # Phase 2 adds "changes_requested" and "archived"; Phase 4 adds "scheduled" and "published".
 PostStatus = Literal["draft", "in_review", "changes_requested", "approved", "archived"]
 

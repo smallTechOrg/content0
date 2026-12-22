@@ -113,7 +113,8 @@ def resolve_format_mode_sizes(post: PostState) -> None:
     post.mode, note = resolve_mode(post.bundle, request.direction)
     if note:
         post.warnings.append(note)
-    post.size_keys = resolve_sizes(post.bundle, list(request.channels), request.direction.sizes)
+    post.size_keys = resolve_sizes(post.bundle, list(request.channels), request.direction.sizes,
+                                    request.direction.export_sizes)
 
 
 def stored_plan(post: PostState) -> Plan | None:

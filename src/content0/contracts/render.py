@@ -101,7 +101,7 @@ class RenderedVideo(Contract):
     duration_ms: int
     scene_holds: list[RenderedStill]     # the fully composed frame of each scene
     check: MotionCheck
-    motion_source: Literal["llm", "preset"]
+    motion_source: Literal["llm", "preset", "brand"]
 
 
 class OutlinePart(Contract):

@@ -9,6 +9,8 @@ from pydantic import Field, model_validator
 from content0.contracts.base import ApiModel, Channel, Contract, ErrorInfo
 
 RequestFormat = Literal["auto", "image", "carousel", "video"]
+# The create screen also offers a custom animation from a prompt (P3-B): a video post made by its own pipeline.
+CreateFormat = Literal["auto", "image", "carousel", "video", "animation"]
 RefineTarget = Literal["captions", "caption", "asset"]
 QuickInstruction = Literal["shorter", "punchier", "proof", "cta", "less_salesy", "story"]
 
@@ -27,6 +29,7 @@ class Direction(ApiModel):
     source: str | None = None
     basis: str | None = None
     reference_ids: list[str] | None = None
+    export_sizes: list[str] | None = None          # video: more platform sizes to export (P3-B)
 
 
 class PlanFact(ApiModel):

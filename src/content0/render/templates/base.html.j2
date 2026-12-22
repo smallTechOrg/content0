@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="{{ lang }}" data-mode="{{ mode }}" data-size="{{ size_key }}" data-kind="{{ 'video' if video else 'still' }}">
+<html lang="{{ lang }}" data-mode="{{ mode }}" data-size="{{ size_key }}" data-kind="{{ 'video' if video else 'still' }}"{% if video %} data-count-up="{{ '1' if video.count_up else '0' }}" data-speed="{{ video.speed }}"{% endif %}>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{{ fit_hash }}'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-{{ fit_hash }}'{% if video %} 'sha256-{{ video.motion_hash }}'{% endif %}; object-src 'none'; base-uri 'none'">
 <title>{{ title }}</title>
 <style id="base">{{ css|safe }}</style>
 {% if video %}<style id="timeline">{{ video.timeline_css|safe }}</style>
@@ -11,5 +11,7 @@
 <body class="{{ 'video' if video else 'still' }}">
 {% for slide in slides %}{% include "anatomy.html.j2" %}
 {% endfor %}<script>{{ fit_js|safe }}</script>
+{% if video %}<script>{{ video.motion_js|safe }}</script>
+{% endif %}
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Helpers over the on-image specs: one slide for an image, the slides of a carousel, the scenes of a video.
-import type { AnySpec, CarouselSpec, Format, Scene, SlideSpec, VideoSpec, Visual, VisualType } from "../../api/types";
+import type { AnySpec, CarouselSpec, AssetKind, Scene, SlideSpec, VideoSpec, Visual, VisualType } from "../../api/types";
 
 export const CAROUSEL_MIN = 3;
 export const CAROUSEL_MAX = 10;
@@ -12,7 +12,7 @@ export function cloneSpec<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export function slidesOf(kind: Format, spec: AnySpec): SlideSpec[] {
+export function slidesOf(kind: AssetKind, spec: AnySpec): SlideSpec[] {
   if (kind === "carousel") return (spec as CarouselSpec).slides ?? [];
   if (kind === "video") return ((spec as VideoSpec).scenes ?? []).map((scene) => scene.slide);
   return [spec as SlideSpec];
@@ -25,7 +25,7 @@ export function slidesOfAny(spec: AnySpec): SlideSpec[] {
   return [spec as SlideSpec];
 }
 
-export function withSlide(kind: Format, spec: AnySpec, index: number, slide: SlideSpec): AnySpec {
+export function withSlide(kind: AssetKind, spec: AnySpec, index: number, slide: SlideSpec): AnySpec {
   if (kind === "carousel") {
     const carousel = spec as CarouselSpec;
     return { ...carousel, slides: carousel.slides.map((item, position) => (position === index ? slide : item)) };
@@ -47,7 +47,7 @@ export function blankSlide(like?: SlideSpec): SlideSpec {
   };
 }
 
-export function addSlide(kind: Format, spec: AnySpec, after: number): AnySpec {
+export function addSlide(kind: AssetKind, spec: AnySpec, after: number): AnySpec {
   if (kind === "carousel") {
     const carousel = spec as CarouselSpec;
     const slides = [...carousel.slides];
@@ -63,7 +63,7 @@ export function addSlide(kind: Format, spec: AnySpec, after: number): AnySpec {
   return spec;
 }
 
-export function removeSlide(kind: Format, spec: AnySpec, index: number): AnySpec {
+export function removeSlide(kind: AssetKind, spec: AnySpec, index: number): AnySpec {
   if (kind === "carousel") {
     const carousel = spec as CarouselSpec;
     return { ...carousel, slides: carousel.slides.filter((_, position) => position !== index) };

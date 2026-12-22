@@ -20,9 +20,10 @@ from typing import Any
 from content0.config import Settings
 from content0.contracts.brand import BrandBundle
 from content0.contracts.render import DomReport, MotionCheck, MotionIssue, RenderedStill, RenderedVideo
-from content0.contracts.specs import CarouselSpec, ImageSpec, SlideSpec, VideoSpec
+from content0.contracts.specs import AnimationSpec, CarouselSpec, ImageSpec, SlideSpec, VideoSpec
 from content0.errors import FontMissing, RenderError
 from content0.render import video as timing
+from content0.render.animation import AnimationRender
 from content0.render.document import (
     PAGE_URL,
     RENDER_ORIGIN,
@@ -50,6 +51,7 @@ _IMAGES_JS = """() => Promise.all(Array.from(document.images).map((img) =>
 
 
 _PAUSE_JS = """(() => {
+  window.__c0paused = true;
   const sheet = new CSSStyleSheet();
   sheet.replaceSync('*, *::before, *::after { animation-play-state: paused !important; }');
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
@@ -123,19 +125,24 @@ class RenderSession:
         source = "llm"
         if css:
             issues = validate_motion_css(css, motion_parts(spec))
+        tokens = bundle.design.motion
         if not css or issues:
-            css, source = preset_motion(spec), "preset"
+            css, source = preset_motion(spec, tokens), "brand" if spec.motion.source == "brand" else "preset"
         slides = [scene.slide for scene in spec.scenes]
-        html = build_page(bundle, slides, size_key, mode, video=VideoPlan(timeline=timeline, motion_css=css))
+        speed = float(spec.speed or 1.0)
+        html = build_page(bundle, slides, size_key, mode, video=VideoPlan(
+            timeline=timeline, motion_css=css, transition=spec.transition or tokens.transition,
+            count_up=tokens.count_up, speed=speed))
         frames_dir = Path(workdir) / "frames"
         frames_dir.mkdir(parents=True, exist_ok=True)
         for stale in frames_dir.glob("frame_*.png"):
             stale.unlink()
         page = await self._load(bundle, html, size.width, size.height, paused=True)
         try:
-            frame_count = timeline.frame_count(fps)
+            # speed: the frames step through the same timeline faster or slower (the editor's speed control)
+            frame_count = max(1, round(timeline.total_ms / speed * fps / 1000))
             for frame in range(frame_count):
-                await page.page.evaluate(timing.SEEK_JS, timeline.frame_time(frame, fps))
+                await page.page.evaluate(timing.SEEK_JS, timeline.frame_time(frame, fps) * speed)
                 data = await page.shot(size.width, size.height)
                 await asyncio.to_thread((frames_dir / f"frame_{frame:05d}.png").write_bytes, data)
             starts: list[bytes] = []
@@ -169,9 +176,113 @@ class RenderSession:
                     message=f"Scene {scene.index} does not come to rest on the still composition "
                             f"({share * 100:.2f}% of the pixels differ)."))
         return RenderedVideo(html=html, frames_dir=frames_dir, frame_count=frame_count, fps=fps,
-                             duration_ms=timeline.total_ms, scene_holds=holds,
+                             duration_ms=round(timeline.total_ms / speed), scene_holds=holds,
                              check=MotionCheck(ok=not issues, issues=issues),
                              motion_source=source)  # type: ignore[arg-type]
+
+    async def render_animation(self, bundle: BrandBundle, spec: AnimationSpec, size_key: str, *,
+                               mode: str | None = None, workdir: Path | None = None) -> AnimationRender:
+        """Check a prompt-to-animation stage in the real browser (``render/animation.py``) and, with a
+        ``workdir``, capture its frames for export (whole loops, at least six seconds). Never raises for what
+        the model wrote: a page that cannot load is an issue."""
+        from content0.render import animation as anim
+
+        size = resolve_size(bundle.design, size_key)
+        brief = anim.brief_of(bundle, size_key, mode)
+        stage = brief.stage
+        html = anim.build_animation_page(bundle, spec, size_key, mode)
+        check = anim.AnimationCheck(issues=anim.validate_animation(spec))
+        result = AnimationRender(html=html, check=check, width=size.width, height=size.height)
+        if check.issues:
+            return result
+        try:
+            page = await self._load(bundle, html, size.width, size.height, paused=True)
+        except RenderError as exc:
+            check.issues.append(anim.AnimationIssue("script_error", f"The page did not load: {exc.hint or exc}"))
+            return result
+        loop = int(spec.loop_ms)
+        allowed = {family.casefold() for family in brief.families}
+        colors = list(brief.colors.values())
+        seek = "(t) => window.__c0seek(t)"
+        try:
+            shots: list[bytes] = []
+            fonts: set[str] = set()
+            outside: list[str] = []
+            overlaps: list[str] = []
+            span = 0.0
+            words = 0
+            for share in anim.SAMPLES:
+                await page.page.evaluate(seek, share * loop)
+                shots.append(await page.shot(size.width, size.height))
+                measured = await page.page.evaluate(anim.MEASURE_JS)
+                fonts.update(anim.first_family(family) for family in measured["fonts"])
+                outside.extend(measured["outside"])
+                overlaps.extend(measured["overlaps"])
+                span = max(span, float(measured.get("span") or 0.0))
+                words = max(words, int(measured["words"]))
+            await page.page.evaluate(seek, loop)
+            end = await page.shot(size.width, size.height)
+            if workdir is not None:
+                frames_dir = Path(workdir) / "frames"
+                frames_dir.mkdir(parents=True, exist_ok=True)
+                for stale in frames_dir.glob("frame_*.png"):
+                    stale.unlink()
+                fps = int(self._settings.video_fps)
+                speed = float(spec.speed or 1.0)
+                length = anim.video_length_ms(loop)
+                count = max(1, round(length / speed * fps / 1000))
+                for frame in range(count):
+                    await page.page.evaluate(seek, frame * 1000 / fps * speed)
+                    data = await page.shot(size.width, size.height)
+                    await asyncio.to_thread((frames_dir / f"frame_{frame:05d}.png").write_bytes, data)
+                result.frames_dir, result.frame_count, result.fps = frames_dir, count, fps
+                result.duration_ms = round(length / speed)
+            errors, blocked = list(page.errors), list(page.blocked)
+        finally:
+            await page.close()
+
+        issues = check.issues
+        for message in errors[:5]:
+            issues.append(anim.AnimationIssue("script_error", message[:300]))
+        for url in blocked[:3]:
+            issues.append(anim.AnimationIssue("blocked_request", f"The page asked for {url[:120]}; nothing may be "
+                                                                 "loaded from outside."))
+        looped = anim.stage_changed(shots[0], end, stage)
+        if looped > anim.LOOP_TOLERANCE:
+            issues.append(anim.AnimationIssue("not_looping", f"The frame at t={loop} ms differs from the frame at "
+                                                             f"t=0 in {looped * 100:.1f}% of the stage: the loop "
+                                                             "jumps. Make every motion periodic with the loop."))
+        moved = max((anim.stage_changed(a, b, stage) for a, b in zip(shots, shots[1:], strict=False)), default=0.0)
+        if moved < anim.MOTION_MIN_SHARE:
+            issues.append(anim.AnimationIssue("no_motion", "Nothing visible moves between the sampled frames."))
+        if max(anim.stage_stdev(png, stage) for png in shots) < anim.BLANK_STDEV:
+            issues.append(anim.AnimationIssue("blank", "The stage shows nothing but the ground colour."))
+        worst = max(anim.off_palette_share(png, stage, colors) for png in shots)
+        if worst > anim.PALETTE_MAX_SHARE:
+            issues.append(anim.AnimationIssue("off_palette", f"{worst * 100:.1f}% of the stage is in colours that "
+                                                             "are not the brand's. Use only the colour variables."))
+        strangers = sorted(family for family in fonts if family and family.casefold() not in allowed)
+        if strangers:
+            issues.append(anim.AnimationIssue("off_brand_font", f"Text is set in {', '.join(strangers)}; use only "
+                                                                "the font variables."))
+        if outside:
+            issues.append(anim.AnimationIssue("outside_safe_area", "Text leaves the stage: "
+                                              + "; ".join(sorted(set(outside))[:4])))
+        if overlaps:
+            issues.append(anim.AnimationIssue("text_overlap", "Text runs into a shape: "
+                                              + "; ".join(sorted(set(overlaps))[:4])
+                                              + ". Give the text its own room, or put it inside the shape's element."))
+        if span < anim.MIN_SPAN:
+            issues.append(anim.AnimationIssue("small_composition", f"The animation spans only {span * 100:.0f}% of "
+                                              "the stage. Scale the main graphic and text up so that the "
+                                              "composition fills the stage."))
+        check.words = words
+        if brief.max_words and words > brief.max_words:
+            issues.append(anim.AnimationIssue("too_many_words", f"{words} words are on screen at once; the brand "
+                                              f"allows {brief.max_words}.", severity="warn"))
+        check.measured = {"span": span, "loop_change": looped, "motion": moved, "off_palette": worst, "words": words}
+        result.poster = shots[2]
+        return result
 
     async def render_html(self, bundle: BrandBundle, html: str, size_key: str, *,
                           mode: str | None = None) -> RenderedStill:

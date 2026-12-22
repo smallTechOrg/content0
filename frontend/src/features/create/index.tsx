@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api, ApiError } from "../../api/client";
-import type { BrandDetail, BrandSummary, Channel, PostCreate, PostCreated, Readiness, RequestFormat } from "../../api/types";
+import type { BrandDetail, BrandSummary, Channel, CreateFormat, PostCreate, PostCreated, Readiness } from "../../api/types";
 import { keys } from "../../app/query";
 import { useBrands, useSession } from "../../app/session";
 import { Button, EmptyState, ErrorNote, Field, Select, TextArea } from "../../ui";
@@ -13,12 +13,13 @@ import type { DirectionForm } from "./direction";
 import { directionProblems, emptyDirection, formToDirection } from "./direction";
 import { DirectionFields } from "./DirectionFields";
 
-const FORMATS: RequestFormat[] = ["auto", "image", "carousel", "video"];
-const FORMAT_HINTS: Record<RequestFormat, string> = {
+const FORMATS: CreateFormat[] = ["auto", "image", "carousel", "video", "animation"];
+const FORMAT_HINTS: Record<CreateFormat, string> = {
   auto: "The agent picks an image or a carousel, whichever fits the idea.",
   image: "One image.",
   carousel: "Several slides people swipe through.",
-  video: "A short looping motion video, MP4 and GIF.",
+  video: "Your post in the brand's motion: numbers count up, charts grow, scenes slide. MP4 and GIF.",
+  animation: "A custom looping animation the agent writes from your idea, checked against your brand's colours, fonts and margins.",
 };
 const TOPIC_MIN = 3;
 const TOPIC_MAX = 2000;
@@ -61,7 +62,8 @@ export default function CreatePage() {
   const [brandId, setBrandId] = useState<string>("");
   const [topic, setTopic] = useState("");
   const [channels, setChannels] = useState<Channel[]>(["linkedin"]);
-  const [format, setFormat] = useState<RequestFormat>("auto");
+  const [format, setFormat] = useState<CreateFormat>("auto");
+  const directionFormat = format === "animation" ? "video" : format;
   const [direction, setDirection] = useState<DirectionForm>(emptyDirection);
   const [touched, setTouched] = useState(false);
 
@@ -101,7 +103,7 @@ export default function CreatePage() {
   if (topicText.length < TOPIC_MIN) problems.push("Say what the post is about (at least 3 characters).");
   if (topic.length > TOPIC_MAX) problems.push(`The topic can have at most ${TOPIC_MAX} characters.`);
   if (channels.length === 0) problems.push("Choose at least one channel.");
-  problems.push(...directionProblems(direction, design, format));
+  problems.push(...directionProblems(direction, design, directionFormat));
 
   if (brandsLoading) return <Loading />;
   if (brandsError) return <ErrorNote error={brandsError} onRetry={() => void refetchBrands()} />;
@@ -127,7 +129,7 @@ export default function CreatePage() {
     if (problems.length > 0 || !brandId) return;
     const ordered = ALL_CHANNELS.filter((channel) => channels.includes(channel));
     const body: PostCreate = { brand_id: brandId, topic: topicText, channels: ordered, format };
-    const given = formToDirection(direction, ordered, format);
+    const given = formToDirection(direction, ordered, directionFormat);
     if (Object.keys(given).length > 0) body.direction = given;
     create.mutate(body);
   };
@@ -162,11 +164,11 @@ export default function CreatePage() {
           <legend className="mb-1 block text-sm font-medium text-slate-800">Format</legend>
           <div className="flex flex-wrap gap-2" role="radiogroup">
             {FORMATS.map((key) => {
-              const unavailable = key === "video" && video !== undefined && !video.available;
+              const unavailable = (key === "video" || key === "animation") && video !== undefined && !video.available;
               return (
                 <label key={key} className={`${CHIP} ${format === key ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300 bg-white text-slate-800 hover:border-slate-400"} ${unavailable ? "cursor-not-allowed opacity-50" : ""}`}>
                   <input type="radio" name="format" className="sr-only" data-testid={`format-${key}`} checked={format === key} disabled={unavailable} onChange={() => setFormat(key)} />
-                  {key === "auto" ? "Agent picks" : formatName(key)}
+                  {key === "auto" ? "Agent picks" : key === "animation" ? "Animation from my idea" : formatName(key)}
                 </label>
               );
             })}
@@ -227,7 +229,7 @@ export default function CreatePage() {
             </fieldset>
             {detail.isPending && brandId ? <Loading label="Loading the brand…" /> : null}
             {detail.error ? <ErrorNote error={detail.error} onRetry={() => void detail.refetch()} /> : null}
-            <DirectionFields brandId={brandId} design={design} channels={ALL_CHANNELS.filter((channel) => channels.includes(channel))} format={format} value={direction} onChange={setDirection} disabled={busy} hideNotes />
+            <DirectionFields brandId={brandId} design={design} channels={ALL_CHANNELS.filter((channel) => channels.includes(channel))} format={directionFormat} value={direction} onChange={setDirection} disabled={busy} hideNotes />
           </div>
         </details>
 

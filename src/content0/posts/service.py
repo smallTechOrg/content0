@@ -43,6 +43,7 @@ from content0.contracts.design_system import DesignSystem
 from content0.contracts.preflight import PreflightReport, PreflightSummary, RuleResult, SpecViolation, summarise
 from content0.contracts.production import Direction, Plan, RefineRequest
 from content0.contracts.specs import (
+    AnimationSpec,
     AnySpec,
     CarouselSpec,
     QuoteVisual,
@@ -238,7 +239,8 @@ def create_post(ctx: TenantContext, body: PostCreate) -> tuple[str, str]:
             raise NotFound("This brand does not exist.")
     bundle = brand_service.load_bundle(ctx, body.brand_id)
     _require_llm()
-    _require_video(body.format)
+    animation = body.format == "animation"          # prompt to animation (P3-B): a video post of its own kind
+    _require_video("video" if animation else body.format)
     direction = body.direction or Direction()
     with tenant_session(ctx) as session:
         issues = _direction_issues(session, bundle, direction, list(body.channels))
@@ -246,12 +248,15 @@ def create_post(ctx: TenantContext, body: PostCreate) -> tuple[str, str]:
             raise _invalid(issues)
         post = Post(brand_id=body.brand_id, brand_version_id=bundle.version_id, title=_title_from(body.topic),
                     topic=body.topic, requested_format=body.format,
-                    format="image" if body.format == "auto" else body.format, channels=list(body.channels),
-                    direction=_dump_direction(direction), status="draft", created_by=ctx.actor.sub)
+                    format="image" if body.format == "auto" else "video" if animation else body.format,
+                    channels=list(body.channels), direction=_dump_direction(direction), status="draft",
+                    created_by=ctx.actor.sub)
         session.add(post)
         session.flush()
         post_id = post.id
-        job_id = runner.enqueue(session, ctx, "produce_post", {"post_ids": [post_id]}, subject=("post", post_id))
+        job_id = (runner.enqueue(session, ctx, "produce_animation", {"post_id": post_id}, subject=("post", post_id))
+                  if animation else
+                  runner.enqueue(session, ctx, "produce_post", {"post_ids": [post_id]}, subject=("post", post_id)))
         post.job_id = job_id
     runner.dispatch(job_id)
     return post_id, job_id
@@ -326,9 +331,11 @@ def regenerate(ctx: TenantContext, post_id: str, body: RegenerateBody) -> str:
         brand_id = post.brand_id
         channels = list(body.channels) if body.channels is not None else list(post.channels or [])
         requested = body.format or post.requested_format or "auto"
+        if post.requested_format == "animation" and body.format is None:
+            requested = "animation"         # an animation is made again as an animation (P3-B)
     bundle = brand_service.load_bundle(ctx, brand_id)
     _require_llm()
-    _require_video(requested)
+    _require_video("video" if requested == "animation" else requested)
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
         refuse_if_archived(post)
@@ -340,9 +347,13 @@ def regenerate(ctx: TenantContext, post_id: str, body: RegenerateBody) -> str:
         post.channels = channels
         post.requested_format = requested
         if requested != "auto":
-            post.format = requested
+            post.format = "video" if requested == "animation" else requested
         return_to_draft(session, ctx, post, "regenerate")
-        job_id = runner.enqueue(session, ctx, "produce_post", {"post_ids": [post_id]}, subject=("post", post_id))
+        if requested == "animation":
+            job_id = runner.enqueue(session, ctx, "produce_animation", {"post_id": post_id}, subject=("post", post_id))
+        else:
+            job_id = runner.enqueue(session, ctx, "produce_post", {"post_ids": [post_id]},
+                                    subject=("post", post_id))
         post.job_id = job_id
     runner.dispatch(job_id)
     return job_id
@@ -357,10 +368,18 @@ def submit_refine(ctx: TenantContext, post_id: str, body: RefineRequest) -> str:
         refuse_while_working(session, ctx, post_id)
         if body.target == "caption" and body.channel not in (post.channels or []):
             raise _invalid([{"path": "channel", "message": "This post has no caption for that channel."}])
+        remix = False
         if body.target == "asset":
-            _asset_row(session, post, body.asset_id or "")
+            remix = _asset_row(session, post, body.asset_id or "").kind == "animation"
         _require_llm()
         return_to_draft(session, ctx, post, "refine")
+        if remix:                   # refining an animation remixes it (P3-B)
+            instruction = body.instruction.strip() or (body.quick or "")
+            job_id = runner.enqueue(session, ctx, "produce_animation",
+                                    {"post_id": post_id, "instruction": instruction}, subject=("post", post_id))
+            post.job_id = job_id
+            runner.dispatch(job_id)
+            return job_id
         job_id = runner.enqueue(session, ctx, "refine_post",
                                 {"post_id": post_id, "request": body.model_dump(mode="json")},
                                 subject=("post", post_id))
@@ -408,6 +427,8 @@ def _read_spec(asset: Asset) -> tuple[AnySpec, bool]:
             return CarouselSpec(slides=[blank, blank, blank]), False
         if asset.kind == "video":
             return VideoSpec(scenes=[Scene(slide=blank)]), False
+        if asset.kind == "animation":
+            return AnimationSpec(prompt=""), False
         return blank, False
 
 
@@ -442,7 +463,8 @@ def rendition_views(asset: Asset, post_channels: list[str], refs: dict[str, File
             meta = mp4.meta or {}
             video = VideoInfo(mp4=refs[mp4.file_id], gif=refs[gif.file_id], poster=refs[poster.file_id],
                               duration_ms=int(meta.get("duration_ms") or 0), fps=int(meta.get("fps") or 0),
-                              motion_source="llm" if meta.get("motion_source") == "llm" else "preset",
+                              motion_source=meta.get("motion_source") if meta.get("motion_source") in (
+                                  "llm", "brand", "animation") else "preset",
                               notes=[str(note) for note in (meta.get("notes") or [])])
         pdf = exports.get((size_key, "pdf"))
         views.append((
@@ -691,8 +713,12 @@ def set_asset_spec(ctx: TenantContext, post_id: str, asset_id: str, body: AssetS
             direction["sizes"] = {**(direction.get("sizes") or {}), **body.sizes}
             post.direction = direction
         return_to_draft(session, ctx, post, "spec_edit")
-        job_id = runner.enqueue(session, ctx, "render_post", {"post_id": post_id, "asset_id": asset_id},
-                                subject=("post", post_id))
+        if asset.kind == "animation":       # an edited animation is checked and exported again, no model
+            job_id = runner.enqueue(session, ctx, "produce_animation", {"post_id": post_id, "model": False},
+                                    subject=("post", post_id))
+        else:
+            job_id = runner.enqueue(session, ctx, "render_post", {"post_id": post_id, "asset_id": asset_id},
+                                    subject=("post", post_id))
         post.job_id = job_id
     runner.dispatch(job_id)
     return job_id

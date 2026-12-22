@@ -48,6 +48,9 @@ def logo_url(file_id: str) -> str:
 class VideoPlan:
     timeline: Timeline
     motion_css: str
+    transition: str = "fade"
+    count_up: bool = True
+    speed: float = 1.0
 
 
 @lru_cache(maxsize=1)
@@ -67,6 +70,14 @@ def _css_env() -> Environment:
 def fit_script() -> tuple[str, str]:
     """The in-page fitting script and the base64 SHA-256 the page's content security policy allows."""
     source = (_HERE / "js" / "fit.js").read_text(encoding="utf-8")
+    digest = base64.b64encode(hashlib.sha256(source.encode("utf-8")).digest()).decode("ascii")
+    return source, digest
+
+
+@lru_cache(maxsize=1)
+def motion_script() -> tuple[str, str]:
+    """The video pages' count-up and playback script and its base64 SHA-256 (Phase 3, P3-B)."""
+    source = (_HERE / "js" / "motion.js").read_text(encoding="utf-8")
     digest = base64.b64encode(hashlib.sha256(source.encode("utf-8")).digest()).decode("ascii")
     return source, digest
 
@@ -319,7 +330,10 @@ def build_page(bundle: BrandBundle, slides: list[SlideSpec], size_key: str, mode
     fit_js, fit_hash = fit_script()
     video_view = None
     if video is not None:
-        video_view = {"timeline_css": timeline_css(video.timeline), "motion_css": video.motion_css}
+        motion_js, motion_hash = motion_script()
+        video_view = {"timeline_css": timeline_css(video.timeline, video.transition), "motion_css": video.motion_css,
+                      "motion_js": motion_js, "motion_hash": motion_hash, "count_up": video.count_up,
+                      "speed": f"{video.speed:g}"}
     return _html_env().get_template("base.html.j2").render(
         lang=bundle.profile.language or "en", mode=mode_key, size_key=size.key, title=bundle.brand_name,
         css=css, slides=views, fit_js=fit_js, fit_hash=fit_hash, video=video_view,

@@ -33,6 +33,7 @@ def test_the_registry_names_a_handler_for_every_phase_1_and_phase_2_job_kind() -
         "repurpose_item": "content0.properties.jobs:handle_repurpose_item",
         "gap_ideas": "content0.properties.jobs:handle_gap_ideas",
         "learn_notes": "content0.agent.learning.jobs:handle_learn_notes",
+        "produce_animation": "content0.agent.animation:handle_produce_animation",
     }
     for kind in registry.HANDLERS:
         assert callable(registry.resolve(kind))

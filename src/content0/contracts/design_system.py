@@ -235,6 +235,21 @@ class Process(Contract):
     design_note: bool = True
 
 
+MotionStyle = Literal["rise", "fade", "wipe", "scale"]
+MotionEasing = Literal["standard", "gentle", "snappy", "linear"]
+SceneTransition = Literal["fade", "slide", "wipe"]
+
+
+class MotionTokens(Contract):
+    """How the brand moves (Phase 3, P3-B). Code turns these into the brand motion of every video."""
+
+    style: MotionStyle = "rise"            # how parts arrive
+    easing: MotionEasing = "standard"
+    stagger_ms: int = Field(default=110, ge=40, le=300)   # between items of a list, bars, dots, steps
+    transition: SceneTransition = "fade"   # between scenes
+    count_up: bool = True                  # numbers count up to their value
+
+
 class DesignSystem(Contract):
     schema_version: Literal[1] = 1
     palette: list[PaletteColor] = Field(default=[], max_length=24)
@@ -253,6 +268,7 @@ class DesignSystem(Contract):
     copy_rules: CopyRules = CopyRules()
     preflight: list[PreflightRuleConfig] = []
     process: Process = Process()
+    motion: MotionTokens = MotionTokens()
 
     def color(self, token: str) -> str | None:
         """The hex value of a palette token, or None."""

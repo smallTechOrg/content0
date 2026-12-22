@@ -9,7 +9,8 @@ video):
   ``transform``, ``clip-path``;
 - in keyframes: ``opacity``, ``transform``, ``clip-path``, ``stroke-dashoffset`` (and a timing function);
 - delays are ``calc(var(--t0) + <n>ms)`` and the animation ends inside the intro window; one iteration; fill
-  mode ``both``;
+  mode ``both`` or ``backwards`` (the brand motion uses ``backwards``: its end state is the element's own
+  style, so nothing is left applied once a part has arrived and the resting frame equals the still);
 - never: colours, fonts, sizes, positions, ``content``, ``url(``, ``@import``, ``!important``, other
   variables.
 """
@@ -19,6 +20,7 @@ from __future__ import annotations
 import re
 
 from content0.contracts.brand import BrandBundle
+from content0.contracts.design_system import MotionTokens
 from content0.contracts.render import MotionIssue, OutlinePart, SceneOutline
 from content0.contracts.specs import VideoSpec
 from content0.render.video import INTRO_MS, build_timeline
@@ -217,10 +219,10 @@ def _check_rule(prelude: str, body: str, parts: set[str], issues: list[MotionIss
                         issues.append(_issue(f"{where}: the animation direction {low} is not allowed."))
                     elif low == "paused":
                         issues.append(_issue(f"{where}: a paused animation is not allowed."))
-                if fills == ["both"]:
+                if fills in (["both"], ["backwards"]):
                     fill_ok = True
                 elif fills:
-                    issues.append(_issue(f"{where}: the fill mode must be both."))
+                    issues.append(_issue(f"{where}: the fill mode must be both or backwards."))
         elif prop == "animation-delay":
             animated = delay_stated = True
             for single in _split_top(value, ","):
@@ -243,10 +245,10 @@ def _check_rule(prelude: str, body: str, parts: set[str], issues: list[MotionIss
                 issues.append(_issue(f"{where}: the animation must run exactly once."))
         elif prop == "animation-fill-mode":
             animated = True
-            if all(single.strip() == "both" for single in lowered.split(",")):
+            if all(single.strip() in ("both", "backwards") for single in lowered.split(",")):
                 fill_ok = True
             else:
-                issues.append(_issue(f"{where}: the fill mode must be both."))
+                issues.append(_issue(f"{where}: the fill mode must be both or backwards."))
         elif prop == "animation-direction":
             animated = True
             if any(single.strip() != "normal" for single in lowered.split(",")):
@@ -256,7 +258,7 @@ def _check_rule(prelude: str, body: str, parts: set[str], issues: list[MotionIss
     if not animated:
         return
     if not fill_ok:
-        issues.append(_issue(f"{where}: the fill mode must be both."))
+        issues.append(_issue(f"{where}: the fill mode must be both or backwards."))
     if not delay_stated:
         issues.append(_issue(f"{where}: the animation needs a delay of calc(var(--t0) + <n>ms), so that it "
                              "starts with its scene."))
@@ -312,19 +314,48 @@ def motion_parts(spec: VideoSpec) -> list[str]:
 _PRESET_KEYFRAMES = (
     "@keyframes c0-rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}\n"
     "@keyframes c0-fade{from{opacity:0}to{opacity:1}}\n"
+    "@keyframes c0-wipe{from{opacity:0;clip-path:inset(0 100% 0 0)}to{opacity:1;clip-path:inset(0 0 0 0)}}\n"
+    "@keyframes c0-scale{from{opacity:0;transform:scale(0.92)}to{opacity:1;transform:none}}\n"
     "@keyframes c0-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}\n"
     "@keyframes c0-draw{from{opacity:0;transform:scaleX(0)}to{opacity:1;transform:scaleX(1)}}\n"
+    "@keyframes c0-pop{from{opacity:0;transform:scale(0.4)}to{opacity:1;transform:none}}\n"
 )
 _PRESET_DURATION = 520
-_PRESET_BY_KIND = {"text": "c0-rise", "number": "c0-rise", "bar": "c0-grow", "dot_row": "c0-fade",
-                   "rule": "c0-draw", "card": "c0-fade", "logo": "c0-fade"}
-_PRESET_ORIGIN = {"bar": "left center", "rule": "left center"}
+NUMBER_DURATION = 900            # numbers count up over this long (the count-up reads the animation's progress)
+EASINGS: dict[str, str] = {
+    "standard": "cubic-bezier(0.2,0.7,0.2,1)",
+    "gentle": "cubic-bezier(0.4,0,0.2,1)",
+    "snappy": "cubic-bezier(0.16,1,0.3,1)",
+    "linear": "linear",
+}
+_STYLE_DURATION = {"rise": 520, "fade": 600, "wipe": 640, "scale": 520}
+_PRESET_ORIGIN = {"bar": "left center", "rule": "left center", "dot_row": "center"}
 
 
-def preset_motion(spec: VideoSpec) -> str:
-    """The deterministic staggered reveal used when no model-written motion passes: every part rises or
-    fades in, bars and rules grow from the left, items one after another; all inside the intro window."""
-    last_start = INTRO_MS - _PRESET_DURATION
+def _arrive(style: str, kind: str) -> str:
+    """The keyframes a part of ``kind`` arrives with in the brand's ``style``."""
+    if kind == "bar":
+        return "c0-grow"
+    if kind == "rule":
+        return "c0-draw"
+    if kind == "dot_row":
+        return "c0-pop"
+    if kind in ("card", "logo"):
+        return "c0-fade"
+    return {"rise": "c0-rise", "fade": "c0-fade", "wipe": "c0-wipe", "scale": "c0-scale"}[style]
+
+
+def preset_motion(spec: VideoSpec, tokens: MotionTokens | None = None) -> str:
+    """The brand motion: written by code from the design system's motion tokens (style, easing, stagger),
+    overridden per video by ``spec.style``. Every part arrives inside the intro window: the logo, the label
+    and the headline first, then the hero visual item by item (bars grow from their baseline, dots pop in
+    one after another, numbers rise and count up), the footer last. Also the fallback when model-written
+    motion does not pass."""
+    tokens = tokens or MotionTokens()
+    style = spec.style or tokens.style
+    easing = EASINGS.get(tokens.easing, EASINGS["standard"])
+    duration = _STYLE_DURATION.get(style, _PRESET_DURATION)
+    last_start = INTRO_MS - duration
     lines = [_PRESET_KEYFRAMES.rstrip("\n")]
 
     def rule(scene: int, part: str, kind: str, delay: float, item: int | None = None) -> None:
@@ -332,9 +363,10 @@ def preset_motion(spec: VideoSpec) -> str:
         if item is not None:
             selector += f'[data-item="{item}"]'
         origin = f"transform-origin:{_PRESET_ORIGIN[kind]};" if kind in _PRESET_ORIGIN else ""
-        start = max(0, min(last_start, round(delay)))
-        lines.append(f"{selector}{{{origin}animation:{_PRESET_BY_KIND[kind]} {_PRESET_DURATION}ms "
-                     f"cubic-bezier(0.2,0.7,0.2,1) calc(var(--t0) + {start}ms) 1 both}}")
+        length = NUMBER_DURATION if kind == "number" else duration
+        start = max(0, min(INTRO_MS - length, round(delay)))
+        lines.append(f"{selector}{{{origin}animation:{_arrive(style, kind)} {length}ms "
+                     f"{easing} calc(var(--t0) + {start}ms) 1 backwards}}")
 
     for index, scene in enumerate(spec.scenes):
         rule(index, "logo", "logo", 0)
@@ -344,7 +376,7 @@ def preset_motion(spec: VideoSpec) -> str:
         most = max((part.items for part in parts), default=0)
         base = 320
         room = last_start - 80 - base
-        step = min(110.0, room / most) if most > 1 else 0.0
+        step = min(float(tokens.stagger_ms), room / most) if most > 1 else 0.0
         offsets = {"card": 0, "text": 40, "number": 0, "bar": 80, "dot_row": 120, "rule": 60}
         for part in parts:
             offset = offsets.get(part.kind, 0)

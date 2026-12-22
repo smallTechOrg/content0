@@ -117,8 +117,13 @@ def restore_revision(ctx: TenantContext, post_id: str, number: int) -> str:
                                    subject_id=post_id,
                                    data={"from": "approved", "to": "draft", "reason": "restore"}))
         record_revision(session, ctx, post_id, "restore", f"Restored revision {number}")
-        job_id = runner.enqueue(session, ctx, "render_post", {"post_id": post_id, "asset_id": None},
-                                subject=("post", post_id))
+        animated = session.scalar(select(Asset.id).where(Asset.post_id == post_id, Asset.kind == "animation"))
+        if animated is not None:        # an animation is checked and exported again by its own job (P3-B)
+            job_id = runner.enqueue(session, ctx, "produce_animation", {"post_id": post_id, "model": False},
+                                    subject=("post", post_id))
+        else:
+            job_id = runner.enqueue(session, ctx, "render_post", {"post_id": post_id, "asset_id": None},
+                                    subject=("post", post_id))
         post.job_id = job_id
 
     runner.dispatch(job_id)

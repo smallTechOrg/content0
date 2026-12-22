@@ -152,7 +152,7 @@ def _assemble(ctx: TenantContext, post_id: str) -> PostPack:
                              padded=rendition.size_key in padded, override_reason=post.override_reason),
                 zip_url=f"/api/posts/{post.id}/pack.zip?channel={channel}",
             ))
-        return PostPack(post_id=post.id, title=post.title, format=selected.kind, status=post.status,  # type: ignore[arg-type]
+        return PostPack(post_id=post.id, title=post.title, format=post.format, status=post.status,  # type: ignore[arg-type]
                         revision=post.revision or 0, approved_at=post.approved_at,
                         approved_by=post.approved_by or "", channels=packs,
                         zip_url=f"/api/posts/{post.id}/pack.zip")

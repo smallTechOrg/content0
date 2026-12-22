@@ -1,6 +1,7 @@
 // The visual: options, sizes, slides or the video, its checks, the design note, edit and refine.
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { api, downloadUrl } from "../../api/client";
 import type { Asset, DesignSystem, PostDetail, Rendition, Slide } from "../../api/types";
@@ -9,6 +10,11 @@ import { ChecksList } from "./ChecksList";
 import type { PostPanelProps } from "./context";
 import { channelName, linkButtonClass, Section } from "./shared";
 import { SpecEditor } from "./SpecEditor";
+
+/** A brand-motion video and a custom animation both play as video (P3-B). */
+export function isMotion(kind: Asset["kind"]): boolean {
+  return kind === "video" || kind === "animation";
+}
 
 const ASSET_WORDS: Record<Asset["status"], string> = { ready: "Rendered", flagged: "A check failed", failed: "Could not be rendered" };
 
@@ -45,13 +51,15 @@ function Media({ asset, rendition, slideIndex, onSlide }: { asset: Asset; rendit
   const alt = asset.kind === "image" ? "The rendered image" : asset.kind === "carousel" ? `Slide ${slideIndex + 1} of ${rendition.slides.length}` : `Scene ${slideIndex + 1} of ${rendition.slides.length}`;
   return (
     <div className="grid min-w-0 gap-3">
-      {asset.kind === "video" ? (
+      {isMotion(asset.kind) ? (
         video ? (
           <div className="grid min-w-0 gap-2">
             <video data-testid="asset-video" controls playsInline preload="metadata" poster={video.poster.url} src={video.mp4.url} className="max-h-[70vh] w-full rounded-md border border-slate-200 bg-slate-900" />
             <p className="text-xs text-slate-600" data-testid="video-info">
               {seconds(video.duration_ms)} · {video.fps} frames per second
               {video.motion_source === "preset" ? <span data-testid="video-default-motion"> · Default motion was used</span> : null}
+              {video.motion_source === "brand" ? <span data-testid="video-brand-motion"> · Brand motion</span> : null}
+              {video.motion_source === "animation" ? <span data-testid="video-animation"> · Custom animation, loops</span> : null}
             </p>
             {video.notes.filter((note) => !/default motion was used/i.test(note)).map((note, index) => (
               <p key={index} className="text-xs text-slate-600" data-testid="video-note">
@@ -74,11 +82,11 @@ function Media({ asset, rendition, slideIndex, onSlide }: { asset: Asset; rendit
         </div>
       ) : null}
 
-      {slide && asset.kind !== "video" ? (
+      {slide && !isMotion(asset.kind) ? (
         <img data-testid="asset-image" src={slide.image.url} alt={alt} width={rendition.width} height={rendition.height} className="h-auto max-h-[75vh] w-full rounded-md border border-slate-200 bg-slate-100 object-contain" />
       ) : null}
 
-      {asset.kind === "video" ? (
+      {isMotion(asset.kind) ? (
         <div className="min-w-0">
           <p className="mb-1 text-xs font-medium text-slate-600">Scenes (choose one to see its checks)</p>
           <div className="flex min-w-0 gap-2 overflow-x-auto pb-1" data-testid="scene-strip">
@@ -109,7 +117,7 @@ function Media({ asset, rendition, slideIndex, onSlide }: { asset: Asset; rendit
             ) : null}
           </>
         ) : null}
-        {asset.kind === "video" && video ? (
+        {isMotion(asset.kind) && video ? (
           <>
             <a href={downloadUrl(video.mp4.url)} download data-testid="asset-download-mp4" className={linkButtonClass()}>
               Download MP4
@@ -162,7 +170,7 @@ export function AssetPanel({ post, editable, canEdit, onDetail, onJobStarted, re
   const slide = rendition?.slides[shown];
   // the stored spec cannot be read (posts/service.py): a form over it would start from nothing
   const unreadable = asset.error?.code === "spec_unreadable";
-  const unit = asset.kind === "carousel" ? "slide" : asset.kind === "video" ? "scene" : "image";
+  const unit = asset.kind === "carousel" ? "slide" : isMotion(asset.kind) ? "scene" : "image";
   const otherFailures = rendition ? rendition.slides.filter((item, index) => index !== shown && slideFailed(item)).length : 0;
 
   return (
@@ -297,11 +305,18 @@ export function AssetPanel({ post, editable, canEdit, onDetail, onJobStarted, re
           <div className="grid min-w-0 gap-3">
             {panel === "none" ? (
               <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" data-testid="asset-edit" disabled={!editable} onClick={() => setPanel("edit")}>
-                  Edit
-                </Button>
+                {isMotion(asset.kind) ? (
+                  <Link to={`/posts/${post.id}/video`} data-testid="asset-open-editor" className={linkButtonClass("primary")}>
+                    Open the video editor
+                  </Link>
+                ) : null}
+                {asset.kind === "animation" ? null : (
+                  <Button variant="secondary" data-testid="asset-edit" disabled={!editable} onClick={() => setPanel("edit")}>
+                    Edit
+                  </Button>
+                )}
                 <Button variant="secondary" data-testid="asset-refine" disabled={!editable} onClick={() => setPanel("refine")}>
-                  Refine
+                  {asset.kind === "animation" ? "Remix" : "Refine"}
                 </Button>
               </div>
             ) : null}

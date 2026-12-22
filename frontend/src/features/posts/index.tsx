@@ -2,11 +2,11 @@
 // with its checks, the ready-to-post pack and the history (spec/ui.md › Post).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 
 import { api, ApiError } from "../../api/client";
 import { cancelJob, useJob } from "../../api/jobs";
-import type { Asset, BrandDetail, JobStarted, JobView, PostDetail, PostStatus, RefineBody, RegenerateBody, StatusChange } from "../../api/types";
+import type { Asset, BrandDetail, JobStarted, JobView, PostCreated, PostDetail, PostStatus, RefineBody, RegenerateBody, StatusChange } from "../../api/types";
 import { keys } from "../../app/query";
 import { useSession } from "../../app/session";
 import { Badge, Button, Dialog, EmptyState, ErrorNote, StepProgress, TextArea, TextInput, useToast } from "../../ui";
@@ -335,6 +335,35 @@ function RunPanel({ post, job, running, jobError, canEdit, retry, onRefetch }: R
 
 // --- page ---------------------------------------------------------------------------------------------
 
+/** "Make a video" on an image or carousel post (its slides become scenes in the brand's motion); "Open the video
+ * editor" on a video (P3-B). */
+function MotionAction({ post }: { post: PostDetail }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  const make = useMutation({
+    mutationFn: () => api.post<PostCreated>(`/posts/${encodeURIComponent(post.id)}/video`),
+    onSuccess: (made) => {
+      toast.show("Making the video. It opens as a new draft.", "info");
+      navigate(`/posts/${made.post_id}`);
+    },
+    onError: (error) => toast.show(error instanceof ApiError ? error.message : "The video could not be started.", "error"),
+  });
+  const selected = post.assets.find((asset) => asset.selected) ?? post.assets[0];
+  if (!selected || selected.status === "failed") return null;
+  if (selected.kind === "video" || selected.kind === "animation") {
+    return (
+      <Link to={`/posts/${post.id}/video`} data-testid="post-open-editor" className={linkButtonClass()}>
+        Video editor
+      </Link>
+    );
+  }
+  return (
+    <Button variant="secondary" data-testid="post-make-video" loading={make.isPending} onClick={() => make.mutate()}>
+      Make a video
+    </Button>
+  );
+}
+
 export default function PostPage() {
   const { id = "" } = useParams();
   const client = useQueryClient();
@@ -458,7 +487,12 @@ export default function PostPage() {
               {post.brand_version > 0 ? ` version ${post.brand_version}` : ""} · {formatName(post.format)} · {post.channels.map(channelName).join(", ")} · <span data-testid="post-revision">Revision {post.revision}</span>
             </p>
           </div>
-          {canEdit && !working ? <StatusActions post={post} onDetail={onDetail} /> : null}
+          {canEdit && !working ? (
+            <div className="flex flex-wrap items-start gap-2">
+              <MotionAction post={post} />
+              <StatusActions post={post} onDetail={onDetail} />
+            </div>
+          ) : null}
         </div>
 
         {post.approval ? (

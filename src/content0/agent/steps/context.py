@@ -122,7 +122,8 @@ def resolve_mode(bundle: BrandBundle, direction: Direction) -> tuple[str, str]:
 
 
 def resolve_sizes(bundle: BrandBundle, channels: list[Channel],
-                  chosen: dict[Channel, str] | dict[str, str] | None) -> dict[str, list[Channel]]:
+                  chosen: dict[Channel, str] | dict[str, str] | None,
+                  extra: list[str] | None = None) -> dict[str, list[Channel]]:
     """Size key -> the channels sharing it (A06): each channel gets the direction's size, else the design
     system's default for the channel, else ``default_size``. Sizes with equal width and height are rendered
     once and shared."""
@@ -135,4 +136,8 @@ def resolve_sizes(bundle: BrandBundle, channels: list[Channel],
             continue
         key = by_dimensions.setdefault((size.width, size.height), size.key)
         groups.setdefault(key, []).append(channel)
+    for wanted in extra or []:          # a video's export sizes (P3-B): rendered too, for no channel
+        size = next((item for item in design.sizes if item.key == wanted), None)
+        if size is not None:
+            groups.setdefault(by_dimensions.setdefault((size.width, size.height), size.key), [])
     return groups

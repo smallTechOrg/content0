@@ -149,7 +149,8 @@ async def export_video(run: Run, rs: RenderSessionPort, post: PostState, asset: 
             if rendered is None:
                 rendered = await rs.render_video(bundle, spec, size_key, workdir=target,  # type: ignore[call-arg]
                                                  mode=asset.mode or None)
-            used_default = spec.motion.source != "llm" or rendered.motion_source != "llm"
+            used_default = spec.motion.source == "preset" or (
+                spec.motion.source == "llm" and rendered.motion_source != "llm")
             if rendered.motion_source == "llm" and not rendered.check.ok:
                 preset = spec.model_copy(update={"motion": Motion()})
                 rendered = await rs.render_video(bundle, preset, size_key, workdir=target,  # type: ignore[call-arg]

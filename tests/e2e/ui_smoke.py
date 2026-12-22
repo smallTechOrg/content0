@@ -76,7 +76,7 @@ STUBS = {                       # Calendar, Review and Properties are real pages
 }
 
 # Phase 2
-JOURNEYS = ("phase1", "phase2", "quickstart", "all")
+JOURNEYS = ("phase1", "phase2", "quickstart", "phase3", "all")
 ZONE = "Europe/Berlin"              # the browser's zone; "Use my time zone" takes it
 CADENCE = [("linkedin", 1, "09:00"), ("linkedin", 3, "09:00"), *[("x", day, "12:30") for day in range(7)]]
 THEME = "Pilots that reach production"
@@ -101,8 +101,15 @@ QUICK_TEXT = ("Harbor and Pine is a small studio that helps independent outdoor 
 QUICK_TOPIC = ("In our 2026 survey of 120 outdoor brands, 64% said short how-to posts beat product shots. Lead with "
                "the number and say what to try next week.")
 DEFAULTS_BRAND = "Defaults brand"
+# Phase 3 (P3-A, P3-B)
+P3_BRAND = "Motion brand"
+P3_TOPIC = ("In our 2026 survey of 420 enterprises, 68% moved at least one AI pilot into production, up from 41% in "
+            "2025. Lead with the number.")
+P3_IDEA = ("68% of enterprises moved an AI pilot into production in 2026, up from 41%. Show the number building up "
+           "as a row of pilots that light up one by one.")
+ANIMATION_TIMEOUT_MS = 900_000
 # Brand settings (P3-A): one section per screen
-BRAND_SECTIONS = ("import", "voice", "colours", "fonts", "logos", "layout", "rules", "versions", "notes")
+BRAND_SECTIONS = ("import", "voice", "colours", "fonts", "logos", "layout", "rules", "motion", "versions", "notes")
 
 
 class Run:
@@ -166,6 +173,19 @@ def fetch(page: Page, server: Server, href: str) -> tuple[int, bytes]:
     url = href if href.startswith("http") else server.base_url + href
     response = page.request.get(url)
     return response.status, response.body()
+
+
+def open_more_options(page: Page) -> None:
+    """The create screen keeps channels and the rest of the direction under "More options" (P3-A)."""
+    panel = page.get_by_test_id("direction-panel")
+    if panel.get_attribute("open") is None:
+        panel.locator("summary").click()
+
+
+def pick_format(page: Page, fmt: str) -> None:
+    """Format chips are labels around a visually hidden radio (P3-A): click the chip."""
+    page.get_by_test_id(f"format-{fmt}").locator("xpath=..").click()
+    expect(page.get_by_test_id(f"format-{fmt}")).to_be_checked()
 
 
 def wait_for_run(page: Page, timeout_ms: int) -> None:
@@ -345,9 +365,10 @@ def journey(run: Run, server: Server, page: Page) -> dict[str, str]:  # noqa: C9
         page.wait_for_url("**/create")
         expect(t("create-form")).to_be_visible()
         t("create-topic").fill(topic)
+        pick_format(page, fmt)
+        open_more_options(page)
         for channel in ("linkedin", "x", "instagram"):
             t(f"channel-{channel}").set_checked(channel in channels)
-        t(f"format-{fmt}").check()
         t(f"direction-mode-{mode}").check()
         t("direction-series").fill("State of AI 2026")
         t("direction-source").fill("State of AI 2026 survey")
@@ -1001,9 +1022,10 @@ def quickstart_journey(run: Run, server: Server, page: Page, phone: Page) -> Non
         page.wait_for_url("**/create")
         expect(t("create-form")).to_be_visible()
         t("create-topic").fill(QUICK_TOPIC)
+        pick_format(page, "image")
+        open_more_options(page)
         for channel in ("linkedin", "x", "instagram"):
             t(f"channel-{channel}").set_checked(channel == "linkedin")
-        t("format-image").check()
         t("create-submit").click()
         page.wait_for_url(re.compile(r"/posts/po_"), timeout=30_000)
         ids["post"] = page.url.rstrip("/").rsplit("/", 1)[1]
@@ -1070,6 +1092,125 @@ def quickstart_journey(run: Run, server: Server, page: Page, phone: Page) -> Non
              ("quick start: Start with defaults lands on a usable brand", start_with_defaults),
              ("quick start: the screens at 390 px, no horizontal scroll", phone_screens)]
     chain(run, steps)
+
+
+def phase3_journey(run: Run, server: Server, page: Page, phone: Page) -> None:  # noqa: PLR0915 - one story
+    """Phase 3: the import screen offers every source and the Zer0 state; "Start with defaults"; Brand settings
+    section by section with motion; an image post from the one prompt box -> "Make a video" (brand motion,
+    count-up) -> the video editor: live preview, three variants side by side, use one, save and render, export
+    sizes -> an animation from an idea (the real LLM writes it, the browser checks it) -> its editor with its
+    checks -> every new page at 390 px. No JS error anywhere, no horizontal scroll."""
+    base = server.base_url
+    t = page.get_by_test_id
+    ids: dict[str, str] = {}
+
+    def import_screen() -> None:
+        page.goto(base + "/setup")
+        expect(t("quickstart")).to_be_visible()
+        for key in ("figma", "google", "website", "upload", "paste"):
+            expect(t(f"quickstart-tab-{key}")).to_be_visible()
+        t("quickstart-tab-figma").click()
+        expect(t("quickstart-needs-connection")).to_be_visible()      # developer mode: not connected, a fallback
+        run.shot(page, "p3-import")
+        t("quickstart-name").fill(P3_BRAND)
+        t("quickstart-defaults").click()
+        page.wait_for_url(re.compile(r"/brands/br_"), timeout=30_000)
+        ids["brand"] = page.url.rstrip("/").split("?")[0].rsplit("/", 1)[1]
+        expect(t("brand-readiness")).to_have_text("Ready for posts")
+
+    def brand_settings() -> None:
+        for key in BRAND_SECTIONS:
+            t(f"brand-tab-{key}").click()
+            expect(t(f"brand-panel-{key}")).to_be_visible()
+        t("brand-tab-motion").click()
+        t("motion-style").select_option("wipe")
+        expect(t("brand-save-bar")).to_be_visible()
+        run.shot(page, "p3-brand-motion")
+        t("brand-save").click()
+        expect(t("toast").filter(has_text="Brand saved")).to_be_visible(timeout=30_000)
+        expect(t("brand-version")).to_have_text("Version 2")
+        assert api(server, f"/api/brands/{ids['brand']}")["design_system"]["motion"]["style"] == "wipe"
+        run.visited.append(f"/brands/{ids['brand']}")
+
+    def image_post() -> None:
+        t("nav-create").first.click()
+        page.wait_for_url("**/create")
+        t("create-topic").fill(P3_TOPIC)
+        pick_format(page, "image")
+        run.shot(page, "p3-create")
+        t("create-submit").click()
+        page.wait_for_url(re.compile(r"/posts/po_"), timeout=30_000)
+        ids["image"] = page.url.rstrip("/").rsplit("/", 1)[1]
+        wait_for_run(page, PRODUCE_TIMEOUT_MS)
+        expect(t("asset-status")).to_have_attribute("data-status", "ready")
+
+    def make_video() -> None:
+        t("post-make-video").click()
+        page.wait_for_url(re.compile(r"/posts/po_"), timeout=30_000)
+        page.wait_for_function(f"!location.pathname.endsWith('{ids['image']}')")
+        ids["video"] = page.url.rstrip("/").rsplit("/", 1)[1]
+        wait_for_run(page, VIDEO_TIMEOUT_MS)
+        expect(t("asset-status")).to_have_attribute("data-status", "ready")
+        expect(t("video-brand-motion")).to_be_visible()
+        run.shot(page, "p3-video-post")
+        run.visited.append(f"/posts/{ids['video']}")
+
+    def editor() -> None:
+        t("post-open-editor").click()
+        page.wait_for_url(f"**/posts/{ids['video']}/video")
+        expect(t("video-preview")).to_be_visible(timeout=30_000)
+        page.wait_for_selector("[data-testid=video-preview] iframe", timeout=30_000)
+        frame = page.frame_locator("[data-testid=video-preview] iframe")
+        expect(frame.locator("[data-scene]").first).to_be_attached(timeout=15_000)
+        t("video-make-variants").click()
+        expect(t("video-variant")).to_have_count(3, timeout=30_000)
+        run.shot(page, "p3-editor-variants")
+        t("video-variant-use-1").click()
+        t("video-speed").fill("1.5")
+        t("scene-headline").first.fill("68% of AI pilots now reach production")
+        t("video-save").click()
+        expect(t("video-job")).to_have_attribute("data-status", "succeeded", timeout=VIDEO_TIMEOUT_MS)
+        asset = api(server, f"/api/posts/{ids['video']}")["assets"][0]
+        assert asset["spec"]["speed"] == 1.5 and asset["spec"]["style"] is not None, asset["spec"]
+        assert asset["spec"]["scenes"][0]["slide"]["headline"] == "68% of AI pilots now reach production"
+        expect(t("video-export-row").first).to_be_visible()
+        run.visited.append(f"/posts/{ids['video']}/video")
+
+    def animation() -> None:
+        t("nav-create").first.click()
+        page.wait_for_url("**/create")
+        t("create-topic").fill(P3_IDEA)
+        pick_format(page, "animation")
+        t("direction-notes").fill("Calm and precise.")
+        t("create-submit").click()
+        page.wait_for_url(re.compile(r"/posts/po_"), timeout=30_000)
+        ids["animation"] = page.url.rstrip("/").rsplit("/", 1)[1]
+        wait_for_run(page, ANIMATION_TIMEOUT_MS)
+        expect(t("asset-status")).to_have_attribute("data-status", re.compile("ready|flagged"))
+        t("asset-open-editor").click()
+        page.wait_for_url(f"**/posts/{ids['animation']}/video")
+        page.wait_for_selector("[data-testid=video-preview] iframe", timeout=30_000)
+        expect(t("animation-checks")).to_be_visible()
+        run.shot(page, "p3-animation-editor")
+        run.visited.extend([f"/posts/{ids['animation']}", f"/posts/{ids['animation']}/video"])
+
+    def phone_screens() -> None:
+        for path in ("/setup", "/create", f"/brands/{ids['brand']}?section=motion", *run.visited[-4:]):
+            phone.goto(base + path)
+            phone.wait_for_load_state("networkidle")
+            phone.wait_for_timeout(600)
+            extra = overflow(phone)
+            if extra > 0:
+                run.problems.append(f"horizontal overflow of {extra} px at 390 px on {path}")
+        run.shot(phone, "p3-phone-editor")
+
+    chain(run, [("phase 3: the import screen shows every source and the Zer0 state; defaults", import_screen),
+                ("phase 3: Brand settings section by section; motion edited and saved", brand_settings),
+                ("phase 3: an image post from the one prompt box", image_post),
+                ("phase 3: Make a video (brand motion)", make_video),
+                ("phase 3: the video editor: live preview, three variants, speed, text, save and render", editor),
+                ("phase 3: an animation from an idea (real LLM), checked, in its editor", animation),
+                ("phase 3: the new screens at 390 px", phone_screens)])
 
 
 def phase2_phone_pass(run: Run, server: Server, phone: Page, ids: dict[str, str]) -> None:
@@ -1207,6 +1348,17 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915
                 run.watch(page, "desktop")
                 ids: dict[str, str] = {}
                 phase2_ran = False
+                if args.journey == "phase3":
+                    print("ui_smoke: phase 3", flush=True)
+                    phone = context.new_page()
+                    phone.set_viewport_size(PHONE)
+                    run.watch(phone, "phone")
+                    try:
+                        phase3_journey(run, server, page, phone)
+                    except Exception as error:  # noqa: BLE001 - reported below; the run fails
+                        run.problems.append(f"THE JOURNEY STOPPED: {str(error)[:800]}")
+                    context.close()
+                    return finish(run, out, server)
                 if args.journey == "quickstart":
                     print("ui_smoke: quick start", flush=True)
                     phone = context.new_page()
@@ -1258,6 +1410,11 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915
                         quickstart_journey(run, server, page, phone)
                     except Exception as error:  # noqa: BLE001 - reported below; the run fails
                         run.problems.append(f"THE QUICK-START JOURNEY STOPPED: {str(error)[:800]}")
+                    print("ui_smoke: phase 3", flush=True)
+                    try:
+                        phase3_journey(run, server, page, phone)
+                    except Exception as error:  # noqa: BLE001 - reported below; the run fails
+                        run.problems.append(f"THE PHASE 3 JOURNEY STOPPED: {str(error)[:800]}")
                 context.close()
             finally:
                 browser.close()

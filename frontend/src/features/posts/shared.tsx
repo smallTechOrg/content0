@@ -3,14 +3,14 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
-import type { Channel, Format, PostStatus, PreflightSummary, RequestFormat } from "../../api/types";
+import type { Channel, CreateFormat, Format, PostStatus, PreflightSummary } from "../../api/types";
 import { useSession } from "../../app/session";
 import type { BadgeTone } from "../../ui";
 import { Badge, Spinner, useToast } from "../../ui";
 
 const CHANNEL_NAMES: Record<Channel, string> = { linkedin: "LinkedIn", x: "X", instagram: "Instagram" };
 export const ALL_CHANNELS: Channel[] = ["linkedin", "x", "instagram"];
-const FORMAT_NAMES: Record<RequestFormat, string> = { auto: "Auto", image: "Image", carousel: "Carousel", video: "Video" };
+const FORMAT_NAMES: Record<CreateFormat, string> = { auto: "Auto", image: "Image", carousel: "Carousel", video: "Video", animation: "Animation" };
 const STATUS_NAMES: Record<PostStatus, string> = {
   draft: "Draft",
   in_review: "In review",
@@ -33,7 +33,7 @@ export function channelName(channel: Channel): string {
   return CHANNEL_NAMES[channel] ?? channel;
 }
 
-export function formatName(format: RequestFormat): string {
+export function formatName(format: CreateFormat): string {
   return FORMAT_NAMES[format] ?? format;
 }
 

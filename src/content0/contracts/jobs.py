@@ -10,6 +10,8 @@ JobKind = Literal[
     "brand_extract", "produce_post", "refine_post", "render_post",
     # Phase 2
     "weekly_batch", "gap_ideas", "repurpose_item", "property_refresh", "learn_notes",
+    # Phase 3
+    "produce_animation",
 ]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 TERMINAL_JOB_STATUSES: tuple[str, ...] = ("succeeded", "failed", "cancelled")

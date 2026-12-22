@@ -20,11 +20,15 @@ FINAL_MAX_SHARE = 0.001          # a hold frame may differ from the still in at 
 FINAL_CHANNEL_TOLERANCE = 8      # ... by more than this much per channel (of 255)
 
 # Runs in the page: pause every animation and put it at time ``t`` (ms).
+# The list is taken once, at the first seek (time 0, when every animation is still current): an animation
+# that has finished and fills only backwards is no longer returned by getAnimations().
 SEEK_JS = """async (t) => {
-  const list = document.getAnimations();
+  if (!window.__c0anims) window.__c0anims = document.getAnimations();
+  const list = window.__c0anims;
   for (const a of list) { a.pause(); a.currentTime = t; }
   await Promise.all(list.map((a) => a.ready.catch(() => null)));
   for (const a of list) { a.currentTime = t; }
+  if (window.__c0tick) window.__c0tick();
   return list.length;
 }"""
 
@@ -83,8 +87,17 @@ def build_timeline(spec: VideoSpec, *, min_ms: int = MIN_TOTAL_MS, max_ms: int =
     return Timeline(scenes=tuple(scenes), total_ms=cursor)
 
 
-def timeline_css(timeline: Timeline) -> str:
-    """The scene timeline, written by code: which scene is visible when."""
+_LEAVE: dict[str, tuple[str, str]] = {     # a scene that leaves: (while shown, when gone)
+    "fade": ("opacity:1", "opacity:0"),
+    "slide": ("opacity:1;transform:none", "opacity:0;transform:translateX(-8%)"),
+    "wipe": ("opacity:1;clip-path:inset(0 0 0 0)", "opacity:1;clip-path:inset(0 0 0 100%)"),
+}
+
+
+def timeline_css(timeline: Timeline, transition: str = "fade") -> str:
+    """The scene timeline, written by code: which scene is visible when, and how it leaves (the brand's
+    scene transition: fade, slide or wipe)."""
+    shown, gone = _LEAVE.get(transition, _LEAVE["fade"])
     total = max(1, timeline.total_ms)
 
     def at(ms: float) -> str:
@@ -102,8 +115,8 @@ def timeline_css(timeline: Timeline) -> str:
         if scene.index == last:
             frames.append("100%{opacity:1}")
         else:
-            frames.append(f"{at(scene.hold_to_ms)}{{opacity:1}}")
-            frames.append(f"{at(scene.end_ms)},100%{{opacity:0}}")
+            frames.append(f"{at(scene.hold_to_ms)}{{{shown}}}")
+            frames.append(f"{at(scene.end_ms)},100%{{{gone}}}")
         name = f"c0-scene-{scene.index}"
         rules.append(f"@keyframes {name}{{{''.join(frames)}}}")
         rules.append(f'.slide[data-scene="{scene.index}"]{{animation:{name} {total}ms linear 0ms 1 both}}')

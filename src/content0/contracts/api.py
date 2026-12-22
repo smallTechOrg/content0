@@ -10,18 +10,18 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, model_validator
 
-from content0.contracts.base import ApiModel, Channel, ErrorInfo, Format, PostStatus, UtcDateTime
+from content0.contracts.base import ApiModel, AssetKind, Channel, ErrorInfo, Format, PostStatus, UtcDateTime
 from content0.contracts.brand import BrandProfile, ProvenanceEntry
 from content0.contracts.design_system import DesignIssue, DesignSystem, FontResolution
 from content0.contracts.jobs import JobStatus, JobView, StepState, UsageView
 from content0.contracts.preflight import PreflightReport, PreflightSummary, RuleResult, SpecViolation
-from content0.contracts.production import Direction, Plan, RefineRequest, RequestFormat
-from content0.contracts.specs import CarouselSpec, SlideSpec, VideoSpec
+from content0.contracts.production import CreateFormat, Direction, Plan, RefineRequest, RequestFormat
+from content0.contracts.specs import AnimationSpec, CarouselSpec, SlideSpec, VideoSpec
 
 Role = Literal["viewer", "editor", "admin"]
 Step = StepState
 RefineBody = RefineRequest
-SpecUnion = SlideSpec | CarouselSpec | VideoSpec
+SpecUnion = SlideSpec | CarouselSpec | VideoSpec | AnimationSpec
 
 __all__ = [
     "Archived", "Asset", "AssetSpecUpdate", "BrandCreate", "BrandDetail", "BrandFont", "BrandLogo",
@@ -402,7 +402,7 @@ class PostCreate(ApiModel):
     brand_id: str
     topic: str = Field(min_length=3, max_length=2000)
     channels: list[Channel] = Field(min_length=1, max_length=3)
-    format: RequestFormat
+    format: CreateFormat
     direction: Direction | None = None
 
     @model_validator(mode="after")
@@ -440,7 +440,7 @@ class VideoInfo(ApiModel):
     poster: FileRef
     duration_ms: int
     fps: int
-    motion_source: Literal["llm", "preset"]
+    motion_source: Literal["llm", "preset", "brand", "animation"]
     notes: list[str]
 
 
@@ -458,7 +458,7 @@ class Rendition(ApiModel):
 
 class Asset(ApiModel):
     id: str
-    kind: Format
+    kind: AssetKind
     option_index: int
     selected: bool
     mode: str

@@ -100,7 +100,7 @@ def _load(ctx: TenantContext, post_id: str) -> tuple[PostState, list[_AssetRow]]
     state = PostState(request=request, post_id=post_id, bundle=bundle, facts=facts, captions=captions,  # type: ignore[arg-type]
                       plan=plan if stored else None, format=post_format, first_generation=False)
     state.mode, _note = resolve_mode(bundle, direction)
-    state.size_keys = resolve_sizes(bundle, channels, direction.sizes)  # type: ignore[arg-type]
+    state.size_keys = resolve_sizes(bundle, channels, direction.sizes, direction.export_sizes)  # type: ignore[arg-type]
     return state, rows
 
 

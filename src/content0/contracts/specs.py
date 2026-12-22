@@ -103,7 +103,9 @@ class Scene(Contract):
 
 
 class Motion(Contract):
-    source: Literal["llm", "preset"] = "preset"
+    # "brand": the brand's motion written by code, chosen on purpose ("Make a video", the editor, P3-B);
+    # "preset": the same motion used because model-written motion did not pass (disclosed)
+    source: Literal["llm", "preset", "brand"] = "preset"
     css: str = ""
     note: str = ""
 
@@ -111,18 +113,44 @@ class Motion(Contract):
 class VideoSpec(Contract):
     scenes: list[Scene] = Field(min_length=1, max_length=5)
     motion: Motion = Motion()
+    # Phase 3 (P3-B): the video editor's controls; None = the brand's motion tokens
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)     # 2.0 plays twice as fast
+    style: Literal["rise", "fade", "wipe", "scale"] | None = None
+    transition: Literal["fade", "slide", "wipe"] | None = None
 
 
-AnySpec = ImageSpec | CarouselSpec | VideoSpec
+class AnimationSpec(Contract):
+    """A custom looping animation from a prompt (Phase 3, P3-B). Code builds the page around it: the brand's
+    ground, fonts and colours as CSS variables, the logo or wordmark and the footer from the anatomy, and a
+    clipped stage inside the margins. The model writes only the stage: its markup, CSS and an optional
+    ``frame(t)`` script, all driven by one clock so that every frame can be rendered exactly."""
+
+    prompt: str = Field(max_length=2000)
+    title: str = Field(default="", max_length=140)
+    html: str = Field(default="", max_length=60_000)
+    css: str = Field(default="", max_length=60_000)
+    js: str = Field(default="", max_length=60_000)
+    loop_ms: int = Field(default=6000, ge=2000, le=12000)
+    footer: str = Field(default="", max_length=160)
+    note: str = Field(default="", max_length=600)
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    attempts: int = 0                   # model calls it took (1 = passed first time)
+    issues: list[str] = []              # what the last check still found (empty = passed)
 
 
-def spec_model_for(kind: str) -> type[SlideSpec] | type[CarouselSpec] | type[VideoSpec]:
-    """The spec model of an asset kind (``image``, ``carousel``, ``video``)."""
-    return {"image": SlideSpec, "carousel": CarouselSpec, "video": VideoSpec}[kind]
+AnySpec = ImageSpec | CarouselSpec | VideoSpec | AnimationSpec
+
+
+def spec_model_for(kind: str) -> type[SlideSpec] | type[CarouselSpec] | type[VideoSpec] | type[AnimationSpec]:
+    """The spec model of an asset kind (``image``, ``carousel``, ``video``, ``animation``)."""
+    return {"image": SlideSpec, "carousel": CarouselSpec, "video": VideoSpec, "animation": AnimationSpec}[kind]
 
 
 def slides_of(spec: AnySpec) -> list[SlideSpec]:
-    """Every slide of a spec, in order: one for an image, the slides, or each scene's slide."""
+    """Every slide of a spec, in order: one for an image, the slides, or each scene's slide. An animation has
+    none (its words live in its own markup and are checked in the browser)."""
+    if isinstance(spec, AnimationSpec):
+        return []
     if isinstance(spec, CarouselSpec):
         return list(spec.slides)
     if isinstance(spec, VideoSpec):

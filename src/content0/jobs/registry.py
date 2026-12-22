@@ -23,6 +23,7 @@ HANDLERS: dict[JobKind, str] = {
     "repurpose_item": "content0.properties.jobs:handle_repurpose_item",           # P2-D
     "gap_ideas": "content0.properties.jobs:handle_gap_ideas",                     # P2-D (A67)
     "learn_notes": "content0.agent.learning.jobs:handle_learn_notes",             # P2-E
+    "produce_animation": "content0.agent.animation:handle_produce_animation",     # P3-B
 }
 
 

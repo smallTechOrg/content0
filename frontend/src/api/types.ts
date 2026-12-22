@@ -10,6 +10,8 @@ export type Role = "viewer" | "editor" | "admin";
 export type Channel = "linkedin" | "x" | "instagram";
 export type Format = "image" | "carousel" | "video";
 export type RequestFormat = "auto" | Format;
+export type CreateFormat = RequestFormat | "animation";
+export type AssetKind = Format | "animation";
 // Phase 2 adds "changes_requested" and "archived"; Phase 4 adds "scheduled" and "published".
 export type PostStatus = "draft" | "in_review" | "changes_requested" | "approved" | "archived";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
@@ -452,6 +454,18 @@ export type Process = {
   design_note: boolean;
 };
 
+export type MotionStyle = "rise" | "fade" | "wipe" | "scale";
+export type MotionEasing = "standard" | "gentle" | "snappy" | "linear";
+export type SceneTransition = "fade" | "slide" | "wipe";
+
+export type MotionTokens = {
+  style: MotionStyle;
+  easing: MotionEasing;
+  stagger_ms: number;
+  transition: SceneTransition;
+  count_up: boolean;
+};
+
 export type DesignSystem = {
   schema_version: 1;
   palette: PaletteColor[];
@@ -470,6 +484,7 @@ export type DesignSystem = {
   copy_rules: CopyRules;
   preflight: PreflightRuleConfig[];
   process: Process;
+  motion: MotionTokens;
 };
 
 export type FontResolution = {
@@ -565,7 +580,7 @@ export type Scene = {
 };
 
 export type Motion = {
-  source: "llm" | "preset";
+  source: "llm" | "preset" | "brand";
   css: string;
   note: string;
 };
@@ -573,9 +588,26 @@ export type Motion = {
 export type VideoSpec = {
   scenes: Scene[];
   motion: Motion;
+  speed: number;
+  style: MotionStyle | null;
+  transition: SceneTransition | null;
 };
 
-export type AnySpec = ImageSpec | CarouselSpec | VideoSpec;
+export type AnimationSpec = {
+  prompt: string;
+  title: string;
+  html: string;
+  css: string;
+  js: string;
+  loop_ms: number;
+  footer: string;
+  note: string;
+  speed: number;
+  attempts: number;
+  issues: string[];
+};
+
+export type AnySpec = ImageSpec | CarouselSpec | VideoSpec | AnimationSpec;
 
 // --- brands -------------------------------------------------------------------------------------------
 
@@ -813,13 +845,14 @@ export type Direction = {
   source?: string;
   basis?: string;
   reference_ids?: string[];
+  export_sizes?: string[];
 };
 
 export type PostCreate = {
   brand_id: string;
   topic: string; // 3-2000 characters
   channels: Channel[]; // 1-3, no duplicates
-  format: RequestFormat;
+  format: CreateFormat;
   direction?: Direction;
 };
 
@@ -851,7 +884,7 @@ export type VideoInfo = {
   poster: FileRef;
   duration_ms: number;
   fps: number;
-  motion_source: "llm" | "preset";
+  motion_source: "llm" | "preset" | "brand" | "animation";
   notes: string[];
 };
 
@@ -869,7 +902,7 @@ export type Rendition = {
 
 export type Asset = {
   id: string;
-  kind: Format;
+  kind: AssetKind;
   option_index: number;
   selected: boolean;
   mode: string;

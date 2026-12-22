@@ -273,7 +273,7 @@ function VersionsTab({ brand }: { brand: BrandDetail }) {
 
 // --- the page: Brand settings ---------------------------------------------------------------------------
 
-type SectionKey = "import" | "voice" | "colours" | "fonts" | "logos" | "layout" | "rules" | "versions" | "notes";
+type SectionKey = "import" | "voice" | "colours" | "fonts" | "logos" | "layout" | "rules" | "motion" | "versions" | "notes";
 const SECTIONS: { key: SectionKey; label: string; hint: string }[] = [
   { key: "import", label: "Import and sources", hint: "Where the brand comes from. Add a Figma file, a document or your website, then refresh." },
   { key: "voice", label: "Voice and profile", hint: "How the brand sounds, who it talks to and what it posts about." },
@@ -282,6 +282,7 @@ const SECTIONS: { key: SectionKey; label: string; hint: string }[] = [
   { key: "logos", label: "Logos", hint: "One logo for light grounds and one for dark grounds." },
   { key: "layout", label: "Layout and sizes", hint: "Image sizes, margins, the parts of an image and the allowed visuals." },
   { key: "rules", label: "Rules and checks", hint: "Rules for the words on an image and the brand checks every image must pass." },
+  { key: "motion", label: "Motion", hint: "How the brand moves in every video. Open a video's editor to see it play." },
   { key: "versions", label: "Versions", hint: "Every save is a version you can look at or restore." },
   { key: "notes", label: "Learned notes", hint: "What the agent learned from approvals and edits." },
 ];
@@ -292,8 +293,9 @@ const DESIGN_ONLY: Partial<Record<SectionKey, DesignSectionKey[]>> = {
   fonts: ["type"],
   layout: ["sizes", "margins", "anatomy", "visuals"],
   rules: ["copy", "checks", "unmapped"],
+  motion: ["motion"],
 };
-const EDITABLE = new Set<SectionKey>(["voice", "colours", "fonts", "layout", "rules"]);
+const EDITABLE = new Set<SectionKey>(["voice", "colours", "fonts", "layout", "rules", "motion"]);
 
 function BrandBody({ brand }: { brand: BrandDetail }) {
   const { can } = useSession();

@@ -393,6 +393,13 @@ def probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
         ("POST", "/api/posts/{post_id}/assets/{asset_id}/check"): [Probe(f"{S}/check", json={"spec": a.spec})],
         ("PUT", "/api/posts/{post_id}/assets/{asset_id}/spec"): [Probe(f"{S}/spec", json={"mode": "light"})],
         ("POST", "/api/posts/{post_id}/assets/{asset_id}/select"): [Probe(f"{S}/select")],
+        # Phase 3 (P3-B): creative video
+        ("POST", "/api/posts/{post_id}/video"): [Probe(f"{P}/video")],
+        ("POST", "/api/posts/{post_id}/animation/variants"): [Probe(f"{P}/animation/variants")],
+        ("POST", "/api/posts/{post_id}/assets/{asset_id}/video/preview"): [Probe(f"{S}/video/preview", json={})],
+        ("POST", "/api/posts/{post_id}/assets/{asset_id}/video/variants"): [Probe(f"{S}/video/variants", json={})],
+        ("PUT", "/api/posts/{post_id}/assets/{asset_id}/video/export-sizes"): [
+            Probe(f"{S}/video/export-sizes", json={"size_keys": ["linkedin_square"]})],
         ("POST", "/api/posts/{post_id}/refine"): [Probe(f"{P}/refine", json={"target": "captions",
                                                                                "instruction": "shorter",
                                                                                "quick": "shorter"})],

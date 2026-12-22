@@ -10,6 +10,7 @@ import LibraryPage from "../features/library";
 import PostPage from "../features/posts";
 import PropertiesPage from "../features/properties";
 import ReviewPage from "../features/review";
+import VideoEditorPage from "../features/video";
 import SetupPage from "../features/setup";
 import { ConnectionsStub, PerformanceStub } from "../features/stubs";
 import { EmptyState, Spinner } from "../ui";
@@ -49,6 +50,7 @@ export const router = createBrowserRouter([
       { path: "brands/:id", element: <BrandPage /> },
       { path: "create", element: <CreatePage /> },
       { path: "posts/:id", element: <PostPage /> },
+      { path: "posts/:id/video", element: <VideoEditorPage /> },
       { path: "library", element: <LibraryPage /> },
       { path: "calendar", element: <CalendarPage /> },
       { path: "review", element: <ReviewPage /> },

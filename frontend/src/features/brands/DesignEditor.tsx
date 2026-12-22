@@ -65,7 +65,7 @@ type Props = {
   only?: DesignSectionKey[];
 };
 
-export type DesignSectionKey = "colours" | "modes" | "type" | "sizes" | "margins" | "anatomy" | "visuals" | "copy" | "checks" | "unmapped";
+export type DesignSectionKey = "colours" | "modes" | "type" | "sizes" | "margins" | "anatomy" | "visuals" | "copy" | "checks" | "unmapped" | "motion";
 
 type SectionProps = { design: DesignSystem; change: (fn: (copy: DesignSystem) => void) => void; disabled: boolean };
 
@@ -125,6 +125,11 @@ export function DesignEditor({ draft, onChange, disabled = false, sourceTitle, f
       <Section title="Brand checks" hint="What every image is checked for before it can be approved." chip={chip("preflight", "process")} testId="design-section-checks">
         <Checks {...shared} />
       </Section>
+      ) : null}
+      {show("motion") ? (
+        <Section title="Motion" hint="How the brand moves in every video: how parts arrive, the easing, the stagger between items, the change between scenes." chip={chip("motion")} testId="design-section-motion">
+          <MotionSection {...shared} />
+        </Section>
       ) : null}
       {show("unmapped") ? (
       <Section title="Could not be expressed" hint="Guidance in your sources that the design system has no field for. Keep it in mind when reviewing posts.">
@@ -1082,5 +1087,59 @@ export function DesignIssues({ issues, pending, error, onRetry, draft }: IssuesP
         </details>
       ) : null}
     </section>
+  );
+}
+
+// --- motion (Phase 3, P3-B) ---------------------------------------------------------------------------
+
+const MOTION_STYLES = [["rise", "Rise into place"], ["fade", "Fade in"], ["wipe", "Wipe in"], ["scale", "Scale up"]] as const;
+const MOTION_EASINGS = [["standard", "Standard"], ["gentle", "Gentle"], ["snappy", "Snappy"], ["linear", "Linear"]] as const;
+const MOTION_TRANSITIONS = [["fade", "Fade"], ["slide", "Slide"], ["wipe", "Wipe"]] as const;
+
+function MotionSection({ design, change, disabled }: SectionProps) {
+  const motion = design.motion ?? { style: "rise", easing: "standard", stagger_ms: 110, transition: "fade", count_up: true };
+  const set = (patch: Partial<typeof motion>) => change((copy) => {
+    copy.motion = { ...motion, ...patch };
+  });
+  return (
+    <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <Mini label="How parts arrive">
+        {(id) => (
+          <Select id={id} data-testid="motion-style" value={motion.style} disabled={disabled} onChange={(event) => set({ style: event.target.value as typeof motion.style })}>
+            {MOTION_STYLES.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Mini>
+      <Mini label="Easing">
+        {(id) => (
+          <Select id={id} data-testid="motion-easing" value={motion.easing} disabled={disabled} onChange={(event) => set({ easing: event.target.value as typeof motion.easing })}>
+            {MOTION_EASINGS.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Mini>
+      <Mini label="Between scenes">
+        {(id) => (
+          <Select id={id} data-testid="motion-transition" value={motion.transition} disabled={disabled} onChange={(event) => set({ transition: event.target.value as typeof motion.transition })}>
+            {MOTION_TRANSITIONS.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Mini>
+      <Mini label={`Stagger between items: ${motion.stagger_ms} ms`}>
+        {(id) => <input id={id} type="range" min={40} max={300} step={10} value={motion.stagger_ms} disabled={disabled} data-testid="motion-stagger" className="w-full" onChange={(event) => set({ stagger_ms: Number(event.target.value) })} />}
+      </Mini>
+      <Check label="Numbers count up to their value" checked={motion.count_up} disabled={disabled} testId="motion-count-up" onChange={(count_up) => set({ count_up })} />
+    </div>
   );
 }
