@@ -102,6 +102,8 @@ def _store_items(ctx: TenantContext, property_id: str, page: list[PagePost], now
         prop = session.get(Property, property_id)
         existing = {_norm(item.url): item for item in session.scalars(
             select(PropertyItem).where(PropertyItem.property_id == prop.id))}
+        own = {_norm(url) for url in session.scalars(select(Publication.url).where(
+            Publication.status == "published", Publication.url.is_not(None)))}
         last = {}
         if existing:
             for metric in session.scalars(select(ItemMetric).where(
@@ -115,7 +117,8 @@ def _store_items(ctx: TenantContext, property_id: str, page: list[PagePost], now
             if item is None:
                 item = PropertyItem(property_id=prop.id, brand_id=prop.brand_id, url=post.url,
                                     title=history.title_of(text)[:300], published_at=post.published_at,
-                                    origin="service", text=text[:MAX_ITEM_CHARS],
+                                    origin="publication" if _norm(post.url) in own else "service",
+                                    text=text[:MAX_ITEM_CHARS],
                                     content_hash=content_hash(post.url, text), topics=topics_of(text), pillar=None,
                                     format=FORMATS.get(post.media_type or ""), metrics={**values,
                                                                                         "read_at": now.isoformat()})

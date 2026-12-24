@@ -48,7 +48,10 @@ REAL_SCREEN = ", ".join(f"[data-testid={name}]" for name in ("stub-page", "quick
 def server() -> Iterator[Server]:
     if not (Path(REPO_ROOT) / "frontend" / "dist" / "index.html").is_file():
         pytest.fail("frontend/dist is missing: run `ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run build`")
-    with running_server() as running:
+    # A Zernio key in .env would connect the publisher (and must never be used by a test): blank it (whitespace,
+    # since an empty value is ignored) and point the base at a port nobody answers on.
+    no_zernio = {"CONTENT0_ZERNIO_API_KEY": " ", "CONTENT0_ZERNIO_API_BASE": "http://127.0.0.1:9/api/v1"}
+    with running_server(no_zernio) as running:
         yield running
 
 

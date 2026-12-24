@@ -15,6 +15,7 @@ import type { TabItem } from "../../ui";
 import { linkButtonClass, Loading } from "../posts/shared";
 import { uploadPost } from "../upload/api";
 import { DueToday } from "../publish/DueToday";
+import { useUpcoming } from "../publish/posting";
 import { calendarKeys, useCalendarSettings, useSlots, useThemes } from "./api";
 import { BacklogPanel } from "./BacklogPanel";
 import { BatchPanel } from "./BatchPanel";
@@ -80,6 +81,9 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
   const slots = useSlots(brandId, from, to, retry.running);
   const themes = useThemes(brandId);
   const items = slots.data?.items ?? [];
+  // scheduled publications (A229): the API counts whole UTC days, so ask one day wider on each side
+  const upcomingQuery = useUpcoming(addDays(from, -1), addDays(to, 2));
+  const upcoming = (upcomingQuery.data ?? []).filter((item) => item.brand_id === brandId);
 
   const assign = useMutation({
     mutationFn: ({ slotId, ideaId }: { slotId: string; ideaId: string }) => api.patch<CalendarSlot>(`/calendar/slots/${encodeURIComponent(slotId)}`, { idea_id: ideaId } satisfies SlotUpdate),
@@ -159,8 +163,10 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
                 fileDroppable={editor}
                 onDropFiles={(slot, files) => dropUpload.mutate({ slot, files })}
                 uploadingId={dropUpload.isPending ? (dropUpload.variables?.slot.id ?? null) : null}
+                upcoming={upcoming}
+                timeZone={timezone}
               />
-              {items.length === 0 ? (
+              {items.length === 0 && upcoming.length === 0 ? (
                 <p className="mt-3 text-sm text-slate-600" data-testid="calendar-no-slots">
                   Nothing is planned for these dates. {admin ? "Choose “Plan next week” and the agent proposes posts, or set your posting days under Posting schedule." : "An admin sets the posting schedule."}
                 </p>

@@ -10,6 +10,7 @@ import { keys } from "../../app/query";
 import { useBrands, useSession } from "../../app/session";
 import { Badge, Button, ErrorNote, Select, TextInput, useToast } from "../../ui";
 import { channelName, Loading } from "../posts/shared";
+import { PostingServiceCard } from "./PostingService";
 
 type Row = { key: "google" | "figma"; name: string; usedFor: string };
 
@@ -124,9 +125,11 @@ function AccountRow({ brandId, account, publisherOn }: { brandId: string; accoun
   const [pageUrl, setPageUrl] = useState(account.page_url);
   const [mode, setMode] = useState<PostingMode>(account.mode);
   const channel: Channel = account.channel;
-  // Today the publisher posts to LinkedIn pages only.
-  const publisherHere = publisherOn && channel === "linkedin";
-  const publisherNote = publisherHere ? "" : publisherOn ? " (LinkedIn only)" : " (not connected)";
+  // Through Zernio: a channel posts through the publisher once its account is picked (Posting service above).
+  // Without Zernio, the LinkedIn page publisher posts to LinkedIn pages only.
+  const viaService = Boolean(account.account_id);
+  const publisherHere = viaService || (publisherOn && channel === "linkedin");
+  const publisherNote = publisherHere ? "" : publisherOn ? " (pick its account under Posting service)" : " (not connected)";
   const save = useMutation({
     mutationFn: (body: ChannelAccountUpdate) => api.put<ChannelAccount[]>(`/brands/${encodeURIComponent(brandId)}/channel-accounts/${channel}`, body),
     onSuccess: (accounts) => {
@@ -138,7 +141,10 @@ function AccountRow({ brandId, account, publisherOn }: { brandId: string; accoun
   const error = save.error ? describeError(save.error) : null;
   return (
     <li data-testid={`conn-account-${channel}`} className="grid min-w-0 gap-2 px-4 py-4">
-      <p className="text-sm font-medium text-slate-900">{channelName(channel)}</p>
+      <p className="min-w-0 break-words text-sm font-medium text-slate-900">
+        {channelName(channel)}
+        {viaService ? <span className="font-normal text-slate-600"> · through Zernio{account.account_name ? ` (${account.account_name})` : ""}</span> : null}
+      </p>
       <div className="grid min-w-0 gap-2 sm:grid-cols-3">
         <label className="grid min-w-0 gap-1 text-xs font-medium text-slate-700">
           Handle
@@ -233,6 +239,7 @@ export default function ConnectionsPage() {
             Publisher: none connected. Post from the ready-to-post pack on any approved post.
           </p>
         ) : null}
+        <PostingServiceCard />
         <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
           {PUBLISHING_ROWS.map((row) => (
             <PublishingRowView key={row.key} row={row} state={session?.connections[row.key]} />

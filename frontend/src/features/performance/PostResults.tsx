@@ -11,7 +11,7 @@ import { Button, TextInput, useToast } from "../../ui";
 import { channelName, Section } from "../posts/shared";
 import { hasPack, localTime, useRefreshPublishing } from "../publish/api";
 
-export const METRIC_FIELDS = ["impressions", "reactions", "comments", "shares", "clicks", "saves"] as const;
+export const METRIC_FIELDS = ["impressions", "reactions", "comments", "shares", "clicks", "saves", "follows"] as const;
 export type MetricField = (typeof METRIC_FIELDS)[number];
 
 export const METRIC_LABELS: Record<MetricField, string> = {
@@ -21,6 +21,7 @@ export const METRIC_LABELS: Record<MetricField, string> = {
   shares: "Shares",
   clicks: "Link clicks",
   saves: "Saves",
+  follows: "Follows",
 };
 
 const ORIGINS: Record<MetricOrigin, string> = { typed: "typed in", csv: "from a CSV", source: "from the metrics source" };
@@ -37,7 +38,7 @@ function initial(latest: MetricSnapshot | null): Values {
 }
 
 function LatestLine({ channel, latest }: { channel: ChannelMetrics["channel"]; latest: MetricSnapshot }) {
-  const parts = METRIC_FIELDS.filter((field) => latest[field] !== null).map((field) => `${METRIC_LABELS[field]} ${latest[field]?.toLocaleString()}`);
+  const parts = METRIC_FIELDS.filter((field) => latest[field] !== null && latest[field] !== undefined).map((field) => `${METRIC_LABELS[field]} ${latest[field]?.toLocaleString()}`);
   return (
     <p data-testid={`metrics-latest-${channel}`} className="break-words text-sm text-slate-700">
       <span className="font-medium">Latest: </span>

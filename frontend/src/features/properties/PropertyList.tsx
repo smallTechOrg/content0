@@ -28,6 +28,16 @@ function PropertyRow({ property, selected, onSelect, onDeleted }: RowProps) {
     mutationFn: () => propertyApi.read(property.id),
     onSuccess: (started) => setStartedJob(started.job_id),
   });
+  const readService = useMutation({
+    mutationFn: () => propertyApi.readService(property.id),
+    onSuccess: (result) => {
+      toast.show(`${property.name} read from Zernio: ${result.imported} new, ${result.updated} updated`, "success");
+      void client.invalidateQueries({ queryKey: propertyKeys.list(property.brand_id) });
+      void client.invalidateQueries({ queryKey: propertyKeys.itemsAll(property.id) });
+      void client.invalidateQueries({ queryKey: propertyKeys.coverage(property.brand_id) });
+    },
+  });
+  const fromService = isSocial(property.kind) && Boolean(property.service_account);
   const remove = useMutation({
     mutationFn: () => propertyApi.remove(property.id),
     onSuccess: () => {
@@ -82,7 +92,11 @@ function PropertyRow({ property, selected, onSelect, onDeleted }: RowProps) {
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-slate-600">
             <PropertyStatusBadge status={property.status} />
             <Badge data-testid="property-item-count">{property.item_count === 1 ? "1 item" : `${property.item_count} items`}</Badge>
-            {isSocial(property.kind) ? (
+            {fromService ? (
+              <span data-testid="property-service-account" className="min-w-0 break-words">
+                Read from Zernio ({property.service_account})
+              </span>
+            ) : isSocial(property.kind) ? (
               <span>History is imported, not read.</span>
             ) : (
               <span data-testid="property-last-read">{property.last_read_at ? `Last read ${formatWhen(property.last_read_at)}` : "Never read"}</span>
@@ -93,6 +107,11 @@ function PropertyRow({ property, selected, onSelect, onDeleted }: RowProps) {
           {!isSocial(property.kind) && can("editor") ? (
             <Button size="sm" variant="secondary" loading={read.isPending || Boolean(jobId)} onClick={() => read.mutate()} data-testid="property-read">
               Read now
+            </Button>
+          ) : null}
+          {fromService && can("editor") ? (
+            <Button size="sm" variant="secondary" loading={readService.isPending} onClick={() => readService.mutate()} data-testid="property-read-service">
+              Read from Zernio
             </Button>
           ) : null}
           {can("admin") ? (
@@ -109,6 +128,7 @@ function PropertyRow({ property, selected, onSelect, onDeleted }: RowProps) {
         </div>
       ) : null}
       {read.isError ? <ErrorNote error={read.error} testId="property-read-error" /> : null}
+      {readService.isError ? <ErrorNote error={readService.error} testId="property-read-service-error" /> : null}
       {remove.isError ? <ErrorNote error={remove.error} /> : null}
       {jobId ? (
         <JobPanel

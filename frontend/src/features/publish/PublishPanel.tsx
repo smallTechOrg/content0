@@ -1,8 +1,12 @@
-// Post it (phase 4): per channel, where the post stands, and the one thing to do next: paste the live link once it
-// is posted. When the tenant's LinkedIn page is connected through Zer0, the LinkedIn row can also publish now, after
-// an inline confirm that shows exactly what goes (caption and files). Scheduling is secondary and tucked below.
+// Post it (phase 4; A222-A229): per channel, where the post stands, and the one thing to do next.
+// - Channels the brand posts through Zernio (an account picked on Connections) get "Publish now" and "Schedule";
+//   each asks first, showing exactly what goes where: the account, the caption and the files (and the time). A
+//   post handed to Zernio goes out at its time even if content0 is down; it can be cancelled or moved.
+// - With the dormant LinkedIn page publisher (A221) instead, the LinkedIn row can publish now the same way.
+// - Every other channel keeps the ready-to-post pack: post it yourself, then paste the live link.
 // Mounted at the top of the ready-to-post pack.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { FormEvent } from "react";
 import { useState } from "react";
 
 import { api, describeError } from "../../api/client";
@@ -23,8 +27,9 @@ import { keys } from "../../app/query";
 import { useSession } from "../../app/session";
 import { Badge, Button, ErrorNote, TextInput, useToast } from "../../ui";
 import { channelName, Loading } from "../posts/shared";
-import { defaultScheduleValue, localTime, publicationLabel, publicationTone, usePublishing, useRefreshPublishing } from "./api";
+import { defaultScheduleValue, localTime, publicationLabel, publicationTone, toLocalInput, usePublishing, useRefreshPublishing } from "./api";
 import type { ShownPublication } from "./api";
+import { usePostingState } from "./posting";
 
 const BY_HAND = "Post it yourself: copy the caption, download the files, post, then paste the live link here.";
 
@@ -32,14 +37,17 @@ function InlineError({ error, testId }: { error: unknown; testId: string }) {
   if (!error) return null;
   const { message, hint } = describeError(error);
   return (
-    <p role="alert" data-testid={testId} className="text-sm text-rose-700">
+    <p role="alert" data-testid={testId} className="break-words text-sm text-rose-700">
       {message}
       {hint ? ` ${hint}` : ""}
     </p>
   );
 }
 
-/** What the LinkedIn page publisher can do for this row; absent for other channels and when there is no publisher. */
+/** Where each Zernio channel goes: the picked account's name, per channel. Empty without Zernio. */
+type Targets = Partial<Record<Channel, string>>;
+
+/** What the LinkedIn page publisher (A221) can do for this row; absent for other channels and when there is none. */
 type Direct = {
   /** Publish now is offered (connected, post approved or scheduled). */
   canPublish: boolean;
@@ -50,7 +58,7 @@ type Direct = {
   post: PostDetail;
 };
 
-/** The files that go with the post, in plain words; pictures as thumbnails. */
+/** The files that go with the post, in plain words and by name; pictures as thumbnails. */
 function ConfirmFiles({ pack }: { pack: ChannelPack }) {
   const document = pack.files.find((item) => item.role === "document");
   const slides = pack.files.filter((item) => item.role === "slide").length;
@@ -76,23 +84,72 @@ function ConfirmFiles({ pack }: { pack: ChannelPack }) {
     );
   else if (gif) body = <p>Animated GIF</p>;
   else body = <p>No files: the caption only.</p>;
+  const sent = document ? [document] : video ? [video] : images.length > 0 ? images : gif ? [gif] : [];
   return (
-    <div data-testid="publish-confirm-files" className="min-w-0 text-sm text-slate-800">
+    <div data-testid="publish-confirm-files" className="grid min-w-0 gap-1 text-sm text-slate-800">
       {body}
+      {sent.length > 0 ? (
+        <p data-testid="publish-confirm-filenames" className="min-w-0 break-all text-xs text-slate-600">
+          Files: {sent.map((item) => item.name).join(", ")}
+        </p>
+      ) : null}
     </div>
   );
 }
 
-function PublishNow({ post, onDone }: { post: PostDetail; onDone: (state: PublishingState) => void }) {
-  const [open, setOpen] = useState(false);
-  const packQuery = useQuery({
+function usePack(post: PostDetail, enabled: boolean) {
+  return useQuery({
     queryKey: keys.postPack(post.id, post.revision, post.status),
     queryFn: () => api.get<PostPack>(`/posts/${post.id}/pack`),
-    enabled: open,
+    enabled,
   });
-  const pack = packQuery.data?.channels.find((item) => item.channel === "linkedin");
+}
+
+/** Per channel: where it goes, the exact caption and the files. Channels without Zernio are posted by hand. */
+function WhatGoes({ post, channels, targets }: { post: PostDetail; channels: Channel[]; targets: Targets }) {
+  const packQuery = usePack(post, true);
+  if (packQuery.isPending) return <Loading label="Loading what will be posted…" />;
+  if (packQuery.error || !packQuery.data) return <ErrorNote error={packQuery.error} onRetry={() => void packQuery.refetch()} testId="publish-confirm-error" />;
+  return (
+    <div className="grid min-w-0 gap-3">
+      {channels.map((channel) => {
+        const pack = packQuery.data.channels.find((item) => item.channel === channel);
+        const account = targets[channel];
+        return (
+          <div key={channel} data-testid={`confirm-channel-${channel}`} className="grid min-w-0 gap-2">
+            <p className="break-words text-sm font-medium text-slate-900">
+              {channelName(channel)}:{" "}
+              {account !== undefined ? (
+                <span data-testid={`confirm-account-${channel}`}>posted to {account} through Zernio</span>
+              ) : (
+                <span className="font-normal text-slate-700">you post it yourself from the pack</span>
+              )}
+            </p>
+            {account !== undefined ? (
+              pack ? (
+                <>
+                  <p data-testid="publish-confirm-text" className="whitespace-pre-wrap break-words rounded-md bg-white p-3 text-sm text-slate-900">
+                    {pack.caption}
+                  </p>
+                  <ConfirmFiles pack={pack} />
+                </>
+              ) : (
+                <p className="text-sm text-slate-700">This post has no {channelName(channel)} caption in its pack, so it cannot be posted from here.</p>
+              )
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Publish one channel now: through Zernio (``account`` set) or the LinkedIn page publisher. */
+function PublishNow({ post, channel, account, onDone }: { post: PostDetail; channel: Channel; account: string | undefined; onDone: (state: PublishingState) => void }) {
+  const [open, setOpen] = useState(false);
+  const viaService = account !== undefined;
   const go = useMutation({
-    mutationFn: () => api.post<PublishingState>(`/posts/${encodeURIComponent(post.id)}/publications/linkedin/publish`),
+    mutationFn: () => api.post<PublishingState>(`/posts/${encodeURIComponent(post.id)}/publications/${channel}/publish`),
     onSuccess: (state) => {
       setOpen(false);
       onDone(state);
@@ -102,37 +159,24 @@ function PublishNow({ post, onDone }: { post: PostDetail; onDone: (state: Publis
   if (!open) {
     return (
       <div>
-        <Button size="sm" data-testid="publish-now-linkedin" onClick={() => setOpen(true)}>
-          Publish to LinkedIn page
+        <Button size="sm" data-testid={`publish-now-${channel}`} onClick={() => setOpen(true)}>
+          {viaService ? "Publish now" : "Publish to LinkedIn page"}
         </Button>
       </div>
     );
   }
   return (
     <div data-testid="publish-confirm" className="grid min-w-0 gap-3 rounded-md border border-indigo-200 bg-indigo-50/40 p-3">
-      <p className="text-sm font-semibold text-slate-900">This goes to the LinkedIn page:</p>
-      {packQuery.isPending ? (
-        <Loading label="Loading what will be posted…" />
-      ) : packQuery.error ? (
-        <ErrorNote error={packQuery.error} onRetry={() => void packQuery.refetch()} testId="publish-confirm-error" />
-      ) : !pack ? (
-        <p className="text-sm text-slate-700">This post has no LinkedIn caption in its pack, so it cannot be published from here.</p>
-      ) : (
-        <>
-          <p data-testid="publish-confirm-text" className="whitespace-pre-wrap break-words rounded-md bg-white p-3 text-sm text-slate-900">
-            {pack.caption}
-          </p>
-          <ConfirmFiles pack={pack} />
-        </>
-      )}
+      <p className="text-sm font-semibold text-slate-900">{viaService ? "This goes out now:" : "This goes to the LinkedIn page:"}</p>
+      <WhatGoes post={post} channels={[channel]} targets={{ [channel]: viaService ? account : "the LinkedIn page" }} />
       {go.isPending ? (
         <p role="status" data-testid="publish-posting" className="text-sm text-slate-700">
-          Posting to LinkedIn…
+          Posting to {channelName(channel)}…
         </p>
       ) : null}
-      <InlineError error={go.error} testId="publish-now-error-linkedin" />
+      <InlineError error={go.error} testId={`publish-now-error-${channel}`} />
       <div className="flex flex-wrap gap-2">
-        <Button data-testid="publish-confirm-go" disabled={!pack} loading={go.isPending} onClick={() => go.mutate()}>
+        <Button data-testid="publish-confirm-go" loading={go.isPending} onClick={() => go.mutate()}>
           Publish now
         </Button>
         <Button variant="secondary" data-testid="publish-confirm-cancel" disabled={go.isPending} onClick={() => setOpen(false)}>
@@ -143,9 +187,85 @@ function PublishNow({ post, onDone }: { post: PostDetail; onDone: (state: Publis
   );
 }
 
-type RowProps = { postId: string; channel: Channel; publication: Publication | undefined; canEdit: boolean; direct?: Direct };
+/** A publication Zernio holds: when it goes out, cancel it or move it. */
+function HandedOver({ postId, publication }: { postId: string; publication: Publication }) {
+  const toast = useToast();
+  const refresh = useRefreshPublishing();
+  const [moving, setMoving] = useState(false);
+  const [at, setAt] = useState(() => toLocalInput(publication.scheduled_at ? new Date(publication.scheduled_at) : new Date()));
+  const path = `/posts/${encodeURIComponent(postId)}/schedule`;
+  const cancel = useMutation({
+    mutationFn: () => api.delete<PublishingState>(path),
+    onSuccess: () => {
+      toast.show("Schedule cancelled at Zernio", "success");
+      refresh(postId);
+    },
+  });
+  const move = useMutation({
+    mutationFn: (body: ScheduleRequest) => api.put<PublishingState>(path, body),
+    onSuccess: () => {
+      setMoving(false);
+      toast.show("Rescheduled with Zernio", "success");
+      refresh(postId);
+    },
+  });
+  const date = new Date(at);
+  const valid = at !== "" && !Number.isNaN(date.getTime());
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (valid) move.mutate({ at: date.toISOString(), channels: [publication.channel] });
+  };
+  return (
+    <div data-testid="publication-handed-over" className="grid min-w-0 gap-2 rounded-md border border-indigo-200 bg-indigo-50/40 p-2 text-sm text-slate-800">
+      <p className="break-words">
+        {publication.status === "publishing"
+          ? "Zernio is posting it now."
+          : `Scheduled with Zernio for ${localTime(publication.scheduled_at)} — goes out even if content0 is down.`}
+      </p>
+      {publication.status === "scheduled" ? (
+        moving ? (
+          <form onSubmit={submit} className="grid min-w-0 gap-2">
+            <label className="grid min-w-0 gap-1">
+              New time (your local time)
+              <TextInput type="datetime-local" data-testid="handed-over-at" value={at} onChange={(event) => setAt(event.target.value)} className="sm:max-w-xs" />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm" data-testid="handed-over-save" disabled={!valid} loading={move.isPending}>
+                Move to this time
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setMoving(false)}>
+                Keep the time
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" data-testid="handed-over-reschedule" onClick={() => setMoving(true)}>
+              Reschedule
+            </Button>
+            <Button size="sm" variant="secondary" data-testid="handed-over-cancel" loading={cancel.isPending} onClick={() => cancel.mutate()}>
+              Cancel schedule
+            </Button>
+          </div>
+        )
+      ) : null}
+      <InlineError error={cancel.error ?? move.error} testId="handed-over-error" />
+    </div>
+  );
+}
 
-function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps) {
+type RowProps = {
+  post: PostDetail;
+  channel: Channel;
+  publication: Publication | undefined;
+  canEdit: boolean;
+  direct?: Direct;
+  /** The account this channel posts to through Zernio; undefined when it does not. */
+  account?: string;
+};
+
+function ChannelRow({ post, channel, publication, canEdit, direct, account }: RowProps) {
+  const postId = post.id;
   const toast = useToast();
   const refresh = useRefreshPublishing();
   const [url, setUrl] = useState("");
@@ -179,14 +299,22 @@ function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps)
     const now = state.publications.find((item) => item.channel === channel);
     if (now?.status === "published") toast.show(`Published on ${channelName(channel)}`, "success");
     else if (now?.status === "failed") toast.show("Posting did not go through", "error");
+    else toast.show(`Handed to Zernio for ${channelName(channel)}`, "success");
     refresh(postId);
   };
-  const offerNow = Boolean(direct?.canPublish) && canEdit && status !== "failed" && status !== "publishing";
+  const viaService = account !== undefined;
+  const handedOver = Boolean(publication?.handed_over) && (status === "scheduled" || status === "publishing");
+  const postReady = post.status === "approved" || post.status === "scheduled";
+  const settled = status === "failed" || status === "publishing" || handedOver;
+  const offerNow = canEdit && !settled && (viaService ? postReady : Boolean(direct?.canPublish));
 
   return (
-    <li data-testid={`publish-row-${channel}`} data-status={status} className="grid min-w-0 gap-2 rounded-md border border-slate-200 p-3">
+    <li data-testid={`publish-row-${channel}`} data-status={status} data-service={viaService ? "zernio" : "none"} className="grid min-w-0 gap-2 rounded-md border border-slate-200 p-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-slate-900">{channelName(channel)}</span>
+        <span className="min-w-0 break-words text-sm font-semibold text-slate-900">
+          {channelName(channel)}
+          {viaService ? <span className="font-normal text-slate-600"> · through Zernio to {account}</span> : null}
+        </span>
         <Badge tone={publicationTone(status)} data-testid={`publish-status-${channel}`} data-status={status}>
           {publicationLabel(status, publication?.scheduled_at)}
         </Badge>
@@ -206,7 +334,7 @@ function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps)
             </a>
           ) : null}
           {publication?.published_at ? <span className="text-xs text-slate-500">{localTime(publication.published_at)}</span> : null}
-          {canEdit ? (
+          {canEdit && !publication?.service ? (
             <Button size="sm" variant="ghost" data-testid={`publish-undo-${channel}`} loading={undo.isPending} onClick={() => undo.mutate()}>
               Undo
             </Button>
@@ -215,6 +343,7 @@ function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps)
         </div>
       ) : (
         <>
+          {handedOver && publication ? <HandedOver postId={postId} publication={publication} /> : null}
           {direct?.autoAt && status === "scheduled" ? (
             <p data-testid="publish-auto-linkedin" className="text-sm text-slate-700">
               Posts to the LinkedIn page automatically at {localTime(direct.autoAt)}
@@ -230,14 +359,16 @@ function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps)
               ) : null}
             </p>
           ) : null}
-          {offerNow && direct ? <PublishNow post={direct.post} onDone={published} /> : null}
+          {offerNow ? <PublishNow post={post} channel={channel} account={account} onDone={published} /> : null}
           {status === "failed" ? (
             <div className="grid min-w-0 gap-2 rounded-md border border-rose-200 bg-rose-50 p-2 text-sm text-rose-900">
-              <p className="break-words">{publication?.error?.message ?? "Posting did not go through."}</p>
+              <p className="break-words" data-testid={`publish-failed-${channel}`}>
+                {publication?.error?.message ?? "Posting did not go through."}
+              </p>
               {canEdit ? (
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="secondary" data-testid={`publish-retry-${channel}`} loading={retry.isPending} onClick={() => retry.mutate()}>
-                    Retry
+                    Try again
                   </Button>
                   <Button size="sm" variant="secondary" data-testid={`publish-by-hand-${channel}`} loading={byHand.isPending} onClick={() => byHand.mutate()}>
                     Post by hand instead
@@ -247,7 +378,7 @@ function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps)
               <InlineError error={retry.error ?? byHand.error} testId={`publish-failed-error-${channel}`} />
             </div>
           ) : null}
-          {canEdit ? (
+          {canEdit && !handedOver ? (
             <form
               className="flex min-w-0 flex-col gap-2 sm:flex-row"
               onSubmit={(event) => {
@@ -260,13 +391,13 @@ function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps)
                 inputMode="url"
                 autoComplete="off"
                 aria-label={`Live link on ${channelName(channel)}`}
-                placeholder="Paste the live link"
+                placeholder={viaService ? "Posted it yourself? Paste the live link" : "Paste the live link"}
                 data-testid={`publish-url-${channel}`}
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
                 className="sm:flex-1"
               />
-              <Button type="submit" data-testid={`publish-mark-${channel}`} disabled={!value} loading={mark.isPending} className="shrink-0">
+              <Button type="submit" variant={viaService ? "secondary" : "primary"} data-testid={`publish-mark-${channel}`} disabled={!value} loading={mark.isPending} className="shrink-0">
                 Mark as published
               </Button>
             </form>
@@ -278,17 +409,19 @@ function ChannelRow({ postId, channel, publication, canEdit, direct }: RowProps)
   );
 }
 
-function ScheduleControl({ state, canEdit }: { state: PublishingState; canEdit: boolean }) {
+function ScheduleControl({ post, state, canEdit, targets }: { post: PostDetail; state: PublishingState; canEdit: boolean; targets: Targets }) {
   const toast = useToast();
   const refresh = useRefreshPublishing();
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [at, setAt] = useState(() => defaultScheduleValue(state.suggested_at));
   const path = `/posts/${encodeURIComponent(state.post_id)}/schedule`;
   const save = useMutation({
     mutationFn: (body: ScheduleRequest) => api.put<PublishingState>(path, body),
-    onSuccess: () => {
+    onSuccess: (next) => {
       setOpen(false);
-      toast.show("Scheduled", "success");
+      setConfirming(false);
+      toast.show(next.publications.some((item) => item.handed_over) ? "Scheduled with Zernio" : "Scheduled", "success");
       refresh(state.post_id);
     },
   });
@@ -302,6 +435,7 @@ function ScheduleControl({ state, canEdit }: { state: PublishingState; canEdit: 
 
   const pending = state.publications.filter((item) => item.status !== "published" && item.status !== "cancelled");
   if (state.post_status === "published" || (state.publications.length > 0 && pending.length === 0)) return null;
+  if (pending.some((item) => item.handed_over)) return null; // each row says when and offers cancel / reschedule
   const scheduledAt = pending.find((item) => item.status === "scheduled" && item.scheduled_at)?.scheduled_at ?? null;
 
   if (scheduledAt) {
@@ -329,12 +463,37 @@ function ScheduleControl({ state, canEdit }: { state: PublishingState; canEdit: 
   }
   const date = new Date(at);
   const valid = at !== "" && !Number.isNaN(date.getTime());
+  const channels: Channel[] = [...post.channels];
+  const viaService = channels.some((channel) => targets[channel] !== undefined);
+
+  if (confirming && valid) {
+    return (
+      <div data-testid="schedule-confirm" className="grid min-w-0 gap-3 rounded-md border border-indigo-200 bg-indigo-50/40 p-3">
+        <p className="break-words text-sm font-semibold text-slate-900" data-testid="schedule-confirm-when">
+          This goes out on {date.toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" })}:
+        </p>
+        <WhatGoes post={post} channels={channels} targets={targets} />
+        <p className="text-xs text-slate-600">Zernio holds it from now on, so it goes out even if content0 is down. You can cancel or move it until 2 minutes before.</p>
+        <InlineError error={save.error} testId="publish-schedule-error" />
+        <div className="flex flex-wrap gap-2">
+          <Button data-testid="schedule-confirm-go" loading={save.isPending} onClick={() => save.mutate({ at: date.toISOString() })}>
+            Schedule
+          </Button>
+          <Button variant="secondary" data-testid="schedule-confirm-cancel" disabled={save.isPending} onClick={() => setConfirming(false)}>
+            Back
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <form
       className="grid min-w-0 gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid) save.mutate({ at: date.toISOString() });
+        if (!valid) return;
+        if (viaService) setConfirming(true);
+        else save.mutate({ at: date.toISOString() });
       }}
     >
       <label className="grid min-w-0 gap-1 text-sm text-slate-800">
@@ -343,7 +502,7 @@ function ScheduleControl({ state, canEdit }: { state: PublishingState; canEdit: 
       </label>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" variant="secondary" data-testid="publish-schedule-save" disabled={!valid} loading={save.isPending}>
-          Save time
+          {viaService ? "Next: check what goes" : "Save time"}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
           Cancel
@@ -354,7 +513,7 @@ function ScheduleControl({ state, canEdit }: { state: PublishingState; canEdit: 
   );
 }
 
-/** The brand's channel accounts (any member may read them); used for the LinkedIn posting mode. */
+/** The brand's channel accounts (any member may read them): posting modes and the picked Zernio accounts. */
 function useChannelAccounts(brandId: string, enabled: boolean) {
   return useQuery({
     queryKey: keys.channelAccounts(brandId),
@@ -401,8 +560,10 @@ export function PublishPanel({ post }: { post: PostDetail }) {
   const isAdmin = can("admin");
   const query = usePublishing(post.id, true);
   const state = query.data;
-  const linkedinPublisher = Boolean(state?.publisher_channels?.includes("linkedin"));
-  const accounts = useChannelAccounts(post.brand_id, linkedinPublisher);
+  const posting = usePostingState(post.brand_id);
+  const zernio = posting.data?.state === "connected" && (state?.publisher_channels.length ?? 0) > 0;
+  const linkedinPublisher = !zernio && Boolean(state?.publisher_channels?.includes("linkedin"));
+  const accounts = useChannelAccounts(post.brand_id, linkedinPublisher || zernio);
 
   if (query.isPending) return <Loading label="Loading where this post stands…" />;
   if (query.error || !state) return <ErrorNote error={query.error} onRetry={() => void query.refetch()} testId="publish-error" />;
@@ -423,27 +584,38 @@ export function PublishPanel({ post }: { post: PostDetail }) {
         post,
       }
     : undefined;
+  const targets: Targets = {};
+  if (zernio) {
+    for (const channel of state.publisher_channels) {
+      const name = accounts.data?.find((item) => item.channel === channel)?.account_name;
+      targets[channel] = name || "the connected account";
+    }
+  }
+  const serviceNames = channels.filter((channel) => targets[channel] !== undefined).map(channelName);
   const showToggle =
     linkedinLive && isAdmin && channels.includes("linkedin") && state.post_status !== "published" && linkedinPub?.status !== "published";
 
   return (
     <div data-testid="publish-panel" className="grid min-w-0 gap-3">
-      <p data-testid="publish-publisher-state" data-state={state.publisher.state} className="rounded-md bg-slate-50 p-3 text-sm text-slate-700">
-        {linkedinLive
-          ? "Publish to the LinkedIn page from here, or post it yourself and paste the live link."
-          : connected
-            ? "The publisher posts it for you at the scheduled time. You can still post it yourself and paste the live link here."
-            : BY_HAND}
+      <p data-testid="publish-publisher-state" data-state={state.publisher.state} data-service={zernio ? "zernio" : "none"} className="break-words rounded-md bg-slate-50 p-3 text-sm text-slate-700">
+        {zernio
+          ? `Publish now or schedule ${serviceNames.join(", ")} through Zernio.${serviceNames.length < channels.length ? " Post the other channels yourself from the pack and paste the live link." : ""}`
+          : linkedinLive
+            ? "Publish to the LinkedIn page from here, or post it yourself and paste the live link."
+            : connected
+              ? "The publisher posts it for you at the scheduled time. You can still post it yourself and paste the live link here."
+              : BY_HAND}
       </p>
       <ul className="grid min-w-0 gap-2">
         {channels.map((channel) => (
           <ChannelRow
             key={channel}
-            postId={post.id}
+            post={post}
             channel={channel}
             publication={byChannel.get(channel)}
             canEdit={canEdit}
             direct={channel === "linkedin" ? direct : undefined}
+            account={targets[channel]}
           />
         ))}
       </ul>
@@ -456,7 +628,7 @@ export function PublishPanel({ post }: { post: PostDetail }) {
           ))}
         </ul>
       ) : null}
-      <ScheduleControl key={state.suggested_at ?? ""} state={state} canEdit={canEdit} />
+      <ScheduleControl key={state.suggested_at ?? ""} post={post} state={state} canEdit={canEdit} targets={targets} />
       {showToggle ? <AutoToggle postId={post.id} brandId={post.brand_id} account={linkedinAccount} /> : null}
     </div>
   );

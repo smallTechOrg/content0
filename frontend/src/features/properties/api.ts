@@ -20,6 +20,7 @@ import type {
   PropertyItem,
   RepurposeCandidate,
   RepurposeRequest,
+  ServiceReadResult,
 } from "../../api/types";
 
 const enc = encodeURIComponent;
@@ -40,6 +41,8 @@ export const propertyApi = {
   create: (body: PropertyCreate) => api.post<Property>("/properties", body),
   remove: (propertyId: string) => api.delete<{ deleted: boolean }>(`/properties/${enc(propertyId)}`),
   read: (propertyId: string) => api.post<JobStarted>(`/properties/${enc(propertyId)}/read`),
+  /** A227: the page's posts and numbers from the posting service (Zernio). */
+  readService: (propertyId: string) => api.post<ServiceReadResult>(`/properties/${enc(propertyId)}/read-service`),
   readLinkedin: (propertyId: string) => api.post<ImportResult>(`/properties/${enc(propertyId)}/read-linkedin`),
   history: (propertyId: string, body: HistoryImport) => api.post<ImportResult>(`/properties/${enc(propertyId)}/history`, body),
   items: (propertyId: string, q: string, offset: number) =>

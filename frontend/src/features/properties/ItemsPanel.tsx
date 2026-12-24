@@ -21,6 +21,7 @@ const ORIGIN_NAMES: Record<PropertyItem["origin"], string> = {
   csv: "From a CSV",
   publication: "Published through content0",
   export: "From a LinkedIn export",
+  service: "from Zernio",
 };
 
 // Order and names of the numbers a LinkedIn page export carries; ctr and engagement_rate are 0..1.

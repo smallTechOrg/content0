@@ -15,6 +15,12 @@ so it never touches real data, and drives the installed Chrome through:
   stub) -> library and its status filter -> a carousel (slides, PDF) -> a video (duration, GIF) -> the five
   stub pages -> every visited page again at 390 px.
 
+``--journey zernio`` posts through the posting service against the fake Zernio (``tests/fakes/fake_zernio.py``,
+served on its own port; the real zernio.com is never called and no LLM is needed): paste the key -> pick the
+LinkedIn page -> upload and approve a post -> schedule it with the confirm step -> it is handed to Zernio and on
+the Calendar -> the fake publishes it and fires a signed webhook -> the post shows the live link -> Properties:
+"Read from Zernio" lists the page's posts with their numbers.
+
 ``--journey quickstart`` drives the quick start instead: pasted text -> "Build my brand" -> the review screen ->
 Save -> an image post; then "Start with defaults". ``--journey all`` runs phase1, phase2 and then quickstart.
 
@@ -46,7 +52,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
 
-from scripts.boot_check import Server, running_server  # noqa: E402
+from scripts.boot_check import Server, free_port, running_server, stop  # noqa: E402
 
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "smalltech"
 GUIDELINES = FIXTURES / "guidelines.md"
@@ -73,7 +79,7 @@ PASTED = ("Company facts. We run a yearly survey called State of AI. The 2026 ed
 # Phase 4 replaced the last stub (Performance).
 
 # Phase 2
-JOURNEYS = ("phase1", "phase2", "quickstart", "phase3", "phase4", "all")
+JOURNEYS = ("phase1", "phase2", "quickstart", "phase3", "phase4", "zernio", "all")
 ZONE = "Europe/Berlin"              # the browser's zone; "Use my time zone" takes it
 CADENCE = [("linkedin", 1, "09:00"), ("linkedin", 3, "09:00"), *[("x", day, "12:30") for day in range(7)]]
 THEME = "Pilots that reach production"
@@ -1559,14 +1565,268 @@ def phase4_journey(run: Run, server: Server, page: Page, phone: Page, tag: str) 
     return report
 
 
+# --- A222-A229: posting through Zernio (the fake) ------------------------------------------------------------------
+
+# A deployment key in .env must never serve a journey (and the real zernio.com is never called): a blank key
+# (whitespace: an empty value would be ignored and .env used) and a base nobody answers on.
+NO_ZERNIO = {"CONTENT0_ZERNIO_API_KEY": " ", "CONTENT0_ZERNIO_API_BASE": "http://127.0.0.1:9/api/v1"}
+ZERNIO_KEY = "zk_test_key"
+ZERNIO_SECRET = "e2e-webhook-secret-not-real"
+ZERNIO_PAGE = "Acme Robotics"
+ZERNIO_PERSONAL = "Ada Founder"
+ZERNIO_CAPTION = "Robots in small warehouses: 3 lessons from our first year. #Warehouses"
+ZERNIO_TITLE = "Robots in small warehouses"
+
+
+def post_json(url: str, body: dict[str, Any]) -> Any:
+    request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - loopback only
+        return json.load(response)
+
+
+def start_fake_zernio() -> tuple[Any, int]:
+    """``python -m tests.fakes.fake_zernio`` on a free port; waits until it answers."""
+    import subprocess
+
+    port = free_port()
+    process = subprocess.Popen(["uv", "run", "python", "-m", "tests.fakes.fake_zernio", "--port", str(port)],  # noqa: S603, S607
+                               cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                               start_new_session=True)
+    deadline = time.time() + 60
+    while True:
+        if process.poll() is not None:
+            raise RuntimeError(f"the fake Zernio exited with code {process.returncode}")
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/_fake/requests", timeout=2):  # noqa: S310
+                return process, port
+        except OSError:
+            if time.time() > deadline:
+                stop(process)
+                raise RuntimeError("the fake Zernio did not start in 60 s") from None
+            time.sleep(0.3)
+
+
+def zernio_journey(run: Run, server: Server, page: Page, phone: Page, fake_port: int, tag: str) -> None:  # noqa: PLR0915
+    base = server.base_url
+    fake = f"http://127.0.0.1:{fake_port}"
+    t = page.get_by_test_id
+    ids: dict[str, str] = {}
+    SCREENS.mkdir(parents=True, exist_ok=True)
+    count = {"n": 0}
+
+    def shoot(name: str, path: str | None = None, phone_check: Callable[[], None] | None = None) -> None:
+        count["n"] += 1
+        stem = f"zernio-{tag}-{count['n']:02d}-{name}"
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(SCREENS / f"{stem}-1280.png"), full_page=True)
+        target = path or page.url.replace(base, "")
+        phone.goto(base + target)
+        phone.reload()                                  # a goto that only changes the #hash does not load the page
+        phone.wait_for_load_state("networkidle")
+        if phone_check:
+            phone_check()
+        phone.wait_for_timeout(500)
+        phone.screenshot(path=str(SCREENS / f"{stem}-390.png"), full_page=True)
+        if overflow(phone) > 0:
+            run.problems.append(f"[phone] {target}: horizontal overflow {overflow(phone)} px")
+        run.visited.append(target)
+
+    def brand() -> None:
+        page.goto(base + "/setup")
+        expect(t("quickstart")).to_be_visible()
+        t("quickstart-name").fill("Acme Robotics")
+        t("quickstart-defaults").click()
+        page.wait_for_url(re.compile(r"/brands/br_"), timeout=30_000)
+        ids["brand"] = page.url.rstrip("/").rsplit("/", 1)[1]
+
+    def connect_key() -> None:
+        page.goto(base + "/connections")
+        card = t("conn-posting")
+        expect(card).to_have_attribute("data-state", "not_connected")
+        expect(t("publisher-line")).to_be_visible()
+        t("conn-posting-key").fill("zk_wrong_key_123")
+        t("conn-posting-connect").click()
+        expect(t("conn-posting-error")).to_be_visible()             # the 422's message, in place
+        # the browser logs that expected 422 as a console error: it is the point of this check, not a problem
+        run.problems[:] = [item for item in run.problems
+                           if not ("status of 422" in item and "/api/posting-service" in item)]
+        t("conn-posting-key").fill(ZERNIO_KEY)
+        t("conn-posting-connect").click()
+        expect(card).to_have_attribute("data-state", "connected")
+        expect(t("conn-posting-status")).to_have_text(f"Zernio connected · key …{ZERNIO_KEY[-4:]}")
+        expect(t("conn-publisher")).to_have_attribute("data-state", "connected")
+        expect(t("publisher-line")).to_have_count(0)
+        expect(t("conn-posting-webhook")).to_contain_text("/hooks/zernio/")
+
+    def pick_page() -> None:
+        row = t("conn-posting-channel-linkedin")
+        expect(row).to_have_attribute("data-state", "not_connected")
+        select = t("conn-posting-account-linkedin")
+        personal = select.locator("option", has_text=ZERNIO_PERSONAL)
+        expect(personal).to_have_count(1)
+        assert personal.is_disabled(), "the personal LinkedIn profile must not be selectable"
+        expect(t("conn-posting-note-linkedin")).to_contain_text("personal profile")
+        option = select.locator("option", has_text=ZERNIO_PAGE)
+        select.select_option(option.get_attribute("value"))
+        t("conn-posting-use-linkedin").click()
+        expect(row).to_have_attribute("data-state", "connected", timeout=20_000)
+        expect(row).to_contain_text(ZERNIO_PAGE)
+        expect(t("conn-posting-channel-x")).to_have_attribute("data-state", "not_connected")
+        expect(t("conn-posting-connect-x")).to_have_text("Connect X")
+        shoot("connections", "/connections")
+
+    def approved_post() -> None:
+        from PIL import Image
+
+        made = SCREENS / f"zernio-{tag}-upload-input.png"
+        Image.new("RGB", (1080, 1350), (27, 42, 65)).save(made)
+        page.goto(base + "/upload")
+        t("upload-files").set_input_files(str(made))
+        t("upload-caption").fill(ZERNIO_CAPTION)
+        if t("upload-title").count() and t("upload-title").is_visible():
+            t("upload-title").fill(ZERNIO_TITLE)
+        t("upload-submit").click()
+        page.wait_for_url(re.compile(r"/posts/po_"), timeout=60_000)
+        ids["post"] = page.url.rstrip("/").rsplit("/", 1)[1].split("#")[0]
+        if t("post-approve").count() == 0:
+            t("post-submit").click()
+            expect(t("post-approve")).to_be_visible(timeout=20_000)
+        t("post-approve").click()
+        expect(t("post-status")).to_have_attribute("data-status", "approved", timeout=20_000)
+
+    def schedule() -> None:
+        expect(t("publish-publisher-state")).to_have_attribute("data-service", "zernio", timeout=20_000)
+        expect(t("publish-row-linkedin")).to_have_attribute("data-service", "zernio")
+        expect(t("publish-now-linkedin")).to_be_visible()
+        t("publish-schedule").click()
+        tomorrow = (dt.datetime.now() + dt.timedelta(days=1)).replace(hour=9, minute=0)
+        t("publish-schedule-at").fill(tomorrow.strftime("%Y-%m-%dT%H:%M"))
+        t("publish-schedule-save").click()
+        confirm = t("schedule-confirm")
+        expect(confirm).to_be_visible()
+        expect(confirm.get_by_test_id("confirm-account-linkedin")).to_contain_text(ZERNIO_PAGE)
+        expect(confirm.get_by_test_id("publish-confirm-text")).to_contain_text("3 lessons from our first year")
+        expect(confirm.get_by_test_id("publish-confirm-filenames")).to_contain_text(".png")
+        expect(confirm.get_by_test_id("schedule-confirm-when")).to_contain_text("9:00")
+        shoot("schedule-confirm", None)
+        confirm.get_by_test_id("schedule-confirm-go").click()
+        handed = t("publication-handed-over")
+        expect(handed).to_be_visible(timeout=30_000)
+        expect(handed).to_contain_text("Scheduled with Zernio for")
+        expect(handed).to_contain_text("goes out even if content0 is down")
+        state = api(server, f"/api/posts/{ids['post']}/publishing")
+        linkedin = next(item for item in state["publications"] if item["channel"] == "linkedin")
+        assert linkedin["handed_over"] and linkedin["service"] == "zernio", linkedin
+        ids["publication"] = linkedin["id"]
+        posts = json.load(urllib.request.urlopen(f"{fake}/_fake/requests", timeout=10))["posts"]  # noqa: S310
+        assert any(item["status"] == "scheduled" for item in posts), "the fake Zernio holds no scheduled post"
+        shoot("post-handed-over", f"/posts/{ids['post']}#pack",
+              lambda: expect(phone.get_by_test_id("publication-handed-over")).to_be_visible(timeout=20_000))
+
+    def calendar() -> None:
+        page.goto(base + "/calendar?view=month")
+        chip = t(f"calendar-upcoming-{ids['publication']}")
+        try:
+            expect(chip).to_be_visible(timeout=8_000)
+        except AssertionError:
+            t("calendar-next").click()                            # tomorrow is in the next month
+            expect(chip).to_be_visible()
+        expect(chip).to_have_attribute("data-handed-over", "true")
+        expect(chip).to_have_attribute("href", f"/posts/{ids['post']}")
+        shoot("calendar", None)
+
+    def publish_due() -> None:
+        hook = api(server, f"/api/posting-service?brand_id={ids['brand']}")["webhook_url"]
+        assert hook and "/hooks/zernio/" in hook, hook
+        result = post_json(f"{fake}/_fake/publish-due", {"ahead_days": 2, "hook_url": hook, "secret": ZERNIO_SECRET})
+        assert result["published"], f"the fake published nothing: {result}"
+        assert all(200 <= status < 300 for status in result["webhook_status"]), result
+        page.goto(base + f"/posts/{ids['post']}#pack")
+        expect(t("publish-status-linkedin")).to_have_attribute("data-status", "published", timeout=20_000)
+        link = t("publish-link-linkedin")
+        expect(link).to_have_attribute("href", re.compile(r"^https://www\.linkedin\.com/feed/update/urn:li:share:"))
+        shoot("post-published", f"/posts/{ids['post']}#pack")
+
+    def properties() -> None:
+        page.goto(base + "/properties")
+        rows = page.locator("[data-testid=property-row][data-kind=linkedin]")
+        if rows.count() == 0:
+            t("property-add").click()
+            t("property-kind").select_option("linkedin")
+            t("property-url").fill("https://www.linkedin.com/company/acme-robotics/")
+            t("property-save").click()
+            expect(rows).to_have_count(1, timeout=20_000)
+        row = rows.first
+        row.get_by_test_id("property-open").click()
+        button = row.get_by_test_id("property-read-service")
+        expect(button).to_be_visible()
+        button.click()
+        expect(t("toast").filter(has_text="new,").last).to_be_visible(timeout=30_000)
+        items = t("item-list").get_by_test_id("item-row")
+        expect(items).to_have_count(4, timeout=20_000)              # the page's 3 posts and the one content0 made
+        expect(t("item-list")).to_contain_text("Robots that sort parcels")
+        expect(t("item-list")).to_contain_text("We are hiring two field engineers")
+        expect(t("item-list")).to_contain_text("Five lessons from a year")
+        expect(t("item-list").get_by_test_id("item-metrics").first).to_contain_text("impressions")
+        expect(t("item-list")).to_contain_text("from Zernio")
+        shoot("properties", page.url.replace(base, ""))
+
+    chain(run, [(f"zernio ({tag}): a brand from defaults", brand),
+                (f"zernio ({tag}): Connections: a bad key is refused, zk_test_key connects", connect_key),
+                (f"zernio ({tag}): pick Acme Robotics for LinkedIn; the personal profile is not selectable", pick_page),
+                (f"zernio ({tag}): upload and approve a LinkedIn post", approved_post),
+                (f"zernio ({tag}): schedule for tomorrow with the confirm step; handed to Zernio", schedule),
+                (f"zernio ({tag}): the Calendar shows it, marked Zernio", calendar),
+                (f"zernio ({tag}): Zernio publishes it; the signed webhook marks it published", publish_due),
+                (f"zernio ({tag}): Properties: Read from Zernio lists the page's posts with numbers", properties)])
+
+
+def run_zernio(out: Path, tag: str) -> int:
+    run = Run(out)
+    expect.set_options(timeout=15_000)
+    print(f"ui_smoke: journey zernio; screenshots in {SCREENS} and {out}", flush=True)
+    fake_process, fake_port = start_fake_zernio()
+    try:
+        env = {**NO_ZERNIO, "CONTENT0_LOG_LEVEL": "INFO", "CONTENT0_PUBLISHER": "zernio",
+               "CONTENT0_PERFORMANCE_SOURCE": "zernio",
+               "CONTENT0_ZERNIO_API_BASE": f"http://127.0.0.1:{fake_port}/api/v1",
+               "CONTENT0_ZERNIO_WEBHOOK_SECRET": ZERNIO_SECRET}
+        with running_server(env) as server:
+            print(f"ui_smoke: server on {server.base_url}; fake Zernio on {fake_port}", flush=True)
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel="chrome", headless=True)
+                try:
+                    context = browser.new_context(viewport=DESKTOP, timezone_id=ZONE)
+                    page = context.new_page()
+                    run.watch(page, "desktop")
+                    phone = context.new_page()
+                    phone.set_viewport_size(PHONE)
+                    run.watch(phone, "phone")
+                    try:
+                        zernio_journey(run, server, page, phone, fake_port, tag)
+                    except Exception as error:  # noqa: BLE001 - reported below; the run fails
+                        run.problems.append(f"THE JOURNEY STOPPED: {str(error)[:800]}")
+                    context.close()
+                finally:
+                    browser.close()
+            calls = json.load(urllib.request.urlopen(f"http://127.0.0.1:{fake_port}/_fake/requests",  # noqa: S310
+                                                     timeout=10))["requests"]
+            print(f"ui_smoke: the fake Zernio saw {len(calls)} requests", flush=True)
+            return finish(run, out, server)
+    finally:
+        stop(fake_process)
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="The browser journeys with the real LLM.")
     parser.add_argument("out", nargs="?", help="screenshot directory (a temporary one by default)")
     parser.add_argument("--journey", choices=JOURNEYS, default="phase1",
                         help="phase1 (the default), phase2 (sets up its own brand first), quickstart (the quick "
                              "start and Start with defaults, on brands of their own), phase3, phase4 (the founder's "
-                             "week, counted) or all (every one in that order)")
-    parser.add_argument("--tag", default="after", help="phase4: screenshot tag in data/screens (before, after)")
+                             "week, counted), zernio (posting through the fake Zernio) or all (every one but "
+                             "zernio, in order)")
+    parser.add_argument("--tag", default="after", help="phase4, zernio: screenshot tag in data/screens (before, after)")
     return parser.parse_args(argv)
 
 
@@ -1579,10 +1839,12 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915
     if not (REPO_ROOT / "frontend" / "dist" / "index.html").is_file():
         print("ui_smoke: frontend/dist is missing; run `ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run build`")
         return 2
+    if args.journey == "zernio":                    # no LLM; its own fake Zernio and server settings
+        return run_zernio(out, args.tag)
     run = Run(out)
     expect.set_options(timeout=15_000)
     print(f"ui_smoke: journey {args.journey}; screenshots in {out}", flush=True)
-    with running_server({"CONTENT0_LOG_LEVEL": "INFO"}) as server:
+    with running_server({**NO_ZERNIO, "CONTENT0_LOG_LEVEL": "INFO"}) as server:
         session = api(server, "/api/session")
         if not session["llm_configured"]:
             print("ui_smoke: CONTENT0_LLM_BASE_URL, CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL must be set in .env")

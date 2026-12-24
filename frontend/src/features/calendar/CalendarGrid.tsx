@@ -2,8 +2,9 @@
 // the month view keeps seven narrow columns and shows each slot as a small chip.
 import type { DragEvent } from "react";
 import { useState } from "react";
+import { Link } from "react-router";
 
-import type { CalendarSlot, Theme } from "../../api/types";
+import type { CalendarSlot, Theme, UpcomingItem } from "../../api/types";
 import { channelName } from "../posts/shared";
 import { cellClass, dayLabel, IDEA_DRAG_TYPE, shownLabel, shownStatus, WEEKDAYS } from "./model";
 
@@ -108,6 +109,41 @@ function SlotCell({ slot, compact, droppable, onOpen, onDropIdea, fileDroppable,
   );
 }
 
+/** "YYYY-MM-DD" and "HH:MM" of an instant in the calendar's time zone. */
+export function zonedParts(iso: string, timeZone: string): { date: string; time: string } {
+  const at = new Date(iso);
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
+    const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+    return { date: `${get("year")}-${get("month")}-${get("day")}`, time: `${get("hour")}:${get("minute")}` };
+  } catch {
+    return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+  }
+}
+
+/** A scheduled publication on its day (A229): channel · title · time, linking to the post; "Zernio" when handed over. */
+function UpcomingChip({ item, timeZone, compact }: { item: UpcomingItem; timeZone: string; compact: boolean }) {
+  const { time } = zonedParts(item.scheduled_at, timeZone);
+  const label = `${channelName(item.channel)} · ${item.title} · ${time}${item.handed_over ? " · Zernio" : ""}`;
+  return (
+    <Link
+      to={`/posts/${item.post_id}`}
+      data-testid={`calendar-upcoming-${item.publication_id}`}
+      data-handed-over={item.handed_over ? "true" : "false"}
+      title={label}
+      aria-label={`Scheduled: ${label}`}
+      className="block min-w-0 rounded border border-indigo-200 bg-indigo-50 px-1 py-0.5 text-[11px] text-indigo-900 hover:ring-2 hover:ring-indigo-300"
+    >
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="shrink-0 font-semibold">{CHANNEL_SHORT[item.channel]}</span>
+        <span className={`${compact ? "hidden lg:inline" : "inline"} min-w-0 truncate`}>{item.title}</span>
+        <span className={`${compact ? "hidden sm:inline" : "inline"} shrink-0`}>{time}</span>
+        {item.handed_over ? <span className={`${compact ? "hidden md:inline" : "inline"} shrink-0 rounded bg-indigo-600 px-1 text-[10px] font-semibold text-white`}>Zernio</span> : null}
+      </span>
+    </Link>
+  );
+}
+
 /** The themes that touch a week, as bands spanning their days (columns 1-7). */
 function ThemeBands({ week, themes, className = "" }: { week: string[]; themes: Theme[]; className?: string }) {
   const first = week[0] ?? "";
@@ -151,9 +187,19 @@ type GridProps = {
   fileDroppable: boolean;
   onDropFiles: (slot: CalendarSlot, files: File[]) => void;
   uploadingId: string | null;
+  /** Scheduled publications of the range and the calendar's time zone (A229). */
+  upcoming?: UpcomingItem[];
+  timeZone?: string;
 };
 
-export function CalendarGrid({ view, days, month, today, slots, themes, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId }: GridProps) {
+export function CalendarGrid({ view, days, month, today, slots, themes, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId, upcoming = [], timeZone = "UTC" }: GridProps) {
+  const upcomingByDay = new Map<string, UpcomingItem[]>();
+  for (const item of upcoming) {
+    const { date } = zonedParts(item.scheduled_at, timeZone);
+    const list = upcomingByDay.get(date) ?? [];
+    list.push(item);
+    upcomingByDay.set(date, list);
+  }
   const byDay = new Map<string, CalendarSlot[]>();
   for (const slot of slots) {
     const list = byDay.get(slot.local_date) ?? [];
@@ -186,9 +232,12 @@ export function CalendarGrid({ view, days, month, today, slots, themes, droppabl
                   </p>
                 ) : null}
                 <div className="mt-1.5 grid min-w-0 gap-1">
-                  {list.length === 0 ? <p className="text-xs text-slate-400">No slot</p> : null}
+                  {list.length === 0 && !upcomingByDay.has(day) ? <p className="text-xs text-slate-400">No slot</p> : null}
                   {list.map((slot) => (
                     <SlotCell key={slot.id} slot={slot} compact={false} droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} />
+                  ))}
+                  {(upcomingByDay.get(day) ?? []).map((item) => (
+                    <UpcomingChip key={item.publication_id} item={item} timeZone={timeZone} compact={false} />
                   ))}
                 </div>
               </li>
@@ -228,6 +277,9 @@ export function CalendarGrid({ view, days, month, today, slots, themes, droppabl
                     <div className="mt-0.5 grid min-w-0 gap-0.5">
                       {list.map((slot) => (
                         <SlotCell key={slot.id} slot={slot} compact droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} />
+                      ))}
+                      {(upcomingByDay.get(day) ?? []).map((item) => (
+                        <UpcomingChip key={item.publication_id} item={item} timeZone={timeZone} compact />
                       ))}
                     </div>
                   </div>
