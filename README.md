@@ -404,8 +404,42 @@ image. The first go-live steps are in `spec/roadmap.md` › Phase 3 › "Go live
 | `migrations/` | Alembic migrations (`0001` creates every Phase 1 table, `0002` the Phase 2 tables) |
 | `frontend/` | React + TypeScript + Vite + Tailwind web app, built to `frontend/dist` and served by the API process |
 | `tests/` | `unit/`, `integration/`, `live/`, `e2e/ui_smoke.py`, `fakes/` (the fake LLM and renderer), `fixtures/`, `support/` (the oracle) |
-| `scripts/` | `boot_check.py`, `contact_sheet.py` |
+| `scripts/` | `boot_check.py`, `contact_sheet.py`, `zernio_live_check.py` |
 | `spec/` | The specification: the source of truth |
 
 The bundled fonts in `src/content0/fonts/bundled/` are under the SIL Open Font License 1.1; each family's
 `OFL.txt` is next to its files and `manifest.json` records where each file came from.
+
+## Posting through Zernio
+
+The decisions are A222-A229 in `spec/vision.md`; the real API is described in `spec/integrations/zernio.md`.
+
+- **Connect.** Go to Connections › Posting service and paste the Zernio API key (admin only). content0 checks the
+  key, keeps it encrypted and afterwards shows only its last 4 characters. A brand may use its own key. Then, per
+  brand, "Connect LinkedIn page / X / Instagram" opens Zernio's own connect screen; the person connecting LinkedIn
+  must be a page admin. After that, pick the account for each channel. A LinkedIn personal profile cannot be picked.
+  Each channel shows one of: not connected, connected, needs reconnecting, error.
+- **Publish.** An approved post offers "Publish now" and "Schedule", each with a confirm step listing what goes
+  where. A scheduled post is handed to Zernio at once, so it goes out even if content0 is down. It shows on the
+  Calendar and can be rescheduled or cancelled, but not within 2 minutes of its time. The ready-to-post pack stays
+  the fallback.
+- **Never twice.** Each hand-off carries the publication's key as `Idempotency-Key` and `externalId`. After a
+  timeout, content0 looks the post up by that key before it tries again.
+- **Webhook.** Zernio calls `POST /hooks/zernio/{tenant}/{connection_id}`, signed with HMAC-SHA256 of the body in
+  `X-Zernio-Signature`. content0 registers it itself when `CONTENT0_PUBLIC_URL` is https. Otherwise, add the address
+  shown on Connections in Zernio by hand. The tick polls as the fallback.
+- **Read.** "Read from Zernio" on a LinkedIn, X or Instagram property, and the daily tick, bring in every post on the
+  page as "already said", with numbers kept as history. The MCP tool `publish_post` publishes now or schedules.
+- **Settings.** `CONTENT0_PUBLISHER=zernio` is the default (`none` turns it off).
+  - `CONTENT0_ZERNIO_API_KEY` is a deployment-wide key, kept in the secret store and never in the repo. It is used
+    when a tenant has pasted none.
+  - `CONTENT0_ZERNIO_WEBHOOK_SECRET` is optional.
+  - `CONTENT0_ZERNIO_API_BASE` is pointed at the fake in tests.
+  - `CONTENT0_AYRSHARE_API_KEY` is a placeholder: no Ayrshare provider is built.
+- **Live check** (run by hand, once):
+  1. `uv run python scripts/zernio_live_check.py --list` (read-only).
+  2. `uv run python scripts/zernio_live_check.py --i-understand --account <page account id>`. This schedules one
+     test post 48 hours ahead, reads it back, deletes it, then reads the page's posts and numbers.
+- **Going live.** Create the Zernio account. Become an admin of the LinkedIn page. Connect the page in Zernio. Put
+  the key in the secret store as `CONTENT0_ZERNIO_API_KEY`, or paste it on Connections. Run the live check. Pick the
+  page on Connections.
