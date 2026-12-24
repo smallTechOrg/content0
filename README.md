@@ -5,7 +5,8 @@ All commands run from the repo root.
 content0 is the content operations agent of the Zer0 stack. A tenant sets up a brand from its own documents
 and website, and gets posts for LinkedIn, X and Instagram (single image, carousel or short motion video) whose
 graphics are rendered from the brand's own design system and checked against it. A content head directs,
-reviews and approves; approved posts are posted by hand from a ready-to-post pack.
+reviews and approves; approved posts go out through the posting service Zernio (LinkedIn company page, X,
+Instagram), or by hand from a ready-to-post pack when no service is connected.
 
 The product and the build plan are in `spec/` (`vision.md`, `roadmap.md`, `architecture.md`).
 
@@ -24,7 +25,7 @@ this table is Phase 1's.
 | Ready-to-post pack of an approved post: caption, hashtags and files per channel, one-click copy, file and archive downloads | Google Doc and Figma sources: accepted, shown as "Needs a Zer0 connection" with what to do instead |
 | Library with filters; phone width without horizontal scroll | Zer0 sign-in, MCP, publishing through a publisher, deployment (phases 3 to 5) |
 
-content0 posts nothing to any network: you post from the pack.
+content0 posts through Zernio once a key is set (see Phase 4 below); without one you post from the pack.
 
 The single-tenant prototype that was here before is gone (`app/` and `legacy/` are deleted). Its database
 `data/content0.db` is left behind untouched: nothing opens, migrates or deletes it, the settings refuse to use
@@ -190,10 +191,13 @@ CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic downgra
 - **Your page's LinkedIn history.** On Properties, "Import LinkedIn page export" takes the file from your page's
   Analytics → Content → Export (XLS, XLSX or CSV). Each post becomes something the page already said, with its
   numbers; importing again updates the same posts.
-- **Posting is from the pack.** content0 posts nothing itself today. A LinkedIn page publisher through LinkedIn's
-  API was built and is switched off (the API route was dropped, A221; `CONTENT0_PUBLISHER=linkedin` would turn it on,
-  with Zer0's LinkedIn lending also switched on). "No publisher is connected" is the normal state; browser
-  automation (SMA-187) is the future route behind the same `Publisher` interface.
+- **Posting through Zernio (SMA-253, A222).** LinkedIn company pages, X and Instagram are posted and read through
+  the posting service Zernio (formerly Late) behind the one `Publisher` interface: one OAuth connection per page;
+  text, images, PDF document carousels and video; schedule, edit, delete; webhooks; every page post read with its
+  numbers through `PerformanceSource`. Key: `CONTENT0_ZERNIO_API_KEY` (deployment-wide) or the tenant's own key,
+  stored encrypted. Ayrshare is the fallback provider (`CONTENT0_AYRSHARE_API_KEY` is a placeholder). Without a key
+  "No publisher is connected" and the pack is the way to post; the pack stays the fallback when a hand-off fails.
+  The LinkedIn API publisher stays in the code, switched off (A221). scraper0 (SMA-187) is not the posting route.
 - The founder's journey, counted: `uv run python tests/e2e/ui_smoke.py --journey phase4 --tag after` (screens and
   `p4-after-effort.json` in `data/screens/`).
 

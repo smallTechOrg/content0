@@ -44,14 +44,18 @@ medium business or enterprise where a content head oversees a team's production 
 - **Topic sources:** the brand's strategy and past posts; company activity through Zer0's agents; ideas people add;
   all curated by the content head.
 - **Workflow:** draft → review → final approval → scheduled → published.
-- **Publishing (decided 2026-12-20):** no per-network API integrations (LinkedIn's company-page API is review-gated,
-  X's API is paid, and separate integrations break when platforms change). Two modes only:
-  1. a **ready-to-post pack** for every approved post (caption, hashtags, assets to download, one-click copy, "mark as
-     published" with the live URL), available from day one;
-  2. one **publisher interface** that a browser-automation tool will implement later (Linear SMA-187, local browser
-     automation in scraper0, separate work). content0 hands it the approved pack and receives the result. Build the
-     interface and a stand-in for tests; "no publisher connected" is a clean state.
-- **Performance** has the same dependency: manual entry now, the same automation tool later, behind one interface.
+- **Publishing (updated 2026-12-24, SMA-253):** no per-network API integrations of our own (the LinkedIn Community
+  Management API route was dropped, A221). Two modes:
+  1. through the posting service **Zernio** (formerly Late) behind the one `Publisher` interface: one OAuth connection
+     per page; text, images, PDF document carousels and video; schedule, edit, delete; webhooks for the result.
+     Ayrshare is the fallback provider behind the same interface;
+  2. the **ready-to-post pack** for every approved post (caption, hashtags, assets to download, one-click copy, "mark
+     as published" with the live URL): the state with no service connected, and the fallback whenever a hand-off fails.
+  Settings: `CONTENT0_ZERNIO_API_KEY` (deployment-wide) or a per-tenant key stored encrypted;
+  `CONTENT0_AYRSHARE_API_KEY` is a placeholder. scraper0 (SMA-187) is not the posting route.
+- **Performance and reading:** Zernio reads every post on the page, including ones not made through it, with
+  per-post numbers, through the existing `PerformanceSource` interface. Manual entry and CSV stay. scraper0's
+  `recent_activity` is at most an optional extra reader.
 - **Properties:** keep a tab on the tenant's properties (website, blog, social accounts): know what was already said,
   repurpose long content into posts and carousels, track performance, spot gaps in coverage.
 - **Zer0 agent standard:** `/health`, `CONTENT0_*` settings, sign-in only through Zer0 (no-login only on a developer
@@ -62,7 +66,8 @@ medium business or enterprise where a content head oversees a team's production 
 2. Calendar, backlog, weekly batch, review and approval flow, properties.
 3. Zer0 wiring: sign-in, tenants from identity, MCP tools, borrowed Drive/Figma.
 4. Publishing connectors and performance.
-5. Cross-repo: zer0 (registry entry, Figma and social networks as lendable connections), infra (secrets, service),
+5. Cross-repo: zer0 (registry entry, Figma as a lendable connection; social networks connect through Zernio, not
+   Zer0), infra (secrets, service),
    deploy files here. The owner approved working in those repos as needed.
 
 ## Technical base

@@ -3,8 +3,9 @@
 ## What It Does
 Gives every approved post a ready-to-post pack (caption, hashtags, files, one-click copy, download), takes
 approved posts to "scheduled" and "published" with the live link, and records how each published post
-performed. content0 integrates with no network's API: a person posts from the pack, or a publisher tool
-connected behind one interface posts the same pack.
+performed. content0 integrates with no network's API of its own: the posting service Zernio, behind one
+interface, posts the same pack to the LinkedIn company page, X and Instagram and reads the page's posts and
+numbers; with no service connected, a person posts from the pack.
 
 ## Inputs
 | Input | Type | Source | Required |
@@ -46,7 +47,7 @@ There is no call to LinkedIn, X, Instagram or any other network, and no token is
   In Phase 4 a post that cannot fit a channel is reported before scheduling, not at posting time.
 - Only approved posts can be scheduled.
 - "No publisher connected" is a normal state, shown with what it means ("Post from the ready-to-post pack and
-  mark the post as published."). It is the state of the product until the browser-automation tool exists.
+  mark the post as published."). It is the state until a Zernio key is set, and the pack stays the fallback when a hand-off fails.
 - There is exactly one publisher interface and exactly one performance interface, for every channel. The core
   never knows which tool is behind them. The pack is what the publisher receives.
 - A due publication is handed to the publisher only when one is connected and the channel's account says
@@ -62,11 +63,14 @@ There is no call to LinkedIn, X, Instagram or any other network, and no token is
 
 > **Assumed (A52):** no per-network API integration is built for publishing or performance (owner decision,
 > 2026-12-20). One `Publisher` and one `PerformanceSource` interface each have a "none" implementation and a
-> stand-in in the test tree. The browser-automation implementation (Linear SMA-187, local browser automation
-> in scraper0) is separate work and is not built here.
+> stand-in in the test tree. Since A222 (SMA-253) the real implementation of both is the posting service
+> Zernio (one OAuth connection per page; text, images, PDF document carousels, video; schedule, edit, delete;
+> webhooks; reads every page post with its numbers). Ayrshare is the fallback provider behind the same
+> interfaces (`CONTENT0_AYRSHARE_API_KEY` is a placeholder). scraper0 (SMA-187) is not the posting or reading
+> route; its `recent_activity` is at most an optional extra reader.
 
 > **Assumed (A53):** the tracked numbers are impressions, reactions, comments, shares, clicks and follows. They
-> are typed in or imported by CSV, and later supplied by the automation tool through the same interface.
+> are typed in or imported by CSV, and supplied by Zernio through the same interface.
 
 > **Assumed (A58):** the pack exists from Phase 1 for approved posts only, is built on request and never
 > stored; hashtags are read from the caption by code.

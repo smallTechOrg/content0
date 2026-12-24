@@ -382,8 +382,10 @@ Enum-like values are read through properties that strip inline `# comments` and 
 | `CONTENT0_CLOUD_TASKS_QUEUE` | unset | Phase 5 |
 | `CONTENT0_AGENT_URLS` | unset | Phase 3: `tools0=https://…/mcp;sales0=https://…/mcp` |
 | `CONTENT0_AGENT_TOKEN_<NAME>` | unset | Phase 3: content0's bearer token on that agent's MCP server |
-| `CONTENT0_PUBLISHER` | `none` | which `Publisher` implementation the registry installs. `none` is the only value in this repo ("no publisher connected": people post from the pack) |
-| `CONTENT0_PERFORMANCE_SOURCE` | `none` | which `PerformanceSource` implementation the registry installs. `none` is the only value in this repo (numbers are typed in or imported) |
+| `CONTENT0_PUBLISHER` | `zernio` | which `Publisher` implementation the registry installs (A223): `zernio` ("not connected" until a key exists), `none` (people post from the pack), `linkedin` (dormant, A221) |
+| `CONTENT0_PERFORMANCE_SOURCE` | `none` | which `PerformanceSource` implementation the registry installs: `none` (numbers are typed in or imported) or Zernio when a key exists |
+| `CONTENT0_ZERNIO_API_KEY` | empty | deployment-wide Zernio key (secret store); a tenant's own key, stored encrypted, takes precedence |
+| `CONTENT0_AYRSHARE_API_KEY` | empty | placeholder for the fallback provider; no Ayrshare provider is built |
 
 Start-up checks (fail loudly, naming the variable, never echoing a value):
 
@@ -605,10 +607,12 @@ class PerformanceSource(Protocol):            # ONE interface for every channel
 
 `Providers` (the registry object in `Deps`) exposes exactly one `publisher` and one `performance` attribute.
 
-### Publishing and performance: no network APIs
+### Publishing and performance: through a posting service, no network APIs of our own
 
-content0 contains no client for the API of LinkedIn, X, Instagram or any other network, holds no network
-credentials and borrows none (A52, A60). The channels are content targets only: `channels.py` knows their
+content0 contains no client of its own for the API of LinkedIn, X, Instagram or any other network and borrows
+no network connection from Zer0 (A52, A60). Posting and reading go through the posting service Zernio (A222-A229,
+`integrations/zernio.md`), with Ayrshare as the fallback provider behind the same interface. The LinkedIn page
+publisher (A208) stays in the code, dormant (A221). The channels are content targets only: `channels.py` knows their
 caption, hashtag and media limits and the design system knows their sizes. Everything that leaves content0
 leaves as a **ready-to-post pack** (`posts/pack.py`, `api.md` › Ready-to-post pack), which is also the one
 payload of the `Publisher` interface.
@@ -618,7 +622,9 @@ payload of the `Publisher` interface.
 | `NoPublisher` (`key = "none"`) | `providers/not_connected.py`, scaffold | `not_connected`, reason "No publisher is connected. Post from the ready-to-post pack and mark the post as published." | `publish` is never called by the core while the state is not `connected`; if called it returns `failed`, `retryable=False`, code `publisher_not_connected` |
 | `NoPerformanceSource` (`key = "none"`) | `providers/not_connected.py`, scaffold | `not_connected`, reason "No performance source is connected. Type the numbers in or import a CSV." | `fetch` returns an empty list |
 | `FakePublisher`, `FakePerformanceSource` | `tests/fakes/fake_publisher.py`, Phase 4 | `connected` (switchable) | In-process stand-ins installed through `reset_deps`: they record every request they were handed and answer from a script (published with a link; a retryable failure n times, then published; a permanent failure; fixed readings). They speak no network protocol. Never importable from `src/` |
-| Browser-automation implementation | not in this repo's plan | | Described here, **not built**: the tool of Linear SMA-187 (local browser automation in scraper0, separate work) implements both protocols. It receives the same `PublishRequest`, reads the pack's files through `FileStore`, posts in a browser session the tenant controls, and answers with `PublishResult`; it supplies `MetricReading`s for `PublishedRef`s. When it exists it is added as one module under `providers/`, one new value of `CONTENT0_PUBLISHER` / `CONTENT0_PERFORMANCE_SOURCE` in the registry, and whatever settings it needs; nothing in `posts/`, `publishing/`, `performance/`, the API or the web app changes |
+| Zernio (`key = "zernio"`, the default) | `providers/posting/`, SMA-253 | `connected` once a key exists (`CONTENT0_ZERNIO_API_KEY` deployment-wide, or the tenant's key stored encrypted); otherwise `not_connected` | Implements both protocols: posts the pack (text, images, PDF document carousels, video) now or scheduled, edits and deletes, takes the result by webhook; reads every page post, including ones not made through it, with per-post numbers as `MetricReading`s. All Zernio calls live in one module (A228) |
+| Ayrshare | not built | | The fallback provider behind the same protocols; `CONTENT0_AYRSHARE_API_KEY` is a placeholder. Adding it is one module and one registry value; nothing in the core changes |
+| scraper0 (Linear SMA-187) | not built | | Not the posting or reading route. Its `recent_activity` action is at most an optional extra reader |
 
 Rules for the core (Phase 4, `publishing/` and `performance/`):
 
@@ -637,10 +643,10 @@ Rules for the core (Phase 4, `publishing/` and `performance/`):
 | Design files | upload of exported guidelines; manual entry | Figma: text of chosen frames through tools0 (Phase 3); styles and variables through a lent Figma token (Phase 5) |
 | Sign-in, tenants, roles | developer mode on a developer machine only | Zer0 OIDC and `X-Zer0-Identity` (Phase 3) |
 | Company activity | ideas people add by hand | delegated calls to other agents (Phase 3) |
-| Publishing | ready-to-post pack with copy and download (Phase 1); schedule, "ready to post", mark as published with the live link (Phase 4); `NoPublisher` | none. Zer0 lends no network connections; the only other implementation is the future browser-automation `Publisher` above |
-| Performance | manual entry and CSV import (Phase 4); `NoPerformanceSource` | none; the same future tool behind `PerformanceSource` |
+| Publishing | ready-to-post pack with copy and download (Phase 1); schedule, "ready to post", mark as published with the live link (Phase 4); `NoPublisher` | none. Zer0 lends no network connections; posting goes through Zernio behind `Publisher` (Ayrshare as fallback) |
+| Performance | manual entry and CSV import (Phase 4); `NoPerformanceSource` | none; Zernio behind `PerformanceSource` |
 
-"Not connected" is a state, not an error. "No publisher connected" is the standing state of this repo, shown
+"Not connected" is a state, not an error. "No publisher connected" is the state until a Zernio key exists, shown
 with what to do (post from the pack). In Phase 1 the `google_doc` and `figma` source kinds exist and are
 served by `providers/not_connected.py`: adding such a source stores it with status `needs_connection`, the UI
 shows "Needs a Zer0 connection" with what to do instead (paste, upload or export), extraction skips it with a

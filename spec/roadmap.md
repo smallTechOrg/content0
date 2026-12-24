@@ -24,18 +24,19 @@ The numbering below starts again at Phase 1 for the multi-tenant product.
 - Everything works without Zer0 connections by upload and paste; with them, setup and refresh are faster. "Not
   connected" is always a clean state.
 - Every approved post can be posted by hand from its ready-to-post pack and marked as published with its live
-  link. "No publisher connected" is a clean state; a publisher tool can be connected later behind one interface
-  without changing the product.
+  link. With a Zernio key, approved posts are posted and the page's posts and numbers are read through Zernio
+  behind one interface (SMA-253); "No publisher connected" stays a clean state.
 - content0 meets the Zer0 agent standard and is in the registry.
 
 ## Out of scope for the MVP
 
 - Channels other than the LinkedIn company page, X and Instagram; personal LinkedIn profiles.
-- Any integration with a network's API (LinkedIn, X, Instagram or other) for posting, reading posts or reading
-  numbers, and any network connection lent by Zer0 (A52, A60). The channels are content targets: sizes, caption
-  rules and the pack.
-- The browser-automation publisher itself (Linear SMA-187, local browser automation in scraper0). This plan
-  builds the interface it will implement and a stand-in for tests, nothing more.
+- Any integration of our own with a network's API (LinkedIn, X, Instagram or other), and any network connection
+  lent by Zer0 (A52, A60). Posting and reading go through Zernio (A222); the LinkedIn page publisher stays dormant
+  (A221).
+- scraper0 (Linear SMA-187) as the posting or reading route; its `recent_activity` is at most an optional extra
+  reader. An Ayrshare provider (the fallback) is not built.
+- The Content Board: parked.
 - Paid advertising, comment moderation, social inbox, influencer tools.
 - AI-generated photos or illustrations, stock imagery, video with footage or audio, voice-over.
 - Long-form writing (blog articles, newsletters) as outputs. Long content is an input to repurpose.
@@ -498,7 +499,10 @@ action per screen. The original plan below is kept for reference; this is what w
 | **P4-U Upload content made elsewhere** (added 2026-12-22) | A person uploads finished content (one image; several images or a PDF as a carousel; an MP4) with caption, channels and an optional date or slot; it becomes a post that goes through the same review → approval → slot → pack → publish flow, with no re-render; the checks that apply (size or ratio per channel, caption and hashtag limits) shown as warnings. MCP tools `submit_post` and `attach_asset` (role-checked, assets as URLs or base64 within a size cap) so Claude can push content through Zer0. "Upload a post" next to Create, and drag-and-drop of files onto a calendar slot. |
 | **P4-L LinkedIn page publisher** (added 2026-12-22; DORMANT since A221: committed, switched off by default in both repos) | zer0 (PR #51 branch): the tenant's own LinkedIn app (client id and secret) in Zer0 admin, OAuth connect by a page admin, organisation pick, token refresh or 60-day expiry warning, token exchange `audience=linkedin` (identity.md C.7). content0: `LinkedInPagePublisher` behind `Publisher` (Images, Documents, Videos and Posts APIs, text only), "Publish to LinkedIn page" with a confirm step, scheduled posting at the slot time through the tick, plain errors, the page's recent posts into Properties, honest "not connected" state; tests against a fake LinkedIn and the fake Zer0 (A208-A210). |
 | **P4-X LinkedIn page export** (added 2026-12-22) | "Import LinkedIn page export" on Properties: XLS, XLSX or CSV from the page's Analytics → Content → Export into a LinkedIn property (chosen or new); tolerant headers, columns found and not used listed; posts as "already said" items with their numbers (migration `0005`, `property_item.metrics`); re-import updates by link; errors per row; synthetic fixture tests (A220). |
+| **P4-Z Posting through Zernio** (added 2026-12-24, SMA-253) | Zernio behind the one `Publisher` and `PerformanceSource` interfaces (A222-A229, `integrations/zernio.md`): API key on Connections (per tenant, encrypted; `CONTENT0_ZERNIO_API_KEY` deployment-wide), per-brand page connection by OAuth, publish now or schedule with `scheduledFor`, edit and delete, never twice (idempotency key), result by webhook or polling; reading every page post with its numbers into Properties and the post. The pack stays the fallback. Ayrshare is the fallback provider (`CONTENT0_AYRSHARE_API_KEY` placeholder, not built). Tests against a fake Zernio; one live check by hand. |
 | **P4-C Clean-ups** | The seven deferred review findings (A130), the safe-margin failure with no logo place and a tight line height, gap ideas for brands with no pillars, the notifications bell, `--update-env-vars` in the deploy, a role change in Zer0 applying within a short window, Figma styles and components through their own endpoints. Each with a test. |
+
+**Parked: the Content Board.** Not built in this phase.
 
 **Parked (owner, 2026-12-22): P4-B performance and P4-D ease-of-use pass.** What was already built when the scope
 changed stays, tested, and is not extended: the `MetricsSource` protocol (= `PerformanceSource`) with its stand-in,
@@ -515,17 +519,18 @@ overflow) and `scripts/boot_check.py`.
 
 **How a person tests it.** Approve a post: its pack shows each channel's caption (fitted) and files, with "Mark as
 published". Copy the caption, post it yourself, paste the live link, press "Mark as published" for each channel: the
-post becomes "Published" in the library and on its calendar slot. On the post, type its numbers under "Results"; or
+post becomes "Published" in the library and on its calendar slot. With a Zernio key on Connections and the page
+connected, "Publish now" or "Schedule" hands the same pack to Zernio and the live link comes back. On the post, type its numbers under "Results"; or
 paste a CSV on Performance. Performance shows per channel numbers, weeks, top posts and what works. A post made for
-a calendar slot is scheduled when approved and shows in "Due today" on its day. Connections says "No publisher is
-connected": the normal state.
+a calendar slot is scheduled when approved and shows in "Due today" on its day. Without a Zernio key, Connections
+says "No publisher is connected": a clean state.
 
 ### Phase 4 (original plan, kept for reference): Publishing and performance
 
 **Goal.** Approved posts get scheduled, become "ready to post" at their time, and are marked as published with
 the live link by the person who posted them from the pack. One `Publisher` interface is in place for a
-browser-automation tool to post the same pack later; until then "no publisher connected" is the clean, normal
-state. Results are typed in or imported per post, behind one `PerformanceSource` interface, and feed planning.
+publisher to post the same pack (since SMA-253: Zernio); until one is connected "no publisher connected" is a
+clean state. Results are typed in or imported per post, behind one `PerformanceSource` interface, and feed planning.
 No network API is called and none is planned (A52).
 
 **Capabilities (`publishing-performance.md`, Phase 4 part):** scheduling and the publication record with "mark
@@ -554,9 +559,8 @@ aggregates); learning from performance (`agent.md` › Learning).
   least 40 publications with typed and imported numbers (asserting the values, not the shape);
 - `tests/unit/test_no_network_api.py` finds no network API host in `src/`.
 
-The automatic path is proven only against the in-process stand-in. The real publisher is the browser-automation
-tool of Linear SMA-187 (scraper0), which is separate work and adds its own module, registry value and tests
-when it exists.
+The automatic path is proven only against the in-process stand-in. The real publisher became Zernio (SMA-253,
+A222; slice P4-Z above), with its own module, registry value and tests.
 
 **How a person tests it.** Approve a post and schedule it for LinkedIn and X a minute ahead: at the time both
 rows read "Ready to post". Open the pack, copy the caption, post it yourself, come back and press "Mark as
@@ -573,7 +577,7 @@ so another session can execute it. The owner approved work in these repos.
 
 > **Assumed (A60):** Zer0 lends no social-network connections. The owner's decision of 2026-12-20 overrides the
 > brief's build-order line 5: the work in zer0 is only the registry entry and Figma as a lendable connection.
-> The browser-automation publisher (Linear SMA-187, scraper0) is separate work and is not part of this phase.
+> Social networks connect through Zernio (A222), not through Zer0; scraper0 (SMA-187) is not the posting route.
 
 > **Assumed (A54):** production is one Cloud Run service (API, web app and MCP on one origin) with Cloud SQL
 > Postgres, a private GCS bucket for files, Cloud Tasks for jobs and a scheduler tick, in the project and region
