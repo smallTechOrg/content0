@@ -41,7 +41,8 @@ SCREENS = {"/setup": "quickstart", "/setup?advanced=1": "setup-wizard", "/create
 UNKNOWN = {"/posts/po_x": ("post-not-found", "/api/posts/po_x"), "/brands/br_x": ("brand-error", "/api/brands/br_x")}
 REAL_SCREEN = ", ".join(f"[data-testid={name}]" for name in ("stub-page", "quickstart", "setup-wizard", "empty-state",
                                                              "library-empty", "calendar-page", "review-page",
-                                                             "properties-page", "connections-page"))
+                                                             "properties-page", "performance-page",
+                                                             "connections-page"))
 
 
 @pytest.fixture(scope="module")

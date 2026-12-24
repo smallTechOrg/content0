@@ -1494,12 +1494,15 @@ def phase4_journey(run: Run, server: Server, page: Page, phone: Page, tag: str) 
         effort.at("propose next week")
         effort.click(t("nav-calendar").first)
         page.wait_for_url("**/calendar*")
+        # count() does not wait: let each screen load first, or a slow render silently skips the cadence
+        expect(t("calendar-tab-cadence")).to_be_visible()
         if t("tz-use-browser").count():
             effort.click(t("tz-use-browser"))
-        if t("cadence-row").count() == 0 and t("propose-week").count() == 0:
-            effort.click(t("calendar-tab-cadence"))
-        if t("cadence-row").count() == 0 and t("cadence-add").count():
-            for weekday in (1, 3):
+            expect(t("tz-prompt")).to_have_count(0)
+        effort.click(t("calendar-tab-cadence"))
+        expect(t("cadence-empty").or_(t("cadence-list"))).to_be_visible()
+        if t("cadence-row").count() == 0:
+            for number, weekday in enumerate((1, 3), start=1):
                 effort.click(t("cadence-add"))
                 form = t("cadence-form")
                 effort.select(form.get_by_test_id("cadence-channel"), "linkedin")
@@ -1507,8 +1510,8 @@ def phase4_journey(run: Run, server: Server, page: Page, phone: Page, tag: str) 
                 effort.fill(form.get_by_test_id("cadence-time"), "09:00")
                 effort.click(form.get_by_test_id("cadence-save"))
                 expect(t("cadence-form")).to_have_count(0)
-        if t("propose-week").count() == 0:
-            effort.click(t("calendar-tab-batch"))
+                expect(t("cadence-row")).to_have_count(number)
+        effort.click(t("calendar-tab-batch"))
         shoot("calendar", "/calendar")
         effort.click(t("propose-week"))
         page.wait_for_function(
