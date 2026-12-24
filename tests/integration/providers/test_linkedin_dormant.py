@@ -12,7 +12,7 @@ def test_by_default_there_is_no_publisher_and_no_linkedin_entry(zer0, person, wi
     session = client.get("/api/session").json()["data"]
     assert session["capabilities"]["linkedin_api"] is False
     assert session["connections"]["publisher"]["state"] == "not_connected"
-    assert wiring.providers.publisher.key == "none"
+    assert wiring.providers.publisher.key == "zernio"           # A223: the posting service, not connected
     brand_id = make_brand(editor, wiring)
     post_id = seed_post(editor, wiring, brand_id, status="approved", channels=("linkedin",)).id
     state = client.get(f"/api/posts/{post_id}/publishing").json()["data"]

@@ -694,6 +694,14 @@ class ChannelAccount(TenantOwned, Timestamps, Base):
     handle: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     page_url: Mapped[str] = mapped_column(Text, default="", nullable=False)
     mode: Mapped[str] = mapped_column(String(20), default="by_hand", nullable=False)     # by_hand | publisher
+    # A229: the posting-service account picked for this brand and channel (Zernio account id, name, kind, URN)
+    service: Mapped[str | None] = mapped_column(String(20))
+    external_account_id: Mapped[str | None] = mapped_column(String(100))
+    account_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    account_kind: Mapped[str | None] = mapped_column(String(20))              # organization | personal | profile
+    account_urn: Mapped[str | None] = mapped_column(String(200))
+    account_state: Mapped[str | None] = mapped_column(String(20))             # connected | needs_reconnect | error
+    account_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class Publication(TenantOwned, Timestamps, Base):
@@ -721,6 +729,14 @@ class Publication(TenantOwned, Timestamps, Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     next_attempt_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     error: Mapped[dict[str, Any] | None] = mapped_column(JSONType)           # ErrorInfo
+    # A224/A225: the hand-off to a posting service. service_state: none | submitting | accepted | unknown |
+    # cancel_pending (a remote delete still to send)
+    service: Mapped[str | None] = mapped_column(String(20))
+    service_post_id: Mapped[str | None] = mapped_column(String(100))
+    service_state: Mapped[str] = mapped_column(String(20), default="none", nullable=False)
+    service_account_id: Mapped[str | None] = mapped_column(String(100))
+    service_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    submitted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class MetricSnapshot(TenantOwned, Timestamps, Base):
@@ -744,5 +760,59 @@ class MetricSnapshot(TenantOwned, Timestamps, Base):
     shares: Mapped[int | None] = mapped_column(Integer)
     clicks: Mapped[int | None] = mapped_column(Integer)
     saves: Mapped[int | None] = mapped_column(Integer)
+    follows: Mapped[int | None] = mapped_column(Integer)
     entered_by: Mapped[str | None] = mapped_column(String(200))
+
+
+class PostingConnection(TenantOwned, Timestamps, Base):
+    """A223: a posting service connected by pasting its API key, for the tenant (``brand_id`` NULL) or one brand.
+    The key and the webhook secret are encrypted at rest (Fernet, purpose ``posting_key``)."""
+
+    __tablename__ = "posting_connection"
+    __table_args__ = (UniqueConstraint("tenant", "service", "brand_id"),)
+
+    id: Mapped[str] = _pk("pc_")
+    service: Mapped[str] = mapped_column(String(20), nullable=False)            # zernio (ayrshare later)
+    brand_id: Mapped[str | None] = _fk("brand.id", nullable=True)
+    key_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    key_hint: Mapped[str] = mapped_column(String(8), default="", nullable=False)  # the last 4 characters
+    profile_id: Mapped[str | None] = mapped_column(String(100))
+    webhook_secret_enc: Mapped[str | None] = mapped_column(Text)
+    webhook_id: Mapped[str | None] = mapped_column(String(100))
+    state: Mapped[str] = mapped_column(String(20), default="connected", nullable=False)   # connected | error
+    reason: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    created_by: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+
+
+class ItemMetric(TenantOwned, Base):
+    """A227: the numbers of one property item (a page post) at one capture time, with their origin."""
+
+    __tablename__ = "item_metric"
+    __table_args__ = (Index("ix_item_metric_tenant_item", "tenant", "property_item_id", "captured_at"),)
+
+    id: Mapped[str] = _pk("im_")
+    property_item_id: Mapped[str] = _fk("property_item.id")
+    captured_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+    origin: Mapped[str] = mapped_column(String(10), default="service", nullable=False)   # service | export
+    impressions: Mapped[int | None] = mapped_column(Integer)
+    reactions: Mapped[int | None] = mapped_column(Integer)
+    comments: Mapped[int | None] = mapped_column(Integer)
+    shares: Mapped[int | None] = mapped_column(Integer)
+    clicks: Mapped[int | None] = mapped_column(Integer)
+    saves: Mapped[int | None] = mapped_column(Integer)
+    follows: Mapped[int | None] = mapped_column(Integer)
+
+
+class WebhookEvent(TenantOwned, Base):
+    """A226: a posting-service webhook event already applied (its id), so a redelivery is ignored."""
+
+    __tablename__ = "webhook_event"
+    __table_args__ = (UniqueConstraint("tenant", "event_id"),)
+
+    id: Mapped[str] = _pk("we_")
+    event_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    connection_id: Mapped[str] = mapped_column(ID, nullable=False)
+    event: Mapped[str] = mapped_column(String(60), default="", nullable=False)
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 

@@ -46,6 +46,8 @@ class Publication(ApiModel):
     attempts: int
     error: ErrorInfo | None
     slot_id: str | None
+    service: str | None = None              # A224: the posting service this channel goes through ("zernio")
+    handed_over: bool = False               # the service holds it (scheduled there; goes out even if content0 is down)
 
 
 class PublishingState(ApiModel):
@@ -99,6 +101,12 @@ class ChannelAccount(ApiModel):
     handle: str
     page_url: str
     mode: PostingMode
+    service: str | None = None              # A229: the posting service account picked for this channel
+    account_id: str | None = None
+    account_name: str = ""
+    account_kind: str | None = None
+    account_state: str | None = None        # connected | needs_reconnect | error
+    account_reason: str | None = None
 
 
 class ChannelAccountUpdate(ApiModel):

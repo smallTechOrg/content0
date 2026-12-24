@@ -127,7 +127,19 @@ def _view(session: Session, ctx: TenantContext, prop: Property, job_id: str | No
     return PropertyView(id=prop.id, brand_id=prop.brand_id, kind=prop.kind, name=prop.name,  # type: ignore[arg-type]
                         url=prop.url, feed_url=prop.feed_url, status=status, error=error,  # type: ignore[arg-type]
                         last_read_at=prop.last_read_at, last_good_read_at=prop.last_good_read_at,
-                        item_count=int(count), job_id=running, created_at=prop.created_at)
+                        item_count=int(count), job_id=running, created_at=prop.created_at,
+                        service_account=_service_account(session, prop))
+
+
+def _service_account(session: Session, prop: Property) -> str | None:
+    """A227: the picked posting-service account a social property is read from (its name), or None."""
+    from content0.db.models import ChannelAccount
+
+    if prop.kind not in SOCIAL_KINDS:
+        return None
+    row = session.scalar(select(ChannelAccount).where(ChannelAccount.brand_id == prop.brand_id,
+                                                      ChannelAccount.channel == prop.kind))
+    return (row.account_name or "account") if row is not None and row.external_account_id else None
 
 
 def _item_views(session: Session, items: list[PropertyItem]) -> list[PropertyItemView]:

@@ -25,7 +25,6 @@ from content0.providers.standalone import StandaloneSources
 from content0.storage.files import FileStore
 
 
-# The browser-automation implementation (separate work) adds one entry to each when it exists.
 def _linkedin(settings: Settings) -> Publisher:
     from content0.providers.zer0.linkedin import LinkedInPagePublisher
 
@@ -33,12 +32,26 @@ def _linkedin(settings: Settings) -> Publisher:
 
 
 # A221: the LinkedIn page publisher is dormant: only an explicit CONTENT0_PUBLISHER=linkedin (with Zer0 lending a
-# LinkedIn page, also switched off there by default) turns it on. Browser automation (SMA-187) is the future route.
+# LinkedIn page, also switched off there by default) turns it on.
+def _service_publisher(settings: Settings) -> Publisher:
+    from content0.providers.posting.adapters import ServicePublisher
+
+    return ServicePublisher()
+
+
+def _service_performance(settings: Settings) -> PerformanceSource:
+    from content0.providers.posting.adapters import ServicePerformanceSource
+
+    return ServicePerformanceSource()
+
+
+# A222/A223: "zernio" (the default) is the posting service the tenant connects on Connections; it is "not connected"
+# until a key exists. Ayrshare (the documented fallback) would add one entry here and in posting/registry.py.
 PUBLISHERS: dict[str, Callable[[Settings], Publisher]] = {
-    "none": lambda _settings: NoPublisher(), "linkedin": _linkedin,
+    "none": lambda _settings: NoPublisher(), "linkedin": _linkedin, "zernio": _service_publisher,
 }
 PERFORMANCE_SOURCES: dict[str, Callable[[Settings], PerformanceSource]] = {
-    "none": lambda _settings: NoPerformanceSource(),
+    "none": lambda _settings: NoPerformanceSource(), "zernio": _service_performance,
 }
 CONNECTION_TARGETS: tuple[str, ...] = ("google", "figma", "linkedin")
 

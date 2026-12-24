@@ -130,6 +130,7 @@ class MetricReading(BaseModel):      # any number may be absent
     shares: int | None = None
     clicks: int | None = None
     saves: int | None = None
+    follows: int | None = None
 
 
 class Publisher(Protocol):                    # ONE interface for every channel

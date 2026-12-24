@@ -116,8 +116,8 @@ class Settings(BaseSettings):
     cloud_tasks_queue: str | None = None
     agent_urls: str | None = None
 
-    publisher: str = "none"              # "linkedin" switches the dormant LinkedIn page publisher on (A221)
-    performance_source: str = "none"
+    publisher: str = "zernio"            # A223: the posting service; "none" turns it off; "linkedin" is dormant (A221)
+    performance_source: str = "zernio"
     linkedin_version: str = "202511"     # LinkedIn-Version header of the REST API (YYYYMM)
     linkedin_api_base: str = "https://api.linkedin.com"
     # A222: posting services. A deployment-wide key (secret store) is the fallback when a tenant has not pasted its

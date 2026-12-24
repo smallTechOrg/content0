@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from content0.db.models import AppUser, Tenant
 from content0.db.session import tenant_session
+from content0.publishing import posting
 from content0.tenancy.context import TenantContext
 
 
@@ -23,10 +24,10 @@ def test_developer_mode_session_is_the_default_tenant_as_admin(client: TestClien
     assert data["connections"] == {
         "google": {"state": "not_connected", "reason": "Connections come through Zer0 (phase 3)"},
         "figma": {"state": "not_connected", "reason": "Connections come through Zer0 (phase 3)"},
-        "publisher": {"state": "not_connected", "reason": "No publisher is connected. Post from the ready-to-post "
-                                                          "pack and mark the post as published."},
+        "publisher": {"state": "not_connected", "reason": posting.NOT_CONNECTED},       # A223: Zernio, no key
         "performance": {"state": "not_connected",
-                        "reason": "No performance source is connected. Type the numbers in or import a CSV."},
+                        "reason": "No performance source is connected. Connect Zernio, or type the numbers in or "
+                                  "import a CSV."},
     }
     assert data["channels"] == [
         {"key": "linkedin", "label": "LinkedIn company page", "caption_limit": 3000},

@@ -12,7 +12,7 @@ from content0.contracts.production import Direction
 
 PropertyKind = Literal["website", "blog", "linkedin", "x", "instagram"]
 PropertyStatus = Literal["pending", "reading", "ready", "failed"]
-ItemOrigin = Literal["sitemap", "feed", "link", "paste", "csv", "publication", "export"]   # export: P4-X
+ItemOrigin = Literal["sitemap", "feed", "link", "paste", "csv", "publication", "export", "service"]  # A227
 CandidateStatus = Literal["new", "picked", "dismissed"]
 SOCIAL_KINDS: tuple[str, ...] = ("linkedin", "x", "instagram")
 
@@ -38,6 +38,7 @@ class Property(ApiModel):
     item_count: int
     job_id: str | None = None                           # a read in progress
     created_at: UtcDateTime
+    service_account: str | None = None                  # A227: the picked posting-service account it is read from
 
 
 class PropertyCreate(ApiModel):

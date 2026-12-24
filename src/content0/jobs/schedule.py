@@ -141,8 +141,21 @@ def _phase4(ctx: TenantContext, now: dt.datetime, result: TickResult) -> None:
     """Due publications become ready to post (or go to a connected publisher); a connected metrics source is
     asked for numbers once a day. Neither ever stops the rest of the tick."""
     from content0.performance.service import refresh_due
+    from content0.properties import service_reader
+    from content0.publishing import handoff
     from content0.publishing.service import process_due
 
+    try:
+        handoff.sync(ctx, now)                   # A224: cancels, hand-overs, reconciles, polls (webhook fallback)
+    except Exception as exc:  # noqa: BLE001
+        result.errors += 1
+        log.warning("schedule_start_failed", kind="handoff_sync", error=type(exc).__name__)
+    for property_id in service_reader.properties_due(ctx, now):     # A227: page posts and numbers, daily
+        try:
+            service_reader.read_from_service(ctx, property_id, now=now)
+        except Exception as exc:  # noqa: BLE001
+            result.errors += 1
+            log.warning("schedule_start_failed", kind="service_read", error=type(exc).__name__)
     try:
         result.publications = process_due(ctx, now)
     except Exception as exc:  # noqa: BLE001

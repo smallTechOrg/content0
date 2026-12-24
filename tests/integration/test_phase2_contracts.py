@@ -81,6 +81,7 @@ PHASE2_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/properties/{property_id}/history"): EDITOR,
     ("POST", "/api/properties/{property_id}/read-linkedin"): EDITOR,      # Phase 4 (P4-L)
     ("POST", "/api/properties/linkedin-export"): EDITOR,                  # Phase 4 (P4-X)
+    ("POST", "/api/properties/{property_id}/read-service"): EDITOR,       # SMA-253 (A227)
     ("GET", "/api/properties/{property_id}/items"): VIEWER,
     ("GET", "/api/properties/{property_id}/items/{item_id}"): VIEWER,
     ("DELETE", "/api/properties/{property_id}/items/{item_id}"): EDITOR,
@@ -175,7 +176,7 @@ def test_a_lower_role_is_refused_on_every_phase_2_route_before_anything_else(
             assert response.json()["error"]["code"] == "forbidden"
             refused += 1
     roles = list(PHASE2_ROUTES.values())
-    assert refused == roles.count(EDITOR) + 2 * roles.count(ADMIN) == 14 + 2 * 21     # P4-L, P4-X routes
+    assert refused == roles.count(EDITOR) + 2 * roles.count(ADMIN) == 15 + 2 * 21     # P4-L, P4-X, A227 routes
 
 
 def test_every_phase_2_route_answers_the_uniform_501_until_built_and_never_a_500(

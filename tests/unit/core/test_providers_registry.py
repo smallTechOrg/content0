@@ -20,8 +20,16 @@ def providers_for(tmp_path, **overrides):  # type: ignore[no-untyped-def]
     return build_providers(settings, LocalFileStore(tmp_path))
 
 
-def test_the_registry_installs_no_publisher_in_state_not_connected(tmp_path, alpha: TenantContext) -> None:  # type: ignore[no-untyped-def]
+def test_the_default_publisher_is_zernio_and_not_connected_without_a_key(tmp_path, alpha: TenantContext) -> None:  # type: ignore[no-untyped-def]
     providers = providers_for(tmp_path)
+    assert providers.publisher.key == "zernio" and providers.performance.key == "zernio"
+    assert providers.publisher.state(alpha).state == "not_connected"
+    assert "Zernio" in providers.publisher.state(alpha).reason
+    assert providers.performance.state(alpha).state == "not_connected"
+
+
+def test_the_registry_installs_no_publisher_in_state_not_connected(tmp_path, alpha: TenantContext) -> None:  # type: ignore[no-untyped-def]
+    providers = providers_for(tmp_path, publisher="none")
     assert isinstance(providers.publisher, NoPublisher)
     assert providers.publisher.key == "none"
     state = providers.publisher.state(alpha)
@@ -31,7 +39,7 @@ def test_the_registry_installs_no_publisher_in_state_not_connected(tmp_path, alp
 
 
 def test_the_registry_installs_no_performance_source_in_state_not_connected(tmp_path, alpha: TenantContext) -> None:  # type: ignore[no-untyped-def]
-    providers = providers_for(tmp_path)
+    providers = providers_for(tmp_path, performance_source="none")
     assert isinstance(providers.performance, NoPerformanceSource)
     assert providers.performance.key == "none"
     state = providers.performance.state(alpha)

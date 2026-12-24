@@ -21,6 +21,7 @@ from content0.contracts import (
     memory,
     performance,
     planning,
+    posting,
     preflight,
     production,
     properties,
@@ -33,9 +34,10 @@ from content0.contracts.base import ApiModel
 TYPES_TS = Path(__file__).resolve().parents[3] / "frontend" / "src" / "api" / "types.ts"
 MODULES = (api, design_system, brand, specs, production, jobs, preflight, base,
            calendar, planning, review, properties, memory,          # Phase 2
-           publishing, performance)                                 # Phase 4
+           publishing, performance,                                 # Phase 4
+           posting)                                                 # SMA-253
 # Modules whose every HTTP shape (ApiModel) must have its object type in types.ts.
-API_MODULES = (api, calendar, planning, review, properties, memory, publishing, performance)
+API_MODULES = (api, calendar, planning, review, properties, memory, publishing, performance, posting)
 
 # TypeScript name -> the model it mirrors, where the names differ.
 RENAMED: dict[str, type[BaseModel]] = {

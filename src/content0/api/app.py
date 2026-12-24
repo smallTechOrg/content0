@@ -19,6 +19,7 @@ from content0.api.routes import (
     extraction,
     files,
     health,
+    hooks,
     ideas,
     internal,
     jobs,
@@ -26,6 +27,7 @@ from content0.api.routes import (
     memory,
     notifications,
     performance,
+    posting,
     posts,
     properties,
     publications,
@@ -55,7 +57,9 @@ API_ROUTERS = (session, jobs, files, usage, brands, sources, brand_assets, extra
                # Phase 3
                video,
                # Phase 4
-               publications, performance, uploads)
+               publications, performance, uploads,
+               # SMA-253: the posting service (A222)
+               posting)
 SWEEP_SECONDS = 300
 
 
@@ -127,6 +131,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)          # Phase 3: /auth/zer0/start, /auth/zer0/callback, /auth/logout
     app.include_router(mcp.router)           # Phase 3: POST /mcp
     app.include_router(internal.router)      # P3-E: POST /internal/jobs/{id}/run, POST /internal/tick
+    app.include_router(hooks.router)         # A226: POST /hooks/zernio/{tenant}/{connection_id}
     for module in API_ROUTERS:
         app.include_router(module.router, prefix="/api")
 

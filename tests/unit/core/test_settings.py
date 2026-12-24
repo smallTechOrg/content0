@@ -25,7 +25,9 @@ def test_defaults_are_the_documented_ones(monkeypatch: pytest.MonkeyPatch) -> No
     assert (settings.job_mode, settings.job_workers) == ("thread", 2)
     assert (settings.llm_max_tokens, settings.llm_timeout_s, settings.llm_max_retries, settings.llm_parallel) == (
         8000, 240, 3, 3)
-    assert (settings.publisher, settings.performance_source) == ("none", "none")   # A221: LinkedIn dormant
+    assert (settings.publisher, settings.performance_source) == ("zernio", "zernio")   # A223 (LinkedIn API dormant)
+    assert settings.zernio_api_base == "https://zernio.com/api/v1" and settings.zernio_api_key is None
+    assert settings.ayrshare_api_key is None
     assert settings.browser_channel == "chrome"
     assert settings.resolved_log_format == "console"
     assert settings.developer_mode is True

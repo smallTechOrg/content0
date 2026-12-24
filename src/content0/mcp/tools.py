@@ -410,7 +410,68 @@ def get_ready_to_post_pack(ctx: TenantContext, args: dict[str, Any]) -> dict[str
         } for channel in built.channels],
         "zip_url": url(built.zip_url),
         "url": _post_url(built.post_id),
+        "publishing": _publishing(ctx, built.post_id),
     }
+
+
+def _publishing(ctx: TenantContext, post_id: str) -> dict[str, Any]:
+    """A229: per channel, how it goes out (by hand or through Zernio) and where it stands."""
+    from content0.publishing import service as publishing
+
+    state = publishing.publishing_state(ctx, post_id)
+    rows = {item.channel: item for item in state.publications}
+    return {
+        "publisher": state.publisher.state, "publisher_reason": state.publisher.reason,
+        "channels_through_publisher": list(state.publisher_channels),
+        "channels": [{
+            "channel": channel, "status": rows[channel].status if channel in rows else "not_scheduled",
+            "scheduled_at": _iso(rows[channel].scheduled_at) if channel in rows else None,
+            "live_url": rows[channel].url if channel in rows else None,
+            "handed_over_to": rows[channel].service if channel in rows and rows[channel].handed_over else None,
+            "error": rows[channel].error.message if channel in rows and rows[channel].error else None,
+        } for channel in sorted(set(rows) | set(state.publisher_channels))],
+    }
+
+
+# ---------------------------------------------------------------------- publish_post
+def publish_post(ctx: TenantContext, args: dict[str, Any]) -> dict[str, Any]:
+    """Publish an approved post now, or schedule it, on channels whose account is connected through Zernio."""
+    from content0.contracts.publishing import ScheduleRequest
+    from content0.publishing import service as publishing
+
+    post_id = _required_text(args, "post_id", max_len=100)
+    channels = _channels(args) if args.get("channels") else []
+    when = args.get("at")
+    state = publishing.publishing_state(ctx, post_id)
+    through = set(state.publisher_channels)
+    if not through:
+        raise ToolError("No channel of this post's brand is connected through Zernio. Post it from the ready-to-post "
+                        "pack (get_ready_to_post_pack), or connect the accounts in content0 › Connections.")
+    targets = channels or sorted(through & set(post_service_channels(ctx, post_id)))
+    missing = [channel for channel in targets if channel not in through]
+    if missing:
+        raise ToolError(f"These channels are not connected through Zernio: {', '.join(missing)}. Post them by hand.")
+    if when:
+        try:
+            at = dt.datetime.fromisoformat(str(when).replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ToolError("at must be an ISO date and time with a zone, e.g. 2027-01-05T09:00:00+01:00.") from exc
+        if at.tzinfo is None:
+            raise ToolError("at needs a time zone (Z or an offset).")
+        state = publishing.schedule(ctx, post_id, ScheduleRequest(at=at, channels=targets))  # type: ignore[arg-type]
+        message = f"Scheduled with Zernio for {at.isoformat()}; it goes out even if content0 is down."
+    else:
+        for channel in targets:
+            state = publishing.publish_now(ctx, post_id, channel)
+        message = "Handed to Zernio to publish now."
+    return {"post_id": post_id, "message": message, "publishing": _publishing(ctx, post_id),
+            "url": _post_url(post_id)}
+
+
+def post_service_channels(ctx: TenantContext, post_id: str) -> list[str]:
+    with tenant_session(ctx) as session:
+        post = session.get(Post, post_id)
+        return list(post.channels or []) if post is not None else []
 
 
 # ---------------------------------------------------------------------- the list
@@ -495,9 +556,28 @@ TOOLS: list[Tool] = [
         name="get_ready_to_post_pack",
         description=("Get everything needed to publish an approved post by hand: per channel the exact caption, its "
                      "hashtags, the files to upload in order (download links; signing in to content0 is needed) and "
-                     "posting notes."),
+                     "posting notes, plus each channel's publishing status (scheduled, published with its live "
+                     "link, or handed to Zernio)."),
         input_schema=_schema({"post_id": {"type": "string", "description": "The approved post's id."}}, ["post_id"]),
         role="viewer", write=False, run=get_ready_to_post_pack,
+    ),
+    Tool(
+        name="publish_post",
+        description=("Publish an approved post through Zernio, now or at a time: only on channels whose account "
+                     "(LinkedIn company page, X, Instagram) is connected in content0 › Connections. With 'at' the "
+                     "post is scheduled with Zernio and goes out even if content0 is down; without it, it goes out "
+                     "now. Never posts twice. Channels not connected are posted by hand from the ready-to-post pack. "
+                     "Needs the editor role."),
+        input_schema=_schema({
+            "post_id": {"type": "string", "description": "The approved post's id."},
+            "channels": {"type": "array", "items": {"type": "string", "enum": list(CHANNELS)}, "minItems": 1,
+                         "maxItems": 3, "uniqueItems": True,
+                         "description": "Where to publish (default: every channel of the post connected through "
+                                        "Zernio)."},
+            "at": {"type": "string", "format": "date-time",
+                   "description": "When to publish (ISO date and time with zone). Omit to publish now."},
+        }, ["post_id"]),
+        role="editor", write=True, run=publish_post,
     ),
 ]
 TOOLS += [

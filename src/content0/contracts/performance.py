@@ -15,7 +15,7 @@ from content0.contracts.base import ApiModel, Channel, Format, UtcDateTime
 
 MetricOrigin = Literal["typed", "csv", "source"]
 InsightDimension = Literal["format", "theme", "visual", "motion", "channel"]
-METRIC_FIELDS: tuple[str, ...] = ("impressions", "reactions", "comments", "shares", "clicks", "saves")
+METRIC_FIELDS: tuple[str, ...] = ("impressions", "reactions", "comments", "shares", "clicks", "saves", "follows")
 
 __all__ = [
     "ChannelMetrics", "ChannelTotals", "CsvImport", "CsvImportResult", "CsvRowError", "Insight", "MetricEntry",
@@ -33,6 +33,7 @@ class MetricEntry(ApiModel):
     shares: int | None = Count
     clicks: int | None = Count
     saves: int | None = Count
+    follows: int | None = Count
 
 
 class MetricSnapshot(ApiModel):
@@ -48,6 +49,7 @@ class MetricSnapshot(ApiModel):
     shares: int | None
     clicks: int | None
     saves: int | None
+    follows: int | None = None
     entered_by: str | None
 
 

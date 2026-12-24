@@ -423,6 +423,14 @@ def probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
     }
 
 
+def _not_alpha_service(body: Any) -> None:
+    assert body["data"]["source"] == "none" and body["data"]["key_hint"] == "", body
+
+
+def _no_post(body: Any, post_id: str) -> None:
+    assert all(item["post_id"] != post_id for item in body["data"]), body
+
+
 def phase4_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
     """Publishing and performance. Alpha gets one publication (published, with a link and numbers) stored
     directly, so beta can aim at a real id and a real live link."""
@@ -456,10 +464,24 @@ def phase4_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
         ("DELETE", "/api/posts/{post_id}/publications/{channel}/published"): [
             Probe(f"{P}/publications/linkedin/published")],
         ("POST", "/api/posts/{post_id}/publications/{channel}/publish"): [
-            Probe(f"{P}/publications/linkedin/publish", "conflict")],     # no publisher: refused before the post
+            Probe(f"{P}/publications/linkedin/publish")],                 # the post is looked up first: not found
         ("POST", "/api/publications/{publication_id}/retry"): [Probe(f"/api/publications/{publication}/retry")],
         ("POST", "/api/publications/{publication_id}/by-hand"): [Probe(f"/api/publications/{publication}/by-hand")],
         ("GET", "/api/publishing/due"): [Probe("/api/publishing/due", "ok", check=no_alpha)],
+        # SMA-253 (A222-A229): the posting service
+        ("GET", "/api/posting-service"): [Probe(f"/api/posting-service?brand_id={a.brand}", "ok",
+                                                check=lambda body: _not_alpha_service(body))],
+        ("PUT", "/api/posting-service"): [Probe("/api/posting-service",
+                                                json={"api_key": "zk_beta_key_0000", "brand_id": a.brand})],
+        ("DELETE", "/api/posting-service"): [Probe(f"/api/posting-service?brand_id={a.brand}")],
+        ("GET", "/api/brands/{brand_id}/posting"): [Probe(f"{A}/posting")],
+        ("POST", "/api/posting-service/connect-link"): [
+            Probe("/api/posting-service/connect-link", json={"brand_id": a.brand, "channel": "linkedin"})],
+        ("PUT", "/api/brands/{brand_id}/channel-accounts/{channel}/service-account"): [
+            Probe(f"{A}/channel-accounts/linkedin/service-account", json={"account_id": None})],
+        ("GET", "/api/publishing/upcoming"): [Probe("/api/publishing/upcoming", "ok",
+                                                    check=lambda body: _no_post(body, a.post))],
+        ("POST", "/api/properties/{property_id}/read-service"): [Probe(f"/api/properties/{a.property}/read-service")],
         ("GET", "/api/brands/{brand_id}/channel-accounts"): [Probe(f"{A}/channel-accounts")],
         ("PUT", "/api/brands/{brand_id}/channel-accounts/{channel}"): [
             Probe(f"{A}/channel-accounts/x", json={"mode": "publisher"})],

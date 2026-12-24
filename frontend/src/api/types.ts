@@ -1521,7 +1521,7 @@ export type MarkedRead = {
 
 export type PropertyKind = "website" | "blog" | "linkedin" | "x" | "instagram";
 export type PropertyStatus = "pending" | "reading" | "ready" | "failed";
-export type ItemOrigin = "sitemap" | "feed" | "link" | "paste" | "csv" | "publication" | "export";
+export type ItemOrigin = "sitemap" | "feed" | "link" | "paste" | "csv" | "publication" | "export" | "service"; // service: A227
 export type CandidateStatus = "new" | "picked" | "dismissed";
 
 export type Property = {
@@ -1538,6 +1538,7 @@ export type Property = {
   item_count: number;
   job_id?: string; // a read in progress
   created_at: string;
+  service_account?: string | null; // A227: the picked posting-service account a social property is read from
 };
 
 export type PropertyCreate = {
@@ -1679,6 +1680,8 @@ export type Publication = {
   attempts: number;
   error: ErrorInfo | null;
   slot_id: string | null;
+  service?: string | null; // A224: the posting service this channel goes through ("zernio")
+  handed_over: boolean; // the service holds it: scheduled there, goes out even if content0 is down
 };
 
 export type PublishingState = {
@@ -1725,6 +1728,12 @@ export type ChannelAccount = {
   handle: string;
   page_url: string;
   mode: PostingMode;
+  service?: string | null; // A229: the posting-service account picked for this channel
+  account_id?: string | null;
+  account_name: string;
+  account_kind?: string | null;
+  account_state?: string | null; // connected | needs_reconnect | error
+  account_reason?: string | null;
 };
 
 export type ChannelAccountUpdate = {
@@ -1746,6 +1755,7 @@ export type MetricEntry = {
   shares?: number;
   clicks?: number;
   saves?: number;
+  follows?: number;
 };
 
 export type MetricSnapshot = {
@@ -1761,6 +1771,7 @@ export type MetricSnapshot = {
   shares: number | null;
   clicks: number | null;
   saves: number | null;
+  follows?: number | null;
   entered_by: string | null;
 };
 
@@ -1846,4 +1857,93 @@ export type LinkedInExportResult = {
   errors: ImportLineError[];
   columns_found: string[];
   columns_ignored: string[];
+};
+
+// --- A222-A229: the posting service (contracts/posting.py) ------------------------------------------------------
+
+export type ServiceSource = "brand" | "tenant" | "deployment" | "none";
+export type ServiceChannelState = "not_connected" | "connected" | "needs_reconnect" | "error";
+
+export type PostingKeyUpdate = {
+  service: "zernio";
+  api_key: string;
+  brand_id?: string | null; // a brand's own key; default: the tenant's
+};
+
+export type PostingServiceState = {
+  service: "zernio";
+  label: string; // "Zernio"
+  state: "connected" | "not_connected" | "error";
+  source: ServiceSource;
+  key_hint: string; // the key's last 4 characters, or ""
+  reason: string;
+  webhook_url: string | null;
+  webhook_registered: boolean;
+  brand_overrides: string[];
+};
+
+export type ServiceAccountView = {
+  id: string;
+  channel: Channel | null; // null: a platform content0 does not post to
+  platform: string;
+  name: string;
+  handle: string;
+  url: string;
+  kind: string; // organization | personal | profile
+  state: "connected" | "needs_reconnect" | "error";
+  reason: string | null;
+  followers: number | null;
+  pickable: boolean; // a LinkedIn personal profile cannot be the company page
+  note: string | null;
+};
+
+export type ChannelConnection = {
+  channel: Channel;
+  state: ServiceChannelState;
+  account_id: string | null;
+  account_name: string;
+  account_kind: string | null;
+  reason: string | null;
+};
+
+export type BrandPosting = {
+  brand_id: string;
+  service: PostingServiceState;
+  accounts: ServiceAccountView[];
+  channels: ChannelConnection[]; // linkedin, x, instagram
+  accounts_error?: string | null;
+};
+
+export type ConnectLinkRequest = {
+  brand_id: string;
+  channel: Channel;
+  reconnect: boolean;
+};
+
+export type ConnectLink = {
+  url: string;
+};
+
+export type PickAccount = {
+  account_id?: string | null; // null: post this channel by hand again
+};
+
+export type ServiceReadResult = {
+  property_id: string;
+  imported: number;
+  updated: number;
+  numbers: number;
+  account_name: string;
+};
+
+export type UpcomingItem = {
+  publication_id: string;
+  post_id: string;
+  title: string;
+  brand_id: string;
+  channel: Channel;
+  status: PublicationStatus;
+  scheduled_at: string;
+  service: string | null; // "zernio" when handed over
+  handed_over: boolean;
 };
