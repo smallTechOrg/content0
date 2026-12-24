@@ -1,0 +1,2 @@
+{% from "macros.html.j2" import text %}
+<div class="v v-quote"><div class="qwrap"><div class="qmark" data-part="quote_mark" data-kind="rule" data-shape="rule" data-color-role="highlight"></div><div class="qtext">{{ text(v.quote, "quote") }}{% if v.attribution %}{{ text(v.attribution, "attribution") }}{% endif %}</div></div></div>

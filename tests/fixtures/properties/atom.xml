@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Northwind news</title>
+  <link href="https://northwind.example/news"/>
+  <updated>2026-12-10T12:00:00Z</updated>
+  <entry>
+    <title>Northwind opens a Berlin office</title>
+    <link rel="alternate" href="https://northwind.example/news/berlin"/>
+    <published>2026-12-10T12:00:00Z</published>
+    <category term="Company"/>
+    <summary type="html">&lt;p&gt;Our new Berlin office will host the platform and design teams from January, with room for 40 people.&lt;/p&gt;</summary>
+  </entry>
+  <entry>
+    <title>Shipping notes for November</title>
+    <link rel="alternate" href="/news/november"/>
+    <updated>2026-11-30T18:00:00+01:00</updated>
+    <content type="text">Twenty-two releases went out in November, each with fewer than ten changes.</content>
+  </entry>
+</feed>

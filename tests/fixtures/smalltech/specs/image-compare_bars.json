@@ -1,0 +1,37 @@
+{
+  "kind": "image",
+  "topic": "Median time to first deploy fell from 14 days to 9 days after teams adopted AI pair review. The survey covered 420 enterprises.",
+  "series_label": "State of AI 2026",
+  "source": "State of AI 2026 survey",
+  "basis": "420 enterprises",
+  "spec": {
+    "series_label": "State of AI 2026",
+    "headline": "AI review cut the time to deploy",
+    "highlight": [
+      "time to deploy"
+    ],
+    "visual": {
+      "type": "compare_bars",
+      "bars": [
+        {
+          "label": "Before",
+          "value_text": "14 days",
+          "value": 14
+        },
+        {
+          "label": "After",
+          "value_text": "9 days",
+          "value": 9
+        }
+      ],
+      "changed_index": 1,
+      "changed_role": "positive_mark",
+      "moved": true,
+      "axis_label": "Median days to first deploy"
+    },
+    "footer": {
+      "source": "State of AI 2026 survey",
+      "basis": "420 enterprises"
+    }
+  }
+}

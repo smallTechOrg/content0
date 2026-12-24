@@ -1,0 +1,54 @@
+{
+  "kind": "video",
+  "topic": "68% of enterprises moved at least one AI pilot into production in 2026. The hard part is the workflow, not the model. The survey covered 420 enterprises.",
+  "series_label": "State of AI 2026",
+  "source": "State of AI 2026 survey",
+  "basis": "420 enterprises",
+  "spec": {
+    "scenes": [
+      {
+        "slide": {
+          "series_label": "State of AI 2026",
+          "headline": "Most AI pilots now reach production",
+          "highlight": [
+            "reach production"
+          ],
+          "visual": {
+            "type": "hero_number",
+            "value": "68%",
+            "caption": "of enterprises shipped an AI pilot"
+          },
+          "footer": {
+            "source": "State of AI 2026 survey",
+            "basis": "420 enterprises"
+          }
+        },
+        "hold_ms": 2000
+      },
+      {
+        "slide": {
+          "series_label": "State of AI 2026",
+          "headline": "Start with the workflow",
+          "highlight": [
+            "the workflow"
+          ],
+          "visual": {
+            "type": "quote",
+            "text": "The hard part of AI is not the model. It is the workflow around it.",
+            "attribution": "Field note"
+          },
+          "footer": {
+            "source": "State of AI 2026 survey",
+            "basis": "420 enterprises"
+          }
+        },
+        "hold_ms": 2000
+      }
+    ],
+    "motion": {
+      "source": "preset",
+      "css": "",
+      "note": ""
+    }
+  }
+}

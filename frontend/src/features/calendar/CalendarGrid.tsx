@@ -1,0 +1,294 @@
+// Month and week views of the slots, with themes as bands. Below 768 px the week view becomes a list of days;
+// the month view keeps seven narrow columns and shows each slot as a small chip.
+import type { DragEvent } from "react";
+import { useState } from "react";
+import { Link } from "react-router";
+
+import type { CalendarSlot, Theme, UpcomingItem } from "../../api/types";
+import { channelName } from "../posts/shared";
+import { cellClass, dayLabel, IDEA_DRAG_TYPE, shownLabel, shownStatus, WEEKDAYS } from "./model";
+
+export type CalendarView = "month" | "week";
+
+const CHANNEL_SHORT: Record<CalendarSlot["channel"], string> = { linkedin: "in", x: "X", instagram: "IG" };
+
+type CellProps = {
+  slot: CalendarSlot;
+  compact: boolean;
+  droppable: boolean;
+  onOpen: (slot: CalendarSlot) => void;
+  onDropIdea: (slotId: string, ideaId: string) => void;
+  /** Files from the desktop may be dropped on an open slot: they become an uploaded post (P4-U). */
+  fileDroppable: boolean;
+  onDropFiles: (slot: CalendarSlot, files: File[]) => void;
+  /** The slot whose dropped files are being uploaded now. */
+  uploadingId: string | null;
+};
+
+function hasFiles(event: DragEvent<HTMLElement>): boolean {
+  return Array.from(event.dataTransfer.types).includes("Files");
+}
+
+function SlotCell({ slot, compact, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId }: CellProps) {
+  const [over, setOver] = useState(false);
+  const [fileOver, setFileOver] = useState(false);
+  const status = shownStatus(slot);
+  const accepts = droppable && !slot.post_id;
+  const acceptsFiles = fileDroppable && !slot.post_id && uploadingId === null;
+  const uploading = uploadingId === slot.id;
+  const label = `${slot.local_time} ${channelName(slot.channel)}: ${shownLabel(status)}${slot.topic ? `, ${slot.topic}` : ""}`;
+  return (
+    <button
+      type="button"
+      data-testid="slot-cell"
+      data-slot-id={slot.id}
+      data-status={status}
+      data-date={slot.local_date}
+      data-time={slot.local_time}
+      data-channel={slot.channel}
+      title={label}
+      aria-label={label}
+      onClick={() => onOpen(slot)}
+      onDragOver={(event) => {
+        if (hasFiles(event)) {
+          if (!acceptsFiles) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+          setFileOver(true);
+          return;
+        }
+        if (!accepts || !event.dataTransfer.types.includes(IDEA_DRAG_TYPE)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setOver(true);
+      }}
+      onDragLeave={() => {
+        setOver(false);
+        setFileOver(false);
+      }}
+      onDrop={(event) => {
+        setOver(false);
+        setFileOver(false);
+        if (event.dataTransfer.files.length > 0) {
+          event.preventDefault();
+          if (acceptsFiles) onDropFiles(slot, Array.from(event.dataTransfer.files));
+          return;
+        }
+        const ideaId = event.dataTransfer.getData(IDEA_DRAG_TYPE);
+        if (!accepts || !ideaId) return;
+        event.preventDefault();
+        onDropIdea(slot.id, ideaId);
+      }}
+      className={`block w-full min-w-0 rounded border text-left text-xs text-slate-800 hover:ring-2 hover:ring-indigo-300 focus-visible:outline-2 focus-visible:outline-indigo-600 ${cellClass(status)} ${over ? "ring-2 ring-indigo-500" : ""} ${fileOver ? "ring-2 ring-emerald-500 bg-emerald-50" : ""} ${compact ? "px-1 py-0.5" : "px-2 py-1.5"}`}
+    >
+      {fileOver || uploading ? (
+        <span data-testid={fileOver ? "slot-drop-hint" : "slot-uploading"} className="pointer-events-none block min-w-0 break-words text-[11px] font-semibold text-emerald-800">
+          {fileOver ? "Drop to upload a post here" : "Uploading…"}
+        </span>
+      ) : null}
+      {compact ? (
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="shrink-0 font-semibold">{CHANNEL_SHORT[slot.channel]}</span>
+          <span className="hidden shrink-0 sm:inline">{slot.local_time}</span>
+          <span className="hidden min-w-0 truncate lg:inline">{slot.topic ?? shownLabel(status)}</span>
+        </span>
+      ) : (
+        <span className="block min-w-0">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+            <span className="font-semibold">{slot.local_time}</span>
+            <span>{channelName(slot.channel)}</span>
+            <span className="ml-auto text-[11px] font-medium" data-testid="slot-cell-status">
+              {shownLabel(status)}
+            </span>
+          </span>
+          <span className="mt-0.5 line-clamp-3 block break-words text-slate-700">{slot.topic ?? (slot.status === "open" ? "No topic yet" : "")}</span>
+          {slot.error ? <span className="mt-0.5 block truncate text-rose-700">{slot.error.message}</span> : null}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** "YYYY-MM-DD" and "HH:MM" of an instant in the calendar's time zone. */
+export function zonedParts(iso: string, timeZone: string): { date: string; time: string } {
+  const at = new Date(iso);
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
+    const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+    return { date: `${get("year")}-${get("month")}-${get("day")}`, time: `${get("hour")}:${get("minute")}` };
+  } catch {
+    return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+  }
+}
+
+/** A scheduled publication on its day (A229): channel · title · time, linking to the post; "Zernio" when handed over. */
+function UpcomingChip({ item, timeZone, compact }: { item: UpcomingItem; timeZone: string; compact: boolean }) {
+  const { time } = zonedParts(item.scheduled_at, timeZone);
+  const label = `${channelName(item.channel)} · ${item.title} · ${time}${item.handed_over ? " · Zernio" : ""}`;
+  return (
+    <Link
+      to={`/posts/${item.post_id}`}
+      data-testid={`calendar-upcoming-${item.publication_id}`}
+      data-handed-over={item.handed_over ? "true" : "false"}
+      title={label}
+      aria-label={`Scheduled: ${label}`}
+      className="block min-w-0 rounded border border-indigo-200 bg-indigo-50 px-1 py-0.5 text-[11px] text-indigo-900 hover:ring-2 hover:ring-indigo-300"
+    >
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="shrink-0 font-semibold">{CHANNEL_SHORT[item.channel]}</span>
+        <span className={`${compact ? "hidden lg:inline" : "inline"} min-w-0 truncate`}>{item.title}</span>
+        <span className={`${compact ? "hidden sm:inline" : "inline"} shrink-0`}>{time}</span>
+        {item.handed_over ? <span className={`${compact ? "hidden md:inline" : "inline"} shrink-0 rounded bg-indigo-600 px-1 text-[10px] font-semibold text-white`}>Zernio</span> : null}
+      </span>
+    </Link>
+  );
+}
+
+/** The themes that touch a week, as bands spanning their days (columns 1-7). */
+function ThemeBands({ week, themes, className = "" }: { week: string[]; themes: Theme[]; className?: string }) {
+  const first = week[0] ?? "";
+  const last = week[week.length - 1] ?? "";
+  const touching = themes.filter((theme) => theme.starts_on <= last && theme.ends_on >= first);
+  if (touching.length === 0) return null;
+  return (
+    <div className={`grid min-w-0 grid-cols-7 gap-x-1 gap-y-0.5 ${className}`}>
+      {touching.map((theme) => {
+        const start = Math.max(0, week.findIndex((day) => day >= theme.starts_on));
+        const endIndex = week.findIndex((day) => day > theme.ends_on);
+        const end = endIndex === -1 ? week.length : endIndex;
+        return (
+          <div
+            key={theme.id}
+            data-testid="theme-band"
+            data-theme-id={theme.id}
+            title={theme.notes ? `${theme.name}: ${theme.notes}` : theme.name}
+            style={{ gridColumn: `${start + 1} / ${end + 1}` }}
+            className="min-w-0 truncate rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900"
+          >
+            {theme.name}
+            {theme.pillar ? <span className="font-normal"> · {theme.pillar}</span> : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type GridProps = {
+  view: CalendarView;
+  days: string[]; // whole weeks, Monday first
+  month: string; // first of the shown month (month view)
+  today: string;
+  slots: CalendarSlot[];
+  themes: Theme[];
+  droppable: boolean;
+  onOpen: (slot: CalendarSlot) => void;
+  onDropIdea: (slotId: string, ideaId: string) => void;
+  fileDroppable: boolean;
+  onDropFiles: (slot: CalendarSlot, files: File[]) => void;
+  uploadingId: string | null;
+  /** Scheduled publications of the range and the calendar's time zone (A229). */
+  upcoming?: UpcomingItem[];
+  timeZone?: string;
+};
+
+export function CalendarGrid({ view, days, month, today, slots, themes, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId, upcoming = [], timeZone = "UTC" }: GridProps) {
+  const upcomingByDay = new Map<string, UpcomingItem[]>();
+  for (const item of upcoming) {
+    const { date } = zonedParts(item.scheduled_at, timeZone);
+    const list = upcomingByDay.get(date) ?? [];
+    list.push(item);
+    upcomingByDay.set(date, list);
+  }
+  const byDay = new Map<string, CalendarSlot[]>();
+  for (const slot of slots) {
+    const list = byDay.get(slot.local_date) ?? [];
+    list.push(slot);
+    byDay.set(slot.local_date, list);
+  }
+  for (const list of byDay.values()) list.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const weeks: string[][] = [];
+  for (let index = 0; index < days.length; index += 7) weeks.push(days.slice(index, index + 7));
+
+  if (view === "week") {
+    const week = weeks[0] ?? [];
+    return (
+      <div data-testid="calendar-week" className="min-w-0">
+        <ThemeBands week={week} themes={themes} className="mb-1 hidden md:grid" />
+        <ol className="grid min-w-0 grid-cols-1 gap-2 md:grid-cols-7 md:gap-1">
+          {week.map((day) => {
+            const list = byDay.get(day) ?? [];
+            const dayThemes = themes.filter((theme) => theme.starts_on <= day && theme.ends_on >= day);
+            return (
+              <li key={day} data-testid="calendar-day" data-date={day} className={`min-w-0 rounded-md border p-2 ${day === today ? "border-indigo-400 bg-indigo-50/40" : "border-slate-200 bg-white"}`}>
+                <p className={`text-xs font-semibold ${day === today ? "text-indigo-700" : "text-slate-700"}`}>{dayLabel(day)}</p>
+                {dayThemes.length > 0 ? (
+                  <p className="mt-1 flex flex-wrap gap-1 md:hidden">
+                    {dayThemes.map((theme) => (
+                      <span key={theme.id} className="min-w-0 truncate rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
+                        {theme.name}
+                      </span>
+                    ))}
+                  </p>
+                ) : null}
+                <div className="mt-1.5 grid min-w-0 gap-1">
+                  {list.length === 0 && !upcomingByDay.has(day) ? <p className="text-xs text-slate-400">No slot</p> : null}
+                  {list.map((slot) => (
+                    <SlotCell key={slot.id} slot={slot} compact={false} droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} />
+                  ))}
+                  {(upcomingByDay.get(day) ?? []).map((item) => (
+                    <UpcomingChip key={item.publication_id} item={item} timeZone={timeZone} compact={false} />
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    );
+  }
+
+  const monthKey = month.slice(0, 7);
+  return (
+    <div data-testid="calendar-month" className="min-w-0">
+      <div className="grid min-w-0 grid-cols-7 gap-1 pb-1 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        {WEEKDAYS.map((day) => (
+          <span key={day.key} className="min-w-0 truncate">
+            {day.short}
+          </span>
+        ))}
+      </div>
+      <div className="grid min-w-0 gap-1">
+        {weeks.map((week) => (
+          <div key={week[0]} className="min-w-0">
+            <ThemeBands week={week} themes={themes} className="mb-0.5" />
+            <div className="grid min-w-0 grid-cols-7 gap-1">
+              {week.map((day) => {
+                const list = byDay.get(day) ?? [];
+                const inMonth = day.slice(0, 7) === monthKey;
+                return (
+                  <div
+                    key={day}
+                    data-testid="calendar-day"
+                    data-date={day}
+                    className={`min-h-16 min-w-0 rounded border p-0.5 sm:min-h-24 sm:p-1 ${day === today ? "border-indigo-400" : "border-slate-200"} ${inMonth ? "bg-white" : "bg-slate-50 text-slate-400"}`}
+                  >
+                    <p className={`text-[11px] font-semibold ${day === today ? "text-indigo-700" : ""}`}>{Number(day.slice(8))}</p>
+                    <div className="mt-0.5 grid min-w-0 gap-0.5">
+                      {list.map((slot) => (
+                        <SlotCell key={slot.id} slot={slot} compact droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} />
+                      ))}
+                      {(upcomingByDay.get(day) ?? []).map((item) => (
+                        <UpcomingChip key={item.publication_id} item={item} timeZone={timeZone} compact />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

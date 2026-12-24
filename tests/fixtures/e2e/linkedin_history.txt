@@ -1,0 +1,19 @@
+2026-12-01
+How we run an AI pilot that survives contact with production, in five steps.
+https://www.linkedin.com/posts/smoke-brand-ai-pilot-five-steps
+Most AI pilots never leave the lab. In our 2026 State of AI survey of 420 enterprises, 68% had moved at least one pilot into production, and almost all of them followed the same order.
+Step one: pick one workflow that already has an owner and a number, such as the time to answer a support ticket.
+Step two: measure that number for two weeks before anything changes, so there is a baseline nobody can argue with.
+Step three: ship the assistant to a small group of 12 people first, never the whole department.
+Step four: compare the number after four weeks with the baseline, and write down what the team stopped doing.
+Step five: only then decide to scale, pause or stop, and say which of the three it is in public.
+The teams that skipped the baseline could not tell whether the pilot worked. The teams that shipped to everyone at once spent their first month on support instead of learning.
+Our two-day workshop walks a team through these five steps with their own workflow. If you want the checklist we use, comment "pilot" and we will send it.
+---
+2026-11-17
+62% of engineering teams now use AI for code review. Only 19% use it for incident response.
+That gap says more about trust than about tools: code review has a human in the loop by default, incident response does not.
+---
+2026-11-03
+We just published the 2026 edition of State of AI. 420 enterprises answered 40 questions about what they actually run in production.
+The short version: fewer experiments, more workflows with an owner and a number.

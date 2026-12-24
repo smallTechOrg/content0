@@ -1,0 +1,8 @@
+{% from "macros.html.j2" import text, sizer %}
+<div class="v v-compare"{% if v.track_cap %} style="--track-cap:{{ v.track_cap }}px"{% endif %}><div class="card{% if v.card %} boxed{% endif %}" data-part="card" data-kind="card"{% if v.card %} data-shape="card" data-color-role="card_ground"{% endif %}>
+<div class="cgrid labels-{{ v.labels }}">
+{% for bar in v.bars %}{% if loop.index == 2 and v.arrow %}<div class="arrowrow"><div class="arrow{% if not v.arrow.forward %} back{% endif %}" data-part="arrow" data-kind="rule" data-shape="rule" data-color-role="muted_text" style="margin-left:{{ v.arrow.from }}%;width:{{ v.arrow.width }}%"><i></i></div></div>
+{% endif %}<div class="group">{% if v.labels == "above" %}{{ text(bar.label, "label") }}{% endif %}<div class="track"><div class="bar" data-part="bar" data-item="{{ bar.item }}" data-kind="bar" data-shape="data_mark" data-color-role="{{ bar.role }}" style="width:{{ bar.percent }}%;background:var(--c-{{ bar.role }})"></div>{{ text(bar.value, "value") }}</div>{{ sizer(bar.value) }}{% if v.labels != "above" %}{{ text(bar.label, "label") }}{% endif %}</div>
+{% endfor %}</div>
+{% if v.axis %}<div class="axisline" data-shape="rule" data-color-role="line"></div>{{ text(v.axis, "axis") }}{% endif %}
+</div></div>

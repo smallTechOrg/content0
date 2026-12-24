@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Northwind engineering blog</title>
+    <link>https://northwind.example/blog</link>
+    <description>Notes from the Northwind engineering team.</description>
+    <item>
+      <title>How we cut our release cycle from 14 days to 3</title>
+      <link>https://northwind.example/blog/release-cycle</link>
+      <pubDate>Tue, 01 Dec 2026 09:00:00 GMT</pubDate>
+      <category>Delivery</category>
+      <content:encoded><![CDATA[<p>Two years ago a release at Northwind took 14 days from the last merged change to the moment a customer could use it. Today it takes 3.</p><p>We changed five habits, one at a time: small changes, automated checks, a release checklist instead of a sign-off meeting, daily releases, and a visible cycle-time chart. Only 2 of the 14 days were spent building and testing; 86 percent of the release cycle was queue time spent waiting for reviews, test passes and meetings.</p>]]></content:encoded>
+    </item>
+    <item>
+      <title>Accessibility is everyone's job</title>
+      <link>https://northwind.example/blog/accessibility</link>
+      <pubDate>Mon, 16 Nov 2026 08:30:00 GMT</pubDate>
+      <description>&lt;p&gt;Our testers now lead accessibility reviews of every new screen. Keyboard navigation, contrast and screen reader labels are checked before a feature ships, not after a customer complains.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>What our on-call rotation taught us</title>
+      <link>https://northwind.example/blog/on-call</link>
+      <pubDate>Fri, 30 Oct 2026 16:00:00 GMT</pubDate>
+      <description>A calm on-call week starts with alerts that mean something. We deleted 60 alerts that nobody acted on and kept the 14 that always led to a fix.</description>
+    </item>
+  </channel>
+</rss>

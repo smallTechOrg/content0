@@ -1,0 +1,25 @@
+# Only what the image needs: pyproject.toml, uv.lock, README.md, src/, migrations/, alembic.ini, frontend/.
+.git
+.github
+.env
+.env.*
+!.env.example
+.venv
+.pytest_cache
+.ruff_cache
+.mypy_cache
+**/__pycache__
+**/*.py[cod]
+data
+tests
+scripts
+spec
+deploy
+NOTES.md
+frontend/node_modules
+frontend/dist
+frontend/.vite
+*.tsbuildinfo
+.DS_Store
+.idea
+.vscode

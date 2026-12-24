@@ -1,0 +1,23 @@
+{
+  "_about": "The neutral starter design system (A131): the colours, modes and font family a new brand starts with. Data, not code: design/defaults.py merges it over the neutral structure. Nothing here is any brand's.",
+  "palette": [
+    {"token": "paper", "name": "Paper", "hex": "#FFFFFF", "usage": "Light ground; text on dark grounds"},
+    {"token": "ink", "name": "Ink", "hex": "#1A1A1A", "usage": "Text on light grounds; dark ground"},
+    {"token": "slate", "name": "Slate", "hex": "#5C6370", "usage": "Muted text on light grounds"},
+    {"token": "mist", "name": "Mist", "hex": "#A9B0BA", "usage": "Muted text on dark grounds"},
+    {"token": "signal", "name": "Signal blue", "hex": "#2563EB", "usage": "Highlight on light grounds"},
+    {"token": "sky", "name": "Sky", "hex": "#7FB2FF", "usage": "Highlight on dark grounds"},
+    {"token": "rule-light", "name": "Light rule", "hex": "#D9DDE3", "usage": "Lines on light grounds"},
+    {"token": "rule-dark", "name": "Dark rule", "hex": "#3A3F47", "usage": "Lines on dark grounds"}
+  ],
+  "modes": {
+    "light": {"label": "Light", "logo_ground": "light",
+              "roles": {"ground": "paper", "text": "ink", "highlight": "signal", "muted_text": "slate",
+                        "line": "rule-light"}},
+    "dark": {"label": "Dark", "logo_ground": "dark",
+             "roles": {"ground": "ink", "text": "paper", "highlight": "sky", "muted_text": "mist",
+                       "line": "rule-dark"}}
+  },
+  "default_mode": "light",
+  "family": "Inter"
+}

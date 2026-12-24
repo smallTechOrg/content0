@@ -1,0 +1,10 @@
+{% from "macros.html.j2" import region with context %}
+<section class="slide flow-{{ slide.flow }}" data-scene="{{ slide.scene }}" data-headline-max="{{ slide.headline_max }}"{% if video %} style="--t0:{{ slide.t0 }}ms"{% endif %}>
+{% if slide.top %}<header class="slot slot-top{% if slide.top_row %} row{% endif %}">{% for r in slide.top %}{{ region(r) }}{% endfor %}</header>
+{% endif %}<div class="body">
+{% if slide.flow == "split" %}{% if slide.text_col %}<div class="col col-text">{% for r in slide.text_col %}{{ region(r) }}{% endfor %}</div>
+{% endif %}{% if slide.visual_col %}<div class="col col-visual">{% for r in slide.visual_col %}{{ region(r) }}{% endfor %}</div>
+{% endif %}{% else %}{% for slot in slide.body_slots %}<div class="slot slot-{{ slot.name }}{% if slot.has_visual %} has-visual{% endif %}">{% for r in slot.regions %}{{ region(r) }}{% endfor %}</div>
+{% endfor %}{% endif %}</div>
+{% if slide.bottom %}<footer class="slot slot-bottom{% if slide.bottom_row %} row{% endif %}">{% for r in slide.bottom %}{{ region(r) }}{% endfor %}</footer>
+{% endif %}</section>

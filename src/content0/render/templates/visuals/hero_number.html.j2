@@ -1,0 +1,2 @@
+{% from "macros.html.j2" import text %}
+<div class="v v-hero">{{ text(v.value, "value") }}{% if v.caption %}{{ text(v.caption, "caption") }}{% endif %}</div>
