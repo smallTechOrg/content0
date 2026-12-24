@@ -7,6 +7,7 @@ candidate of another tenant is "not found". Write operations refuse an archived 
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -27,6 +28,7 @@ from content0.contracts.properties import (
     HistoryImport,
     ImportLineError,
     ImportResult,
+    LinkedInExportResult,
     PropertyCreate,
     PropertyItemDetail,
     PropertyUpdate,
@@ -147,7 +149,9 @@ def _item_views(session: Session, items: list[PropertyItem]) -> list[PropertyIte
                              chars=len(item.text or ""), preview=(item.text or "")[:PREVIEW_CHARS],
                              topics=[str(topic) for topic in (item.topics or [])], pillar=item.pillar,
                              format=item.format, post_ids=posts.get(item.id, []),  # type: ignore[arg-type]
-                             candidate_count=candidates.get(item.id, 0))
+                             candidate_count=candidates.get(item.id, 0),
+                             metrics={str(key): float(value) for key, value in (item.metrics or {}).items()
+                                      if isinstance(value, (int, float))} or None)
             for item in items]
 
 
@@ -367,6 +371,9 @@ def import_linkedin_page(ctx: TenantContext, property_id: str) -> ImportResult:
         prop = _property(session, property_id, write=True)
         if prop.kind != "linkedin":
             raise Conflict("conflict", "Only a LinkedIn property is read from the connected LinkedIn page.")
+    if get_deps().settings.publisher != "linkedin":          # A221: dormant unless switched on
+        raise Conflict("conflict", "Reading the page through LinkedIn's API is switched off.",
+                       hint="Import the page's analytics export instead (Import LinkedIn page export).")
     posts = _run(recent_page_posts(ctx, get_deps().settings))
     blocks = []
     for post in posts:
@@ -379,6 +386,75 @@ def import_linkedin_page(ctx: TenantContext, property_id: str) -> ImportResult:
     if not blocks:
         return ImportResult(imported=0, skipped_duplicates=0, errors=[])
     return import_history(ctx, property_id, HistoryImport(format="paste", text="\n---\n".join(blocks)))
+
+
+def import_linkedin_export(ctx: TenantContext, data: bytes, filename: str, *, property_id: str | None = None,
+                           brand_id: str | None = None, page_url: str | None = None) -> LinkedInExportResult:
+    """P4-X: a LinkedIn page analytics export into a LinkedIn property (the one given, or a new one for the brand).
+    New posts become items; a post already there (same link) is updated in place with its new numbers (A220)."""
+    from content0.contracts.properties import PropertyCreate
+    from content0.properties import linkedin_export
+
+    require_role(ctx, "editor")
+    parsed = linkedin_export.parse(data, filename)
+    if property_id is None:
+        if not brand_id:
+            raise ValidationFailed("Pick the LinkedIn page property, or the brand to add one to.")
+        url = (page_url or "").strip() or _page_of(parsed.rows) or "https://www.linkedin.com/"
+        property_id = create_property(ctx, PropertyCreate(brand_id=brand_id, kind="linkedin", url=url,
+                                                          name="LinkedIn page")).id
+    imported = updated = 0
+    with tenant_session(ctx) as session:
+        prop = _property(session, property_id, write=True)
+        if prop.kind != "linkedin":
+            raise Conflict("conflict", "A LinkedIn page export goes into a LinkedIn property.")
+        existing = {(item.url or "").rstrip("/"): item for item in session.scalars(
+            select(PropertyItem).where(PropertyItem.property_id == prop.id))}
+        now = clock.utc_now().isoformat()
+        for row in parsed.rows:
+            text = row.text or f"LinkedIn post of {row.published.date().isoformat() if row.published else 'the page'}"
+            metrics = {**row.metrics, "imported_at": now}
+            item = existing.get(row.link.rstrip("/"))
+            if item is None:
+                item = PropertyItem(property_id=prop.id, brand_id=prop.brand_id, url=row.link,
+                                    title=history.title_of(text)[:300], published_at=row.published, origin="export",
+                                    text=text[:MAX_ITEM_CHARS], content_hash=content_hash(row.link, text),
+                                    topics=topics_of(text), pillar=None, format=linkedin_export.item_format(row.kind),
+                                    metrics=metrics)
+                session.add(item)
+                session.flush()
+                replace_item_chunks(session, item)
+                existing[row.link.rstrip("/")] = item
+                imported += 1
+                continue
+            changed_text = bool(row.text) and row.text[:MAX_ITEM_CHARS] != (item.text or "")
+            if changed_text:
+                item.text = row.text[:MAX_ITEM_CHARS]
+                item.title = history.title_of(row.text)[:300]
+                item.topics = topics_of(row.text)
+                item.content_hash = content_hash(row.link, row.text)
+            item.published_at = row.published or item.published_at
+            item.format = linkedin_export.item_format(row.kind) or item.format
+            item.metrics = {**(item.metrics or {}), **metrics}
+            if changed_text:
+                session.flush()
+                replace_item_chunks(session, item)
+            updated += 1
+        if imported or updated:
+            prop.last_good_read_at = clock.utc_now()
+            prop.status = "ready"
+    return LinkedInExportResult(property_id=property_id, imported=imported, updated=updated,
+                                errors=[ImportLineError(line=line, message=message) for line, message in parsed.errors],
+                                columns_found=parsed.found, columns_ignored=parsed.ignored)
+
+
+def _page_of(rows: list) -> str | None:  # noqa: ANN001 - ExportRow
+    """The company page address, read from a post link when it carries one."""
+    for row in rows:
+        found = re.search(r"https://www\.linkedin\.com/company/[^/?#]+", row.link)
+        if found:
+            return found.group(0)
+    return None
 
 
 # --- repurposing -------------------------------------------------------------------------------------------

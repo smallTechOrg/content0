@@ -12,13 +12,14 @@ from content0.contracts.production import Direction
 
 PropertyKind = Literal["website", "blog", "linkedin", "x", "instagram"]
 PropertyStatus = Literal["pending", "reading", "ready", "failed"]
-ItemOrigin = Literal["sitemap", "feed", "link", "paste", "csv", "publication"]
+ItemOrigin = Literal["sitemap", "feed", "link", "paste", "csv", "publication", "export"]   # export: P4-X
 CandidateStatus = Literal["new", "picked", "dismissed"]
 SOCIAL_KINDS: tuple[str, ...] = ("linkedin", "x", "instagram")
 
 __all__ = [
     "AlreadySaid", "CandidatePick", "CandidatePicked", "GapIdeasRequest", "HistoryImport", "ImportLineError",
-    "ImportResult", "ItemFact", "Property", "PropertyCreate", "PropertyItem", "PropertyItemDetail", "PropertyLinks",
+    "ImportResult", "ItemFact",
+    "LinkedInExportResult", "Property", "PropertyCreate", "PropertyItem", "PropertyItemDetail", "PropertyLinks",
     "PropertyUpdate", "RepurposeCandidate", "RepurposeRequest",
 ]
 
@@ -73,6 +74,7 @@ class PropertyItem(ApiModel):
     format: Format | None                               # social history: what the post was
     post_ids: list[str]                                 # posts made from it (post.property_item_id)
     candidate_count: int
+    metrics: dict[str, float] | None = None             # P4-X: numbers from a LinkedIn page export
 
 
 class PropertyItemDetail(PropertyItem):
@@ -97,6 +99,17 @@ class ImportResult(ApiModel):
     imported: int
     skipped_duplicates: int
     errors: list[ImportLineError]
+
+
+class LinkedInExportResult(ApiModel):
+    """P4-X: a LinkedIn page analytics export imported into a LinkedIn property."""
+
+    property_id: str
+    imported: int                                       # new posts
+    updated: int                                        # posts already there (same link), updated in place
+    errors: list[ImportLineError]
+    columns_found: list[str]
+    columns_ignored: list[str]
 
 
 class RepurposeRequest(ApiModel):

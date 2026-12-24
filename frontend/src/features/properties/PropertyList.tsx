@@ -9,6 +9,7 @@ import { Badge, Button, EmptyState, ErrorNote, useToast } from "../../ui";
 import { formatWhen, Loading } from "../posts/shared";
 import { AddPropertyForm } from "./AddPropertyForm";
 import { propertyApi, propertyKeys, useProperties } from "./api";
+import { LinkedInExportPanel } from "./LinkedInExport";
 import { InlineConfirm, isSocial, JobPanel, KIND_NAMES, PropertyStatusBadge, safeHref } from "./parts";
 
 type RowProps = { property: Property; selected: boolean; onSelect: () => void; onDeleted: () => void };
@@ -130,6 +131,7 @@ export function PropertyList({ brandId, selectedId, onSelect }: Props) {
   const { can } = useSession();
   const query = useProperties(brandId);
   const [adding, setAdding] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const properties = query.data?.items ?? [];
 
   return (
@@ -138,12 +140,22 @@ export function PropertyList({ brandId, selectedId, onSelect }: Props) {
         <h2 id="property-list-title" className="text-base font-semibold text-slate-900">
           Properties
         </h2>
-        {can("admin") && !adding ? (
-          <Button size="sm" onClick={() => setAdding(true)} data-testid="property-add">
-            Add property
-          </Button>
-        ) : null}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {can("editor") && !exporting ? (
+            <Button size="sm" variant="secondary" onClick={() => setExporting(true)} data-testid="linkedin-export-open">
+              Import LinkedIn page export
+            </Button>
+          ) : null}
+          {can("admin") && !adding ? (
+            <Button size="sm" onClick={() => setAdding(true)} data-testid="property-add">
+              Add property
+            </Button>
+          ) : null}
+        </div>
       </div>
+      {exporting && can("editor") ? (
+        <LinkedInExportPanel brandId={brandId} properties={properties} onImported={onSelect} onClose={() => setExporting(false)} />
+      ) : null}
       {adding ? (
         <AddPropertyForm
           brandId={brandId}

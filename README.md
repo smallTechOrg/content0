@@ -187,11 +187,13 @@ CONTENT0_DATABASE_URL=sqlite:////tmp/content0-try.sqlite3 uv run alembic downgra
   an optional time. It becomes a draft that goes through review, approval, the slot, the pack and publishing like
   any post; content0 does not redraw it but warns about sizes, slides and caption limits. Claude can push the same
   through Zer0 with the MCP tools `submit_post` and `attach_asset`.
-- **LinkedIn pages, posted for you.** Each organisation connects its own LinkedIn app and page in Zer0; content0
-  borrows it. An approved post then offers "Publish to LinkedIn page" (with a confirm step showing exactly what
-  goes), and a scheduled post goes at its time when Connections › Channel accounts says LinkedIn is posted "through
-  the publisher". X and Instagram are posted by hand from the pack, which stays the fallback for everything. Without
-  Zer0 (developer mode) there is no publisher: "No publisher is connected" is the normal state there.
+- **Your page's LinkedIn history.** On Properties, "Import LinkedIn page export" takes the file from your page's
+  Analytics → Content → Export (XLS, XLSX or CSV). Each post becomes something the page already said, with its
+  numbers; importing again updates the same posts.
+- **Posting is from the pack.** content0 posts nothing itself today. A LinkedIn page publisher through LinkedIn's
+  API was built and is switched off (the API route was dropped, A221; `CONTENT0_PUBLISHER=linkedin` would turn it on,
+  with Zer0's LinkedIn lending also switched on). "No publisher is connected" is the normal state; browser
+  automation (SMA-187) is the future route behind the same `Publisher` interface.
 - The founder's journey, counted: `uv run python tests/e2e/ui_smoke.py --journey phase4 --tag after` (screens and
   `p4-after-effort.json` in `data/screens/`).
 

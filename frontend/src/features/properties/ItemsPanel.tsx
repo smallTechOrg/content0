@@ -20,7 +20,36 @@ const ORIGIN_NAMES: Record<PropertyItem["origin"], string> = {
   paste: "Pasted",
   csv: "From a CSV",
   publication: "Published through content0",
+  export: "From a LinkedIn export",
 };
+
+// Order and names of the numbers a LinkedIn page export carries; ctr and engagement_rate are 0..1.
+const METRIC_LABELS: [key: string, one: string, many: string][] = [
+  ["impressions", "impression", "impressions"],
+  ["views", "view", "views"],
+  ["clicks", "click", "clicks"],
+  ["reactions", "reaction", "reactions"],
+  ["comments", "comment", "comments"],
+  ["shares", "repost", "reposts"],
+  ["follows", "follow", "follows"],
+];
+
+function percent(value: number): string {
+  return `${(value * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+}
+
+/** "1,840 impressions · 96 reactions · 4 comments · 1 repost · CTR 0.7%", or "" when there are none. */
+function formatMetrics(metrics: Record<string, number> | undefined): string {
+  if (!metrics) return "";
+  const parts: string[] = [];
+  for (const [key, one, many] of METRIC_LABELS) {
+    const value = metrics[key];
+    if (typeof value === "number" && Number.isFinite(value)) parts.push(`${value.toLocaleString()} ${value === 1 ? one : many}`);
+  }
+  if (typeof metrics.ctr === "number" && Number.isFinite(metrics.ctr)) parts.push(`CTR ${percent(metrics.ctr)}`);
+  if (typeof metrics.engagement_rate === "number" && Number.isFinite(metrics.engagement_rate)) parts.push(`Engagement ${percent(metrics.engagement_rate)}`);
+  return parts.join(" · ");
+}
 
 function RepurposeOptions({ busy, onStart }: { busy: boolean; onStart: (body: RepurposeRequest) => void }) {
   const [notes, setNotes] = useState("");
@@ -59,6 +88,7 @@ function ItemRow({ brandId, item }: { brandId: string; item: PropertyItem }) {
   const [jobId, setJobId] = useState<string | null>(null);
   const candidates = useCandidates(item.property_id, item.id, open);
   const href = safeHref(item.url);
+  const numbers = formatMetrics(item.metrics);
 
   const repurpose = useMutation({
     mutationFn: (body: RepurposeRequest) => propertyApi.repurpose(item.property_id, item.id, body),
@@ -95,6 +125,11 @@ function ItemRow({ brandId, item }: { brandId: string; item: PropertyItem }) {
           <span data-testid="item-date">{item.published_at ? formatDay(item.published_at) : "No date"}</span> · {ORIGIN_NAMES[item.origin] ?? item.origin}
           {item.format ? ` · ${formatName(item.format)}` : ""} · {item.chars.toLocaleString()} characters
         </p>
+        {numbers ? (
+          <p className="min-w-0 break-words text-xs font-medium text-slate-700" data-testid="item-metrics">
+            {numbers}
+          </p>
+        ) : null}
         {item.preview ? <p className="line-clamp-2 min-w-0 break-words text-sm text-slate-700">{item.preview}</p> : null}
         {item.topics.length > 0 ? (
           <div className="flex min-w-0 flex-wrap gap-1" data-testid="item-topics">

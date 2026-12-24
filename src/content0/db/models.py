@@ -621,6 +621,7 @@ class PropertyItem(TenantOwned, Timestamps, Base):
     topics: Mapped[list[Any]] = mapped_column(JSONType, default=list, nullable=False)
     pillar: Mapped[str | None] = mapped_column(String(120))
     format: Mapped[str | None] = mapped_column(String(20))
+    metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONType)     # P4-X: numbers from a page export
 
     property: Mapped[Property] = relationship(back_populates="items")
     chunks: Mapped[list[PropertyItemChunk]] = relationship(
@@ -744,3 +745,4 @@ class MetricSnapshot(TenantOwned, Timestamps, Base):
     clicks: Mapped[int | None] = mapped_column(Integer)
     saves: Mapped[int | None] = mapped_column(Integer)
     entered_by: Mapped[str | None] = mapped_column(String(200))
+

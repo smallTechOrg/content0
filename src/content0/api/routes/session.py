@@ -52,7 +52,7 @@ def get_session(ctx: TenantContext = Depends(require_viewer)) -> JSONResponse:
         role=ctx.role,
         mode="dev" if ctx.source == "dev" else "zer0",
         llm_configured=settings.llm_configured,
-        capabilities=Capabilities(video=video),
+        capabilities=Capabilities(video=video, linkedin_api=settings.publisher == "linkedin"),
         connections=Connections(google=connections.state(ctx, "google"), figma=connections.state(ctx, "figma"),
                                 publisher=deps.providers.publisher.state(ctx),
                                 performance=deps.providers.performance.state(ctx)),

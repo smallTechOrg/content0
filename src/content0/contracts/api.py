@@ -104,6 +104,7 @@ class VideoCapability(ApiModel):
 
 class Capabilities(ApiModel):
     video: VideoCapability
+    linkedin_api: bool                     # A221: the dormant LinkedIn page publisher is switched on
 
 
 class Connections(ApiModel):

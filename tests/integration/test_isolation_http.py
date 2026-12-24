@@ -597,6 +597,12 @@ def phase2_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
         ("POST", "/api/properties/{property_id}/links"): [Probe(f"{PP}/links",
                                                                 json={"urls": ["https://example.com/a"]})],
         ("POST", "/api/properties/{property_id}/read-linkedin"): [Probe(f"{PP}/read-linkedin")],
+        # P4-X: an export aimed at alpha's property, or at alpha's brand for a new one
+        ("POST", "/api/properties/linkedin-export"): [
+            Probe("/api/properties/linkedin-export", data={"property_id": a.property},
+                  files={"file": ("x.csv", b"Post link,Impressions\nhttps://l.example/p/1,5\n", "text/csv")}),
+            Probe("/api/properties/linkedin-export", data={"brand_id": a.brand},
+                  files={"file": ("x.csv", b"Post link,Impressions\nhttps://l.example/p/1,5\n", "text/csv")})],
         ("POST", "/api/properties/{property_id}/history"): [Probe(f"{PP}/history",
                                                                   json={"format": "paste", "text": "Planted"})],
         ("GET", "/api/properties/{property_id}/items"): [Probe(f"{PP}/items"), Probe(f"{PP}/items?q={SECRET}")],

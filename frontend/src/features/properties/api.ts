@@ -13,6 +13,7 @@ import type {
   Idea,
   ImportResult,
   JobStarted,
+  LinkedInExportResult,
   Page,
   Property,
   PropertyCreate,
@@ -54,6 +55,17 @@ export const propertyApi = {
   coverage: (brandId: string) => api.get<CoverageMatrix>("/properties/coverage", { brand_id: brandId }),
   gaps: (body: GapIdeasRequest) => api.post<JobStarted>("/properties/gaps", body),
   idea: (ideaId: string) => api.get<Idea>(`/ideas/${enc(ideaId)}`),
+  /** Multipart: the export file plus either `property_id` or `brand_id` (and an optional `page_url`). */
+  linkedinExport: (file: File, target: { propertyId: string } | { brandId: string; pageUrl?: string }) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    if ("propertyId" in target) form.append("property_id", target.propertyId);
+    else {
+      form.append("brand_id", target.brandId);
+      if (target.pageUrl) form.append("page_url", target.pageUrl);
+    }
+    return api.upload<LinkedInExportResult>("/properties/linkedin-export", form);
+  },
 };
 
 export function useProperties(brandId: string) {

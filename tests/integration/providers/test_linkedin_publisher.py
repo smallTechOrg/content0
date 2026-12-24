@@ -25,6 +25,12 @@ URN = "urn:li:organization:4242"
 CAPTION = "Ship faster (really). 42% of teams did #DevTools #AI"
 
 
+@pytest.fixture(autouse=True)
+def _linkedin_switched_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The publisher is dormant by default (A221); these tests switch it on before the wiring is built."""
+    monkeypatch.setenv("CONTENT0_PUBLISHER", "linkedin")
+
+
 @pytest.fixture
 def linkedin(monkeypatch: pytest.MonkeyPatch, zer0) -> FakeLinkedIn:  # noqa: ANN001
     fake = FakeLinkedIn()

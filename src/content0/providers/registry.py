@@ -32,13 +32,10 @@ def _linkedin(settings: Settings) -> Publisher:
     return LinkedInPagePublisher(settings)
 
 
-def _auto(settings: Settings) -> Publisher:
-    """LinkedIn pages through Zer0 when content0 signs in through Zer0; otherwise none (developer mode)."""
-    return _linkedin(settings) if settings.zer0_issuer else NoPublisher()
-
-
+# A221: the LinkedIn page publisher is dormant: only an explicit CONTENT0_PUBLISHER=linkedin (with Zer0 lending a
+# LinkedIn page, also switched off there by default) turns it on. Browser automation (SMA-187) is the future route.
 PUBLISHERS: dict[str, Callable[[Settings], Publisher]] = {
-    "none": lambda _settings: NoPublisher(), "auto": _auto, "linkedin": _linkedin,
+    "none": lambda _settings: NoPublisher(), "linkedin": _linkedin,
 }
 PERFORMANCE_SOURCES: dict[str, Callable[[Settings], PerformanceSource]] = {
     "none": lambda _settings: NoPerformanceSource(),

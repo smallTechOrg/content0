@@ -15,7 +15,7 @@ import { isSocial, KIND_NAMES } from "./parts";
 import { PropertyList } from "./PropertyList";
 
 function PropertyDetail({ brandId, propertyId }: { brandId: string; propertyId: string }) {
-  const { can } = useSession();
+  const { can, session } = useSession();
   const query = useProperties(brandId);
   const property = query.data?.items.find((entry) => entry.id === propertyId);
   if (!property) return null;
@@ -27,7 +27,7 @@ function PropertyDetail({ brandId, propertyId }: { brandId: string; propertyId: 
       {isSocial(property.kind) && can("editor") ? (
         <Section title="Import past posts" testId="history-panel" note="Paste them or upload a CSV export. Duplicates are skipped.">
           <div className="grid min-w-0 gap-4">
-            {property.kind === "linkedin" ? <ReadLinkedIn property={property} /> : null}
+            {property.kind === "linkedin" && session?.capabilities.linkedin_api ? <ReadLinkedIn property={property} /> : null}
             <HistoryImport property={property} />
           </div>
         </Section>

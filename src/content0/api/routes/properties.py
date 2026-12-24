@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse
 
 from content0.api.envelope import ok, page
@@ -22,6 +22,7 @@ from content0.contracts.properties import (
     GapIdeasRequest,
     HistoryImport,
     ImportResult,
+    LinkedInExportResult,
     Property,
     PropertyCreate,
     PropertyItem,
@@ -87,6 +88,17 @@ def read_now(property_id: str, ctx: TenantContext = Depends(require_editor)) -> 
 @router.post("/properties/{property_id}/links", status_code=202, response_model=Envelope[JobStarted])
 def read_links(property_id: str, body: PropertyLinks, ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
     return ok(JobStarted(job_id=service.read_links(ctx, property_id, body.urls)), status=202)
+
+
+@router.post("/properties/linkedin-export", response_model=Envelope[LinkedInExportResult])
+async def import_linkedin_export(file: UploadFile = File(...), property_id: str = Form("", max_length=40),
+                                 brand_id: str = Form("", max_length=40), page_url: str = Form("", max_length=2000),
+                                 ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
+    """P4-X: the page's Analytics -> Content -> Export file (XLS, XLSX or CSV) into a LinkedIn property; with no
+    ``property_id`` a LinkedIn property is made for ``brand_id``."""
+    data = await file.read()
+    return ok(service.import_linkedin_export(ctx, data, file.filename or "export", property_id=property_id or None,
+                                             brand_id=brand_id or None, page_url=page_url or None))
 
 
 @router.post("/properties/{property_id}/read-linkedin", response_model=Envelope[ImportResult])

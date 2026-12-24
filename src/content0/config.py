@@ -116,10 +116,17 @@ class Settings(BaseSettings):
     cloud_tasks_queue: str | None = None
     agent_urls: str | None = None
 
-    publisher: str = "auto"              # auto: "linkedin" when signed in through Zer0, else "none" (A208)
+    publisher: str = "none"              # "linkedin" switches the dormant LinkedIn page publisher on (A221)
     performance_source: str = "none"
     linkedin_version: str = "202511"     # LinkedIn-Version header of the REST API (YYYYMM)
     linkedin_api_base: str = "https://api.linkedin.com"
+    # A222: posting services. A deployment-wide key (secret store) is the fallback when a tenant has not pasted its
+    # own key on Connections; tests point the base at a fake. Ayrshare is the documented fallback: key only, no
+    # provider built yet.
+    zernio_api_key: SecretStr | None = None
+    zernio_api_base: str = "https://zernio.com/api/v1"
+    zernio_webhook_secret: SecretStr | None = None
+    ayrshare_api_key: SecretStr | None = None
 
     @field_validator(*_ENUM_FIELDS, mode="before")
     @classmethod

@@ -141,6 +141,7 @@ export type VideoCapability = {
 
 export type Capabilities = {
   video: VideoCapability;
+  linkedin_api: boolean; // the dormant LinkedIn page publisher is switched on (A221)
 };
 
 export type Connections = {
@@ -1520,7 +1521,7 @@ export type MarkedRead = {
 
 export type PropertyKind = "website" | "blog" | "linkedin" | "x" | "instagram";
 export type PropertyStatus = "pending" | "reading" | "ready" | "failed";
-export type ItemOrigin = "sitemap" | "feed" | "link" | "paste" | "csv" | "publication";
+export type ItemOrigin = "sitemap" | "feed" | "link" | "paste" | "csv" | "publication" | "export";
 export type CandidateStatus = "new" | "picked" | "dismissed";
 
 export type Property = {
@@ -1571,6 +1572,7 @@ export type PropertyItem = {
   format: Format | null;
   post_ids: string[];
   candidate_count: number;
+  metrics?: Record<string, number>; // P4-X: numbers from a LinkedIn page export
 };
 
 export type PropertyItemDetail = PropertyItem & {
@@ -1833,4 +1835,15 @@ export type PerformanceSummary = {
   top_posts: TopPost[];
   insights: Insight[];
   source: ConnState;
+};
+
+// --- Phase 4 (P4-X): LinkedIn page analytics export -------------------------------------------------------------
+
+export type LinkedInExportResult = {
+  property_id: string;
+  imported: number;
+  updated: number;
+  errors: ImportLineError[];
+  columns_found: string[];
+  columns_ignored: string[];
 };
