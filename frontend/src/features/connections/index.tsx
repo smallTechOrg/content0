@@ -6,7 +6,7 @@ import { useState } from "react";
 import { api, describeError } from "../../api/client";
 import type { Channel, ChannelAccount, ChannelAccountUpdate, ConnState, PostingMode } from "../../api/types";
 import { keys } from "../../app/query";
-import { useBrands, useSession } from "../../app/session";
+import { useBrands, useMaking, useSession } from "../../app/session";
 import { Badge, Button, ErrorNote, Select, TextInput, useToast } from "../../ui";
 import { channelName, Loading } from "../posts/shared";
 import { FigmaCard } from "../figma/ConnectFigma";
@@ -210,6 +210,24 @@ function ChannelAccounts({ publisherOn }: { publisherOn: boolean }) {
 
 export default function ConnectionsPage() {
   const { session, can } = useSession();
+  const making = useMaking();
+  // Posting and showing posts needs Zernio, bringing them in needs Figma; the rest serves posts made here (A239).
+  if (!making) {
+    return (
+      <div data-testid="connections-page" className="mx-auto grid max-w-3xl min-w-0 gap-5">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-900">Connections</h1>
+          <p className="mt-1 text-sm text-slate-600">Zernio shows and posts to your LinkedIn page. Figma brings in your finished posts.</p>
+        </div>
+        <PostingServiceCard />
+        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white" data-testid="connections-list">
+          <li>
+            <FigmaCard />
+          </li>
+        </ul>
+      </div>
+    );
+  }
   return (
     <div data-testid="connections-page" className="mx-auto grid max-w-3xl min-w-0 gap-5">
       <div>

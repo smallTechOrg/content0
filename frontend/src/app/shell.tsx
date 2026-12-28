@@ -13,23 +13,21 @@ type NavItem = { key: string; label: string; to: string };
 const LLM_BANNER =
   "The AI model is not set up, so nothing can be written or imported yet. Set CONTENT0_LLM_BASE_URL, CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL in .env and restart.";
 
-/** What people do every day; the rest sits under "More". "Create" (posts made by the agent) shows only when it is
- * switched on (A233). */
+/** What people do every day; the rest sits under "More". While making posts with the agent is switched off (A233),
+ * the product is what went out and what goes out next (A239): the Calendar, adding posts and the connections. */
 function navItems(brandId: string | null, create: boolean): { primary: NavItem[]; more: NavItem[] } {
+  const calendar = { key: "calendar", label: "Calendar", to: "/calendar" };
+  const add = { key: "add", label: "Add posts", to: "/add" };
+  const review = { key: "review", label: "Review", to: "/review" };
+  const library = { key: "library", label: "Library", to: "/library" };
+  const brand = { key: "brand", label: "Brand", to: brandId ? `/brands/${brandId}` : "/setup" };
+  const properties = { key: "properties", label: "Properties", to: "/properties" };
+  const performance = { key: "performance", label: "Performance", to: "/performance" };
+  const connections = { key: "connections", label: "Connections", to: "/connections" };
+  if (!create) return { primary: [calendar, add, connections], more: [review, library, performance, properties, brand] };
   return {
-    primary: [
-      { key: "calendar", label: "Calendar", to: "/calendar" },
-      { key: "add", label: "Add posts", to: "/add" },
-      ...(create ? [{ key: "create", label: "Create", to: "/create" }] : []),
-      { key: "review", label: "Review", to: "/review" },
-      { key: "library", label: "Library", to: "/library" },
-      { key: "brand", label: "Brand", to: brandId ? `/brands/${brandId}` : "/setup" },
-    ],
-    more: [
-      { key: "properties", label: "Properties", to: "/properties" },
-      { key: "performance", label: "Performance", to: "/performance" },
-      { key: "connections", label: "Connections", to: "/connections" },
-    ],
+    primary: [calendar, add, { key: "create", label: "Create", to: "/create" }, review, library, brand],
+    more: [properties, performance, connections],
   };
 }
 

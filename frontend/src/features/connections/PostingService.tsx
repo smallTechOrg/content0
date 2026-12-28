@@ -4,8 +4,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useState } from "react";
+import { Link } from "react-router";
 
-import { api, describeError } from "../../api/client";
+import { api, ApiError, describeError } from "../../api/client";
 import type {
   BrandPosting,
   Channel,
@@ -23,7 +24,8 @@ import { keys } from "../../app/query";
 import { useBrands, useSession } from "../../app/session";
 import { Badge, Button, ErrorNote, Select, TextInput, useToast } from "../../ui";
 import type { BadgeTone } from "../../ui";
-import { Loading } from "../posts/shared";
+import { linkButtonClass, Loading } from "../posts/shared";
+import { propertyApi } from "../properties/api";
 import {
   CHANNEL_STATE_LABELS,
   CONNECT_LABELS,
@@ -121,7 +123,55 @@ function accountLabel(account: ServiceAccountView): string {
   return `${account.name || account.handle || account.id}${handle}${note}`;
 }
 
-function ChannelPick({ brandId, connection, accounts }: { brandId: string; connection: ChannelConnection; accounts: ServiceAccountView[] }) {
+/** The account's posts, out and scheduled, brought onto the Calendar (A239): right after it is picked, and on demand.
+ * The timer keeps them up to date from then on. */
+function useReadPosts(brandId: string, channel: Channel) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const properties = await propertyApi.list(brandId);
+      const property = properties.items.find((item) => item.kind === channel);
+      if (!property) throw new ApiError(404, "not_found", "The account is connected, but its posts could not be found.", "Try again.");
+      return propertyApi.readService(property.id);
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["calendar"] });
+      void client.invalidateQueries({ queryKey: ["properties"] });
+    },
+  });
+}
+
+function ReadPosts({ read, channel }: { read: ReturnType<typeof useReadPosts>; channel: Channel }) {
+  const found = read.data ? read.data.imported + read.data.updated : 0;
+  return (
+    <div className="grid min-w-0 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3" data-testid={`conn-posting-read-${channel}`} data-state={read.status}>
+      {read.isPending ? (
+        <Loading label="Bringing its posts onto the calendar…" />
+      ) : (
+        <>
+          {read.data ? (
+            <p className="break-words text-sm text-slate-800">
+              {found} {found === 1 ? "post" : "posts"} already out{read.data.scheduled ? ` and ${read.data.scheduled} scheduled in Zernio` : ""} {found === 1 && !read.data.scheduled ? "is" : "are"} on the calendar.
+            </p>
+          ) : null}
+          <InlineError error={read.error} testId={`conn-posting-read-error-${channel}`} />
+          <div className="flex flex-wrap items-center gap-2">
+            {read.data ? (
+              <Link to="/calendar" className={linkButtonClass("primary")} data-testid={`conn-posting-calendar-${channel}`}>
+                Open the calendar
+              </Link>
+            ) : null}
+            <Button size="sm" variant="secondary" data-testid={`conn-posting-read-again-${channel}`} onClick={() => read.mutate()}>
+              {read.isIdle ? "Get its posts now" : read.error ? "Try again" : "Get them again"}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ChannelPick({ brandId, connection, accounts, read }: { brandId: string; connection: ChannelConnection; accounts: ServiceAccountView[]; read: ReturnType<typeof useReadPosts> }) {
   const toast = useToast();
   const client = useQueryClient();
   const refresh = useRefreshPosting();
@@ -138,6 +188,8 @@ function ChannelPick({ brandId, connection, accounts }: { brandId: string; conne
       client.setQueryData(keys.channelAccounts(brandId), rows);
       toast.show(accountId ? `${SERVICE_CHANNEL_NAMES[channel]} posts through Zernio` : `${SERVICE_CHANNEL_NAMES[channel]} is posted by hand again`, "success");
       refresh(brandId);
+      if (accountId) read.mutate();
+      else read.reset();
     },
   });
   const reconnect = connection.state === "needs_reconnect";
@@ -206,8 +258,15 @@ function ChannelPick({ brandId, connection, accounts }: { brandId: string; conne
         </Button>
       </div>
       <InlineError error={pick.error ?? link.error} testId={`conn-posting-error-${channel}`} />
+      {current && connection.state === "connected" ? <ReadPosts read={read} channel={channel} /> : null}
     </li>
   );
+}
+
+/** Keeps the reading of the posts going while the pick below it is redrawn for the account just picked. */
+function ChannelRow({ brandId, connection, accounts }: { brandId: string; connection: ChannelConnection; accounts: ServiceAccountView[] }) {
+  const read = useReadPosts(brandId, connection.channel);
+  return <ChannelPick key={`${connection.account_id ?? ""}-${accounts.length}`} brandId={brandId} connection={connection} accounts={accounts} read={read} />;
 }
 
 function BrandChannels({ brandId, brandName }: { brandId: string; brandName: string }) {
@@ -243,8 +302,8 @@ function BrandChannels({ brandId, brandName }: { brandId: string; brandName: str
                 reason: null,
               };
               return (
-                <ChannelPick
-                  key={`${brandId}-${channel}-${connection.account_id ?? ""}-${data.accounts.length}`}
+                <ChannelRow
+                  key={`${brandId}-${channel}`}
                   brandId={brandId}
                   connection={connection}
                   accounts={data.accounts}

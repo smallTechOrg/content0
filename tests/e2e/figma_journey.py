@@ -82,17 +82,41 @@ def figma_journey(run: Run, server: Server, page: Page, phone: Page, zernio: str
         return next(item for item in found if item["channel"] == "linkedin")
 
     def set_up() -> None:
+        """A239: a name, then the Calendar says to connect the page; picking it brings its posts in at once."""
         send(server, "PUT", "/api/calendar/settings", {"timezone": ZONE})
-        page.goto(base + "/setup")
+        page.goto(base + "/")
+        page.wait_for_url("**/setup")
+        expect(t("quickstart-build")).to_have_count(0)            # nothing about voice, colours or sources
+        shoot("setup")
         t("quickstart-name").fill("Acme Robotics")
         t("quickstart-defaults").click()
-        page.wait_for_url(re.compile(r"/brands/br_"), timeout=30_000)
-        ids["brand"] = page.url.rstrip("/").rsplit("/", 1)[1]
-        send(server, "PUT", "/api/posting-service", {"service": "zernio", "api_key": ZERNIO_KEY})
-        accounts = api(server, f"/api/brands/{ids['brand']}/posting")["accounts"]
-        account = next(item["id"] for item in accounts if item["name"] == ZERNIO_PAGE and item["pickable"])
-        send(server, "PUT", f"/api/brands/{ids['brand']}/channel-accounts/linkedin/service-account",
-             {"account_id": account})
+        page.wait_for_url("**/calendar", timeout=30_000)
+        ids["brand"] = api(server, "/api/brands")["items"][0]["id"]
+        expect(t("calendar-connect")).to_be_visible()
+        shoot("calendar-connect")
+        t("calendar-connect-link").click()
+        page.wait_for_url("**/connections")
+        t("conn-posting-key").fill(ZERNIO_KEY)
+        t("conn-posting-connect").click()
+        select = t("conn-posting-account-linkedin")
+        select.select_option(select.locator("option", has_text=ZERNIO_PAGE).get_attribute("value"))
+        t("conn-posting-use-linkedin").click()
+        read = t("conn-posting-read-linkedin")
+        expect(read).to_have_attribute("data-state", "success", timeout=30_000)
+        expect(read).to_contain_text("already out")
+        shoot("connections-picked")
+        t("conn-posting-calendar-linkedin").click()
+        page.wait_for_url("**/calendar")
+        expect(t("calendar-connect")).to_have_count(0)
+        # Zernio knows only when a LinkedIn post was made: the Calendar says so and leads to LinkedIn's own export
+        page.goto(base + f"/calendar?view=week&date={dt.date.today() - dt.timedelta(days=7)}")
+        expect(t("calendar-unsure")).to_be_visible()
+        t("calendar-fix-dates").click()
+        expect(t("linkedin-export-panel")).to_be_visible()
+        expect(t("property-row")).to_have_count(1)
+        target = t("linkedin-export-panel").locator("select").first.input_value()
+        assert target.startswith("pp_"), "the export would make a second list instead of fixing the page's own"
+        shoot("fix-dates")
 
     def home() -> None:
         page.goto(base + "/")
