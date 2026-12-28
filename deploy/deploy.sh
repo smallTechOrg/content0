@@ -86,6 +86,16 @@ SECRETS+=",CONTENT0_ZER0_CLIENT_SECRET=content0-zer0-client-secret:latest"
 if [ "$STAGE" = production ]; then
   SECRETS+=",CONTENT0_MCP_TOKEN=content0-mcp-token:latest"   # Zer0 calls only the registry's /mcp (production)
 fi
+# Zernio (posting and reading LinkedIn pages, X, Instagram): optional. Mounted only once content0-<stage>-zernio-api-key
+# has a value, since Cloud Run refuses a revision whose secret has no version. Without it, a tenant pastes its own key
+# on Connections. A dry run assumes it is set.
+ZERNIO_SECRET="content0-${STAGE}-zernio-api-key"
+if [ "$DRY" -eq 1 ] || [ -n "$(gcloud --project "$PROJECT" secrets versions list "$ZERNIO_SECRET" \
+    --filter=state:ENABLED --limit=1 --format='value(name)' 2>/dev/null)" ]; then
+  SECRETS+=",CONTENT0_ZERNIO_API_KEY=${ZERNIO_SECRET}:latest"
+else
+  echo "==> ${ZERNIO_SECRET} has no value: CONTENT0_ZERNIO_API_KEY not mounted (paste the key on Connections)"
+fi
 
 echo "==> deploy ${SERVICE} (${IMAGE}, version ${VERSION})"
 # Public access is Terraform's (no --allow-unauthenticated here). One request runs one job: a 60-minute

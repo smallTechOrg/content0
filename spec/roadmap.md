@@ -413,11 +413,16 @@ In this order. `P=ai-agent-boilerplate0`; every secret value is added with
    add content0-$S-secret-key "$(uv run content0 gen-secret-key)"
    add content0-$S-internal-token "$(openssl rand -base64 36 | tr -d '\n')"
    add content0-$S-router0-api-key "<a router0 service token for content0-$S>"
+   add content0-$S-zernio-api-key "<the Zernio API key>"   # optional, see below
    PW="$(openssl rand -hex 12)-Aa1.$(openssl rand -hex 8)"
    gcloud sql users set-password content0_$S --instance ai-agent-db --project ai-agent-boilerplate0 --password "$PW"
    add content0-$S-db-url "postgresql+psycopg://content0_$S:$PW@10.110.112.7:5432/content0_$S"
    unset V PW
    ```
+   The Zernio key (posting and reading LinkedIn pages, X and Instagram) comes from the secret
+   `content0-<stage>-zernio-api-key` (infra#103): `deploy/deploy.sh` mounts it as `CONTENT0_ZERNIO_API_KEY` only
+   once the secret has a value, so a deploy without it still works. Without it, paste the key on content0's
+   Connections page (posting card) instead. Adding the value later takes effect on the next deploy.
 3. **Database ownership** (as `postgres`, e.g. Cloud SQL Studio on `content0_staging`):
    `GRANT content0_staging TO postgres; ALTER DATABASE content0_staging OWNER TO content0_staging;`
    `ALTER SCHEMA public OWNER TO content0_staging;` The first start of the service runs the migrations as
@@ -442,7 +447,9 @@ In this order. `P=ai-agent-boilerplate0`; every secret value is added with
    `gh workflow run deploy-staging.yml --repo smallTechOrg/content0 --ref main`.
 7. **Zer0 admin** (https://zer0.smalltech.in, tenant `smalltech`): agent links: enable `content0 → google` with
    `google:drive.read` and `content0 → figma` with `figma:read`; connections: store the Figma personal access
-   token; roles: give people a role on content0 (the owner `admin`, others `editor` or `viewer`).
+   token; roles: give people a role on content0 (the owner `admin`, others `editor` or `viewer`). Then on
+   content0's Connections page, check the posting card shows Zernio connected (key from the secret, or paste it
+   there).
 8. **Verify:**
    - `curl -fsS https://content0-staging-a23rjysfbq-uc.a.run.app/health` answers `{"status": "ok", "version": "<sha>"}`.
    - Open the URL: "Sign in" goes to Zer0 and back, landing in tenant `smalltech` with your role.
