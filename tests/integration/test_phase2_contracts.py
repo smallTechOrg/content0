@@ -86,6 +86,7 @@ PHASE2_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/api/properties/{property_id}/read-service"): EDITOR,       # SMA-253 (A227)
     ("GET", "/api/properties/{property_id}/items"): VIEWER,
     ("GET", "/api/properties/{property_id}/items/{item_id}"): VIEWER,
+    ("PATCH", "/api/properties/{property_id}/items/{item_id}"): EDITOR,
     ("DELETE", "/api/properties/{property_id}/items/{item_id}"): EDITOR,
     ("POST", "/api/properties/{property_id}/items/{item_id}/repurpose"): EDITOR,
     ("GET", "/api/properties/{property_id}/items/{item_id}/candidates"): VIEWER,
@@ -134,6 +135,7 @@ BODIES: dict[tuple[str, str], Any] = {
     ("PATCH", "/api/properties/{property_id}"): {"name": "Blog"},
     ("POST", "/api/properties/{property_id}/links"): {"urls": ["https://example.com/a"]},
     ("POST", "/api/properties/{property_id}/history"): {"format": "csv", "text": "date,text\n2026-12-01,Hello\n"},
+    ("PATCH", "/api/properties/{property_id}/items/{item_id}"): {"published_at": "2026-12-01T10:00:00Z"},
     ("POST", "/api/properties/{property_id}/items/{item_id}/repurpose"): {},
     ("POST", "/api/properties/{property_id}/items/{item_id}/candidates/{candidate_id}/pick"): {"to": "idea"},
     ("PATCH", "/api/brands/{brand_id}/memory/{note_id}"): {"enabled": False},
@@ -180,7 +182,7 @@ def test_a_lower_role_is_refused_on_every_phase_2_route_before_anything_else(
             assert response.json()["error"]["code"] == "forbidden"
             refused += 1
     roles = list(PHASE2_ROUTES.values())
-    assert refused == roles.count(EDITOR) + 2 * roles.count(ADMIN) == 15 + 2 * 21     # P4-L, P4-X, A227 routes
+    assert refused == roles.count(EDITOR) + 2 * roles.count(ADMIN) == 16 + 2 * 21     # P4-L, P4-X, A227, A239 routes
 
 
 def test_every_phase_2_route_answers_the_uniform_501_until_built_and_never_a_500(
