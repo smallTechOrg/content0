@@ -356,6 +356,10 @@ def pick_account(ctx: TenantContext, brand_id: str, channel: str, account_id: st
             row.account_state, row.account_reason, row.mode = account.state, account.reason, "publisher"
             row.handle = row.handle or account.handle
             row.page_url = row.page_url or account.url
+            session.flush()
+            from content0.properties.service import ensure_service_properties
+
+            ensure_service_properties(session, brand_id)
         session.add(AuditEvent(actor_sub=ctx.actor.sub, action="channel_account.service", subject_type="brand",
                                subject_id=brand_id, data={"channel": channel, "account": account_id}))
 

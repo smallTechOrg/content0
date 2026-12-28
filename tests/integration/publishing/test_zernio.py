@@ -411,11 +411,13 @@ def test_page_posts_are_read_into_the_property_with_numbers_and_history(fake, ad
     brand_id = make_brand(admin, deps)
     _connect(client_as, admin, brand_id, ("linkedin", PAGE_ID))
     client = client_as(admin)
-    prop = client.post("/api/properties", json={"brand_id": brand_id, "kind": "linkedin",
-                                                "url": "https://www.linkedin.com/company/acme-robotics/"})
-    property_id = prop.json()["data"]["id"]
+    # picking the page on Connections is enough: its property is there, ready to read (no adding it by hand)
     listed = client.get(f"/api/properties?brand_id={brand_id}").json()["data"]["items"]
-    assert next(item for item in listed if item["id"] == property_id)["service_account"] == "Acme Robotics"
+    linkedin = [item for item in listed if item["kind"] == "linkedin"]
+    assert len(linkedin) == 1 and linkedin[0]["service_account"] == "Acme Robotics"
+    property_id = linkedin[0]["id"]
+    again_listed = client.get(f"/api/properties?brand_id={brand_id}").json()["data"]["items"]
+    assert len([item for item in again_listed if item["kind"] == "linkedin"]) == 1   # listing twice adds nothing
     first = client.post(f"/api/properties/{property_id}/read-service").json()["data"]
     assert first["imported"] == 3 and first["updated"] == 0
     items = client.get(f"/api/properties/{property_id}/items").json()["data"]["items"]
@@ -447,9 +449,7 @@ def test_numbers_of_contents_own_posts_are_stored_as_source_readings(fake, admin
 
 def test_the_tick_reads_social_properties_daily(fake, admin, deps, client_as) -> None:  # noqa: ANN001
     brand_id = make_brand(admin, deps)
-    _connect(client_as, admin, brand_id, ("linkedin", PAGE_ID))
-    client_as(admin).post("/api/properties", json={"brand_id": brand_id, "kind": "linkedin",
-                                                   "url": "https://www.linkedin.com/company/acme-robotics/"})
+    _connect(client_as, admin, brand_id, ("linkedin", PAGE_ID))              # picking the page adds its property
     tick_tenant(admin.tenant)
     with tenant_session(admin) as session:
         assert len(session.scalars(select(models.PropertyItem)).all()) == 3

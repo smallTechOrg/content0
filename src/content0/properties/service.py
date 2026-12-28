@@ -184,9 +184,29 @@ def _delete_items(session: Session, item_ids: list[str]) -> None:
 
 # --- properties --------------------------------------------------------------------------------------------
 
+def ensure_service_properties(session: Session, brand_id: str) -> None:
+    """A227: every social account picked on a posting service gets its property, so "Read from Zernio" is there
+    without adding the property by hand (picking the page on Connections is enough)."""
+    from content0.db.models import ChannelAccount
+
+    picked = session.scalars(select(ChannelAccount).where(ChannelAccount.brand_id == brand_id,
+                                                          ChannelAccount.external_account_id.is_not(None),
+                                                          ChannelAccount.channel.in_(SOCIAL_KINDS))).all()
+    for row in picked:
+        if session.scalar(select(Property.id).where(Property.brand_id == brand_id, Property.kind == row.channel)):
+            continue
+        url = (row.page_url or "").strip() or f"{row.service or 'service'}:{row.channel}:{row.external_account_id}"
+        if session.scalar(select(Property.id).where(Property.brand_id == brand_id, Property.url == url)):
+            continue
+        session.add(Property(brand_id=brand_id, kind=row.channel, url=url[:2000], status="ready",
+                             name=(row.account_name or "").strip()[:200] or _default_name(row.channel, url)))
+    session.flush()
+
+
 def list_properties(ctx: TenantContext, brand_id: str) -> list[PropertyView]:
     with tenant_session(ctx) as session:
         _brand(session, brand_id, write=False)
+        ensure_service_properties(session, brand_id)
         rows = session.scalars(select(Property).where(Property.brand_id == brand_id)
                                .order_by(Property.created_at, Property.id)).all()
         return [_view(session, ctx, row) for row in rows]
