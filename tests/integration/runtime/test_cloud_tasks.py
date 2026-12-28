@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import time
 from collections.abc import Iterator
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from content0.auth import google_caller
+from content0.auth.zer0 import Zer0Client
 from content0.clock import utc_now
 from content0.config import Settings, check_startup, get_settings, reset_settings
 from content0.contracts.jobs import StepDef
@@ -20,6 +23,7 @@ from content0.errors import ConfigError
 from content0.jobs import cloud_tasks, registry, runner, schedule
 from content0.jobs.reporter import StepReporter
 from content0.tenancy.context import TenantContext
+from tests.fakes.fake_zer0 import jwk, rsa_key, sign_jwt
 from tests.integration.runtime.fakes import FakeTasks
 
 QUEUE = "projects/ai-agent-boilerplate0/locations/us-central1/queues/content0-staging-jobs"
@@ -106,6 +110,49 @@ def test_without_a_configured_token_the_internal_routes_do_not_exist(client: Tes
         assert client.post(path, headers=auth()).status_code == 404
     assert client.get("/internal/tick").status_code in (404, 405)   # never the web app
     assert "text/html" not in client.get("/internal/tick").headers.get("content-type", "")
+
+
+SCHEDULER = "content0-tasks@example.iam.gserviceaccount.com"
+
+
+def google_token(key: object, **change: object) -> str:
+    now = int(time.time())
+    return sign_jwt({"iss": google_caller.GOOGLE, "aud": PUBLIC, "email": SCHEDULER, "email_verified": True, "sub": "1",
+                     "iat": now, "exp": now + 3600, **change}, key, kid="g1")   # type: ignore[arg-type]
+
+
+def test_the_tick_takes_googles_token_of_the_scheduler_account_only(
+        tasks: FakeTasks, client: TestClient, alpha: TenantContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A238: Cloud Scheduler signs in with a Google-signed token; nothing else about /internal opens with it."""
+    monkeypatch.setattr(schedule, "tick", lambda: schedule.TickResult())
+    fetched: list[str] = []
+
+    def google(request: httpx.Request) -> httpx.Response:
+        fetched.append(str(request.url))
+        if request.url.path == "/.well-known/openid-configuration":
+            return httpx.Response(200, json={"issuer": google_caller.GOOGLE,
+                                             "jwks_uri": "https://www.googleapis.com/oauth2/v3/certs"})
+        return httpx.Response(200, json={"keys": [jwk("g1", key)]})
+
+    key, other = rsa_key(1), rsa_key(2)
+    google_caller.set_client(Zer0Client(google_caller.GOOGLE,
+                                        http_factory=lambda: httpx.Client(transport=httpx.MockTransport(google))))
+    try:
+        good = auth(google_token(key))
+        assert client.post("/internal/tick", headers=good).status_code == 401      # no account is configured
+        monkeypatch.setenv("CONTENT0_TICK_SERVICE_ACCOUNT", SCHEDULER)
+        reset_settings()
+        for change in ({"aud": "https://other.example"}, {"email": "someone@example.com"}, {"email_verified": False},
+                       {"iss": "https://zer0.example"}, {"iat": 1, "exp": 2}):
+            assert client.post("/internal/tick", headers=auth(google_token(key, **change))).status_code == 401, change
+        assert fetched == []                                                       # refused before any key is fetched
+        assert client.post("/internal/tick", headers=auth(google_token(other))).status_code == 401   # not Google's key
+        assert client.post("/internal/tick", headers=good).status_code == 200
+        job_id = runner.submit(alpha, "brand_extract", {"brand_id": "br_1"})
+        assert client.post(f"/internal/jobs/{job_id}/run", headers=good).status_code == 401
+        assert RUNS == []
+    finally:
+        google_caller.set_client(None)
 
 
 def test_the_tick_fails_stale_runs_requeues_stuck_jobs_and_runs_the_schedule(

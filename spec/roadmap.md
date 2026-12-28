@@ -402,40 +402,28 @@ days, schedule them all in one step; the Calendar as home with the line-up; a po
 Proven with `uv run python tests/e2e/ui_smoke.py --journey figma` against a fake Figma and a fake Zernio. Still to
 be seen with a real Figma token: the owner's own file.
 
-#### Go live on staging (needs the owner's yes)
+#### Go live: production first (A238)
 
-Done on 2026-12-28: smallTechOrg/infra#103 (the resources exist; the service answers with a placeholder) and
-smallTechOrg/zer0#51 (content0 in Zer0's registry; live only after Zer0's next deploy) are merged.
+The owner, 2026-12-28: "we can go straight to prod". Everything runs through pull requests and GitHub's deploys; nobody
+signs in to Google Cloud.
 
-1. **One command, by a project owner, from `main`:** `gcloud auth login && deploy/setup.sh staging`. It fills the empty
-   secrets with values it generates (nothing to paste, nothing on screen), creates the database user, sets the GitHub
-   variables, asks before it deploys the live Zer0 and content0 and waits for both, then starts the every-minute tick.
-   Safe to run again. Written and checked for syntax only: it has not been run for real yet.
-   - Optional, picked up by the next deploy: `content0-staging-router0-api-key` (a router0 service token; only needed
-     for making posts) and `content0-staging-zernio-api-key` (else paste the key on content0's Connections page).
-   - The Zer0-to-content0 tool token (`content0-mcp-token` = `zer0-mcp-token-content0`) is filled only for production:
-     Zer0 would otherwise call an address that does not exist yet.
-   - Only if the first start logs "permission denied for schema public", as `postgres` in Cloud SQL Studio:
-     `GRANT content0_staging TO postgres; ALTER DATABASE content0_staging OWNER TO content0_staging;`
-     `ALTER SCHEMA public OWNER TO content0_staging;`
-2. **Zer0 admin** (https://zer0.smalltech.in, tenant `smalltech`): give people a role on content0 (the owner `admin`,
-   others `editor` or `viewer`). For Drive and Figma through Zer0: enable `content0 -> google` (`google:drive.read`) and
-   `content0 -> figma` (`figma:read`) and store the Figma token there; or paste a Figma token in content0's Add posts.
-3. **Verify:**
-   - `curl -fsS https://content0-staging-a23rjysfbq-uc.a.run.app/health` answers `{"status": "ok", "version": "<sha>"}`.
-   - Open the URL: "Sign in" goes to Zer0 and back, landing in tenant `smalltech` with your role.
-   - Connections shows Zernio connected; Add posts lists the frames of a Figma file; a post can be scheduled and
-     cancelled again.
-   - `gcloud logging read 'resource.labels.service_name="content0-staging" AND httpRequest.requestUrl:"/internal/tick"' --limit 3 --project ai-agent-boilerplate0`
-     shows status 200; the same query with `severity>=ERROR` shows nothing new.
+1. **smallTechOrg/infra**, `product_content0.tf`: `content0_live_stages` names the stages whose database user and secrets
+   get values. They are generated during the apply and written straight to Cloud SQL and Secret Manager; neither the
+   code nor Terraform's state holds them. Production answers at its run.app address.
+2. **This repo**: the variables `GCP_PROJECT`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOYER_SA`, then
+   `gh workflow run deploy-production.yml --ref main`. It checks `/health` for the deployed commit.
+3. **smallTechOrg/zer0**, `agents.json`: the address and the sign-in redirect; then Zer0's Deploy workflow.
+4. **smallTechOrg/infra**: `paused = false` on `content0-production-tick`, only once 2 works (a failing job pages people).
+5. **A person, in the browser:** Zer0 admin (https://zer0.smalltech.in, tenant `smalltech`) gives roles on content0;
+   in content0, Connections takes the Zernio key and Add posts the Figma token. Production starts empty: brands and
+   posts made on a laptop stay there.
 
-Until the script has set the variables, a push to `main` runs CI and skips the staging deploy; after that every push to
-`main` deploys staging.
+**The own address** `content0.smalltech.in`, any time later, no data moves: a verified owner of smalltech.in creates the
+mapping (`gcloud beta run domain-mappings create --service content0-production --domain content0.smalltech.in --region
+us-central1 --project ai-agent-boilerplate0`), the CNAME `content0` -> `ghs.googlehosted.com.` goes in at GoDaddy, infra
+adopts the mapping, and `PUBLIC_URL` in `deploy/deploy.sh`, the tick's address in infra and Zer0's registry change to it.
 
-Production later: `deploy/setup.sh production`; an owner of smalltech.in adds the CNAME `content0` ->
-`ghs.googlehosted.com.` and the mapping (`gcloud beta run domain-mappings create --service content0-production
---domain content0.smalltech.in --region us-central1 --project ai-agent-boilerplate0`). Then adopt the users and the mapping in
-the infra repo with import blocks, as mail0's were.
+**Staging** is prepared but not in use: add `staging` to `content0_live_stages`, then run `deploy-staging.yml`.
 
 ### Phase 3 (original plan, kept for reference): Zer0 wiring
 

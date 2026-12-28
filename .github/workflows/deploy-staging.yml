@@ -1,14 +1,11 @@
 name: deploy-staging
 
-# Deploys content0 to Cloud Run staging (https://content0-staging-a23rjysfbq-uc.a.run.app) on every push to main,
-# after CI passes, or on demand from any branch:
+# Deploys content0 to Cloud Run staging (https://content0-staging-a23rjysfbq-uc.a.run.app) on demand, from any branch:
 #   gh workflow run deploy-staging.yml --ref <branch>
-# The steps are in _deploy.yml (shared with production). Until staging is set up (spec/roadmap.md, "Go live on staging")
-# the repository variable GCP_PROJECT does not exist, and the deploy is skipped instead of failing.
+# The steps are in _deploy.yml (shared with production). Staging is not in use (A238: production went first): its secrets
+# have no values until "staging" is added to content0_live_stages in smallTechOrg/infra (product_content0.tf).
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -24,7 +21,6 @@ jobs:
     uses: ./.github/workflows/ci.yml
   deploy:
     needs: ci
-    if: ${{ vars.GCP_PROJECT != '' }}
     uses: ./.github/workflows/_deploy.yml
     with:
       stage: staging
