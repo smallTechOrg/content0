@@ -116,6 +116,7 @@ def figma_journey(run: Run, server: Server, page: Page, phone: Page, zernio: str
         expect(t("property-row")).to_have_count(1)
         target = t("linkedin-export-panel").locator("select").first.input_value()
         assert target.startswith("pp_"), "the export would make a second list instead of fixing the page's own"
+        expect(t("linkedin-export-waiting")).to_be_visible()      # a grey button says what it waits for
         shoot("fix-dates")
 
     def home() -> None:

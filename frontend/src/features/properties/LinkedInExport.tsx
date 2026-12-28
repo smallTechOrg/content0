@@ -130,6 +130,11 @@ export function LinkedInExportPanel({ brandId, properties, onImported, onClose }
         <Button variant="secondary" onClick={onClose} data-testid="linkedin-export-close">
           Close
         </Button>
+        {!file && !run.data ? (
+          <p className="self-center text-sm text-slate-600" data-testid="linkedin-export-waiting">
+            Choose the file from LinkedIn first.
+          </p>
+        ) : null}
       </div>
       {run.data ? <ExportReport result={run.data} /> : null}
     </form>
