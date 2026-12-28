@@ -8,8 +8,8 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { api } from "../../api/client";
 import { useJob } from "../../api/jobs";
-import type { CalendarSlot, ExternalScheduled, PublishedEntry, SlotUpdate } from "../../api/types";
-import { useBrands, useSession } from "../../app/session";
+import type { CalendarSlot, ExternalScheduled, PublishedEntry, SlotUpdate, UpcomingItem } from "../../api/types";
+import { useBrands, useMaking, useSession } from "../../app/session";
 import { Button, EmptyState, ErrorNote, Select, StepProgress, Tabs, useToast } from "../../ui";
 import type { TabItem } from "../../ui";
 import { linkButtonClass, Loading } from "../posts/shared";
@@ -21,9 +21,11 @@ import { BacklogPanel } from "./BacklogPanel";
 import { BatchPanel } from "./BatchPanel";
 import { CadencePanel } from "./CadencePanel";
 import type { CalendarView } from "./CalendarGrid";
-import { CalendarGrid } from "./CalendarGrid";
+import { CalendarGrid, zonedParts } from "./CalendarGrid";
 import { addDays, addMonths, dayLabel, daysBetween, firstOfMonth, isDate, lastOfMonth, mondayOf, monthLabel, shownLabel, todayIn } from "./model";
 import type { ShownStatus } from "./model";
+import { LineupStrip } from "./LineupStrip";
+import { MoveDialog } from "./MoveDialog";
 import { ExternalScheduledDialog, PublishedDialog } from "./PageEntries";
 import { useErrorToast } from "./parts";
 import { SettingsPanel, TimeZonePrompt } from "./SettingsPanel";
@@ -40,6 +42,9 @@ const TABS: TabItem<TabKey>[] = [
   { key: "settings", label: "Settings" },
 ];
 
+/** Planning with the agent and themes belong to making posts: hidden while that is switched off (A233). */
+const MAKING_TABS: TabKey[] = ["batch", "themes"];
+
 const LEGEND: ShownStatus[] = ["open", "proposed", "accepted", "produced", "in_review", "approved", "scheduled", "published", "skipped", "failed"];
 
 function defaultView(): CalendarView {
@@ -50,7 +55,7 @@ function defaultView(): CalendarView {
   }
 }
 
-function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { brandId: string; timezone: string; today: string; anchor: string; view: CalendarView; setParam: (key: string, value: string) => void }) {
+function CalendarTab({ brandId, timezone, today, anchor, view, making, setParam }: { brandId: string; making: boolean; timezone: string; today: string; anchor: string; view: CalendarView; setParam: (key: string, value: string) => void }) {
   const { can } = useSession();
   const admin = can("admin");
   const editor = can("editor");
@@ -72,6 +77,7 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
   const [openPublished, setOpenPublished] = useState<PublishedEntry | null>(null);
   const [openExternal, setOpenExternal] = useState<ExternalScheduled | null>(null);
   const [adding, setAdding] = useState(false);
+  const [move, setMove] = useState<{ item: UpcomingItem; day: string } | null>(null);
   const [retryJobId, setRetryJobId] = useState<string | null>(null);
 
   const from = view === "week" ? mondayOf(anchor) : mondayOf(firstOfMonth(anchor));
@@ -83,12 +89,15 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
   });
   const slots = useSlots(brandId, from, to, retry.running);
   const themes = useThemes(brandId);
-  const items = slots.data?.items ?? [];
+  const planned = slots.data?.planned ?? [];
   const published = slots.data?.published ?? [];
   const scheduledExternal = slots.data?.scheduled_external ?? [];
   // scheduled publications (A229): the API counts whole UTC days, so ask one day wider on each side
   const upcomingQuery = useUpcoming(addDays(from, -1), addDays(to, 2));
   const upcoming = (upcomingQuery.data ?? []).filter((item) => item.brand_id === brandId);
+  // with making switched off a time slot only says when to post, so one whose day already has a post is not shown
+  const taken = new Set([...upcoming.map((item) => zonedParts(item.scheduled_at, timezone).date), ...[...planned, ...published, ...scheduledExternal].map((entry) => entry.local_date)]);
+  const items = (slots.data?.items ?? []).filter((slot) => making || slot.post_id || !(taken.has(slot.local_date) || slot.local_date < today));
 
   const assign = useMutation({
     mutationFn: ({ slotId, ideaId }: { slotId: string; ideaId: string }) => api.patch<CalendarSlot>(`/calendar/slots/${encodeURIComponent(slotId)}`, { idea_id: ideaId } satisfies SlotUpdate),
@@ -103,7 +112,7 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
   const rangeLabel = view === "week" ? `${dayLabel(from)} – ${dayLabel(to, true)}` : monthLabel(anchor);
 
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className={`grid min-w-0 gap-4 ${making ? "lg:grid-cols-[minmax(0,1fr)_20rem]" : ""}`}>
       <section className="min-w-0" data-testid="calendar-main">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5" role="group" aria-label="View">
@@ -134,7 +143,7 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
           <h2 className="min-w-0 text-base font-semibold text-slate-900" data-testid="calendar-range">
             {rangeLabel}
           </h2>
-          {admin ? (
+          {admin && making ? (
             <Button size="sm" variant="secondary" className="ml-auto" data-testid="slot-add" onClick={() => setAdding(true)}>
               Add a time slot
             </Button>
@@ -172,12 +181,29 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
                 timeZone={timezone}
                 published={published}
                 scheduledExternal={scheduledExternal}
+                planned={planned}
+                canAdd={editor}
+                onMove={
+                  editor
+                    ? (publicationId, day) => {
+                        const item = upcoming.find((entry) => entry.publication_id === publicationId);
+                        if (item && zonedParts(item.scheduled_at, timezone).date !== day) setMove({ item, day });
+                      }
+                    : undefined
+                }
                 onOpenPublished={setOpenPublished}
                 onOpenExternal={setOpenExternal}
               />
-              {items.length === 0 && upcoming.length === 0 && published.length === 0 && scheduledExternal.length === 0 ? (
+              {items.length === 0 && upcoming.length === 0 && published.length === 0 && scheduledExternal.length === 0 && planned.length === 0 ? (
                 <p className="mt-3 text-sm text-slate-600" data-testid="calendar-no-slots">
-                  Nothing is planned for these dates. {admin ? "Choose “Plan next week” and the agent proposes posts, or set your posting days under Posting schedule." : "An admin sets the posting schedule."}
+                  Nothing is planned for these dates.{" "}
+                  {making
+                    ? admin
+                      ? "Choose “Plan next week” and the agent proposes posts, or set your posting days under Posting schedule."
+                      : "An admin sets the posting schedule."
+                    : editor
+                      ? "Choose “Add posts”, or the + on a day."
+                      : ""}
                 </p>
               ) : null}
             </>
@@ -189,32 +215,41 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
           ) : null}
         </div>
         <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600" aria-label="Slot statuses" data-testid="calendar-legend">
-          {LEGEND.map((key) => (
-            <li key={key}>{shownLabel(key)}</li>
-          ))}
+          {making ? (
+            LEGEND.map((key) => <li key={key}>{shownLabel(key)}</li>)
+          ) : (
+            <>
+              <li className="text-indigo-800">Scheduled{editor ? " (drag it to another day to move it)" : ""}</li>
+              <li className="text-violet-800">Dashed: planned, not approved yet, does not go out</li>
+            </>
+          )}
           <li className="text-emerald-800">Published on the page (read from Zernio)</li>
           <li>Scheduled in Zernio (outside content0)</li>
         </ul>
       </section>
 
-      <BacklogPanel brandId={brandId} slots={items} assigning={assign.isPending} onAssign={(slotId, ideaId) => assign.mutate({ slotId, ideaId })} />
+      {making ? <BacklogPanel brandId={brandId} slots={items} assigning={assign.isPending} onAssign={(slotId, ideaId) => assign.mutate({ slotId, ideaId })} /> : null}
 
       {open ? <SlotDialog key={open.id} slot={items.find((slot) => slot.id === open.id) ?? open} themes={themes.data?.items ?? []} timezone={timezone} onClose={() => setOpen(null)} onRetryStarted={setRetryJobId} /> : null}
       {openPublished ? <PublishedDialog entry={openPublished} brandId={brandId} timeZone={timezone} onClose={() => setOpenPublished(null)} /> : null}
       {openExternal ? <ExternalScheduledDialog entry={openExternal} timeZone={timezone} onClose={() => setOpenExternal(null)} /> : null}
+      {move ? <MoveDialog key={`${move.item.publication_id}-${move.day}`} item={move.item} day={move.day} timeZone={timezone} onClose={() => setMove(null)} /> : null}
       <AddSlotDialog open={adding} brandId={brandId} date={anchor < today ? today : anchor} onClose={() => setAdding(false)} />
     </div>
   );
 }
 
 export default function CalendarPage() {
+  const { can } = useSession();
+  const making = useMaking();
   const { brands, current, setCurrent, loading, error, refetch } = useBrands();
   const settings = useCalendarSettings();
   const [params, setParams] = useSearchParams();
   const brandId = current?.id ?? "";
 
   const tabParam = params.get("tab");
-  const tab: TabKey = TABS.some((item) => item.key === tabParam) ? (tabParam as TabKey) : "calendar";
+  const tabs = TABS.filter((item) => making || !MAKING_TABS.includes(item.key));
+  const tab: TabKey = tabs.some((item) => item.key === tabParam) ? (tabParam as TabKey) : "calendar";
   const viewParam = params.get("view");
   const [initialView] = useState<CalendarView>(defaultView);
   const view: CalendarView = viewParam === "week" || viewParam === "month" ? viewParam : initialView;
@@ -258,8 +293,9 @@ export default function CalendarPage() {
     body = (
       <div className="grid min-w-0 gap-4">
         <TimeZonePrompt settings={settings.data} />
-        <Tabs tabs={TABS} active={tab} onChange={(key) => setParam("tab", key === "calendar" ? "" : key)} testIdPrefix="calendar-tab" label="Calendar sections" />
-        {tab === "calendar" ? <CalendarTab brandId={brandId} timezone={timezone} today={today} anchor={anchor} view={view} setParam={setParam} /> : null}
+        {tab === "calendar" ? <LineupStrip brandId={brandId} timeZone={timezone} /> : null}
+        <Tabs tabs={tabs} active={tab} onChange={(key) => setParam("tab", key === "calendar" ? "" : key)} testIdPrefix="calendar-tab" label="Calendar sections" />
+        {tab === "calendar" ? <CalendarTab brandId={brandId} making={making} timezone={timezone} today={today} anchor={anchor} view={view} setParam={setParam} /> : null}
         {tab === "batch" ? <BatchPanel brandId={brandId} timezone={timezone} today={today} /> : null}
         {tab === "cadence" ? <CadencePanel brandId={brandId} /> : null}
         {tab === "themes" ? <ThemesPanel brandId={brandId} today={today} /> : null}
@@ -286,15 +322,24 @@ export default function CalendarPage() {
             Time zone: {timezone}
           </p>
         ) : null}
-        {brands.length > 0 && params.get("tab") !== "batch" ? (
-          <Button className="ml-auto" data-testid="calendar-plan-week" onClick={() => setParam("tab", "batch")}>
-            Plan next week
-          </Button>
+        {brands.length > 0 ? (
+          <div className="ml-auto flex flex-wrap gap-2">
+            {making && tab !== "batch" ? (
+              <Button variant="secondary" data-testid="calendar-plan-week" onClick={() => setParam("tab", "batch")}>
+                Plan next week
+              </Button>
+            ) : null}
+            {can("editor") ? (
+              <Link to="/add" className={linkButtonClass("primary")} data-testid="calendar-add">
+                Add posts
+              </Link>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {brands.length > 0 ? (
         <div className="mb-4">
-          <DueToday />
+          <DueToday hideWhenEmpty={!making} />
         </div>
       ) : null}
       {body}

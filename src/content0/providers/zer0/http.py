@@ -16,10 +16,10 @@ MAX_BYTES = 20 * 1024 * 1024          # one API answer or one downloaded file
 HTTP_FACTORY: Callable[[], httpx.AsyncClient] | None = None
 
 
-def client() -> httpx.AsyncClient:
+def client(timeout_s: float = TIMEOUT_S) -> httpx.AsyncClient:
     if HTTP_FACTORY is not None:
         return HTTP_FACTORY()
-    return httpx.AsyncClient(timeout=TIMEOUT_S, follow_redirects=True,
+    return httpx.AsyncClient(timeout=timeout_s, follow_redirects=True,
                              headers={"User-Agent": "content0 (brand import)"})
 
 

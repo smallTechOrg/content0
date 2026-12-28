@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import type { JobView, Property, PropertyItem, RepurposeRequest } from "../../api/types";
-import { useSession } from "../../app/session";
+import { useMaking, useSession } from "../../app/session";
 import { Badge, Button, EmptyState, ErrorNote, TextArea, TextInput, useToast } from "../../ui";
 import { formatName, Loading } from "../posts/shared";
 import { propertyApi, propertyKeys, useCandidates, useItems } from "./api";
@@ -83,6 +83,7 @@ function RepurposeOptions({ busy, onStart }: { busy: boolean; onStart: (body: Re
 
 function ItemRow({ brandId, item }: { brandId: string; item: PropertyItem }) {
   const { can } = useSession();
+  const making = useMaking();
   const client = useQueryClient();
   const toast = useToast();
   // A230: arriving from the Calendar's "Make a new post from this" (?item=): this item is picked out and in view
@@ -163,12 +164,12 @@ function ItemRow({ brandId, item }: { brandId: string; item: PropertyItem }) {
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {can("editor") ? (
+        {can("editor") && making ? (
           <Button size="sm" variant="secondary" loading={repurpose.isPending || Boolean(jobId)} onClick={() => repurpose.mutate({ allow_video: false })} data-testid="item-repurpose">
             Repurpose
           </Button>
         ) : null}
-        {item.candidate_count > 0 || open ? (
+        {making && (item.candidate_count > 0 || open) ? (
           <Button size="sm" variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="item-candidates">
             {open ? "Hide candidates" : item.candidate_count === 1 ? "1 candidate" : `${item.candidate_count} candidates`}
           </Button>

@@ -5,6 +5,7 @@
 content0's own published publications with their latest numbers. A page post that is one of content0's
 publications (same live link, or the platform post id in the link) is shown once, as content0's publication.
 ``scheduled_external``: posts scheduled in the posting service outside content0 (``external_post``, A230).
+``planned``: uploaded posts with a time that nobody approved yet (A235).
 Dates are in the tenant's time zone, like the slots.
 """
 
@@ -16,10 +17,11 @@ from sqlalchemy import select
 
 from content0.calendar import slots
 from content0.calendar.common import brand_for_read, check_range
-from content0.contracts.calendar import CalendarEntries, ExternalScheduled, PublishedEntry
+from content0.contracts.calendar import CalendarEntries, ExternalScheduled, PlannedEntry, PublishedEntry
 from content0.contracts.properties import SOCIAL_KINDS
 from content0.db.models import ExternalPost, MetricSnapshot, Post, Property, PropertyItem, Publication
 from content0.db.session import tenant_session
+from content0.posts.upload import publish_at
 from content0.properties.linkedin_dates import created_time
 from content0.tenancy.context import TenantContext
 from content0.tenancy.settings import local_instant, local_parts, tenant_zone
@@ -68,7 +70,7 @@ def calendar_entries(ctx: TenantContext, brand_id: str, start: dt.date, end: dt.
                 id=row.id, channel=row.channel, published_at=row.published_at, local_date=day,  # type: ignore[arg-type]
                 local_time=time, text=post.title or "", url=row.url,
                 numbers={key: getattr(snap, key) for key in NUMBERS if getattr(snap, key) is not None} if snap else {},
-                post_id=post.id, publication_id=row.id))
+                post_id=post.id, publication_id=row.id, missing=row.missing_since is not None))
         items = session.execute(
             select(PropertyItem, Property.kind).join(Property, Property.id == PropertyItem.property_id)
             .where(PropertyItem.brand_id == brand_id, PropertyItem.origin.in_(("service", "export")),
@@ -92,6 +94,17 @@ def calendar_entries(ctx: TenantContext, brand_id: str, start: dt.date, end: dt.
             for row in session.scalars(select(ExternalPost).where(
                 ExternalPost.brand_id == brand_id, ExternalPost.scheduled_for >= lower,
                 ExternalPost.scheduled_for < upper).order_by(ExternalPost.scheduled_for))]
+        planned = []                                        # A235: slots show their own post already
+        for post in session.scalars(select(Post).where(
+                Post.brand_id == brand_id, Post.slot_id.is_(None),
+                Post.status.in_(("draft", "in_review", "changes_requested")))):
+            at = publish_at(post)
+            if at is not None and lower <= at < upper:
+                day, time = local_parts(zone, at)
+                planned.append(PlannedEntry(post_id=post.id, title=post.title or "Untitled post",
+                                            channels=list(post.channels or []), status=post.status,  # type: ignore[arg-type]
+                                            publish_at=at, local_date=day, local_time=time))
+    planned.sort(key=lambda entry: entry.publish_at)
     published.sort(key=lambda entry: entry.published_at)
     return CalendarEntries(items=listed.items, total=listed.total, timezone=listed.timezone, published=published,
-                           scheduled_external=scheduled)
+                           scheduled_external=scheduled, planned=planned)

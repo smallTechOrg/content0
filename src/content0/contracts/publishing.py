@@ -17,8 +17,8 @@ PublicationStatus = Literal["scheduled", "ready_to_post", "publishing", "publish
 PostingMode = Literal["by_hand", "publisher"]
 
 __all__ = [
-    "ChannelAccount", "ChannelAccountUpdate", "DueItem", "DueToday", "MarkPublished", "Publication",
-    "PublishingState", "ScheduleRequest", "http_url",
+    "ApproveAndSchedule", "ChannelAccount", "ChannelAccountUpdate", "DueItem", "DueToday", "MarkPublished",
+    "Publication", "PublishingState", "ScheduleRequest", "http_url",
 ]
 
 
@@ -48,6 +48,7 @@ class Publication(ApiModel):
     slot_id: str | None
     service: str | None = None              # A224: the posting service this channel goes through ("zernio")
     handed_over: bool = False               # the service holds it (scheduled there; goes out even if content0 is down)
+    missing_since: UtcDateTime | None = None   # A236: not on the page when it was last read (deleted there?)
 
 
 class PublishingState(ApiModel):
@@ -65,6 +66,10 @@ class PublishingState(ApiModel):
 class ScheduleRequest(ApiModel):
     at: UtcDateTime
     channels: list[Channel] | None = None   # default: every channel of the post
+
+
+class ApproveAndSchedule(ApiModel):
+    at: UtcDateTime                         # when every channel of the post goes out
 
 
 class MarkPublished(ApiModel):

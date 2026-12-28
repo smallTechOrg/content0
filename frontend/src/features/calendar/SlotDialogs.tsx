@@ -5,7 +5,7 @@ import { Link } from "react-router";
 
 import { api, ApiError } from "../../api/client";
 import type { BatchProduced, CalendarSlot, Channel, Deleted, Idea, RequestFormat, SlotCreate, SlotUpdate, Theme, WeeklyBatch } from "../../api/types";
-import { useSession } from "../../app/session";
+import { useMaking, useSession } from "../../app/session";
 import { Badge, Button, Dialog, ErrorNote, Field, Select, TextArea, TextInput, useToast } from "../../ui";
 import { ALL_CHANNELS, channelName, formatName, linkButtonClass } from "../posts/shared";
 import { useBrandPillars, useIdeas } from "./api";
@@ -48,6 +48,7 @@ type DetailProps = {
 export function SlotDialog({ slot, themes, timezone, onClose, onRetryStarted }: DetailProps) {
   const { can } = useSession();
   const admin = can("admin");
+  const making = useMaking(); // topics are for posts the agent makes
   const canUpload = can("editor") && !slot.post_id;
   const toast = useToast();
   const refresh = useRefreshCalendar();
@@ -83,7 +84,8 @@ export function SlotDialog({ slot, themes, timezone, onClose, onRetryStarted }: 
 
   const status = shownStatus(slot);
   const theme = themes.find((item) => item.id === slot.theme_id);
-  const editable = admin && !slot.post_id;
+  const removable = admin && !slot.post_id;
+  const editable = removable && making;
   const usable: Idea[] = (ideas.data?.items ?? []).filter((idea) => idea.status === "new" || idea.status === "shortlisted");
   const topicTrim = topic.trim();
   const topicError = topicTrim && topicTrim.length < 3 ? "At least 3 characters." : topic.length > TOPIC_MAX ? `At most ${TOPIC_MAX} characters.` : undefined;
@@ -121,8 +123,10 @@ export function SlotDialog({ slot, themes, timezone, onClose, onRetryStarted }: 
               {slot.topic}
             </p>
           </div>
-        ) : (
+        ) : making ? (
           <p className="text-slate-600">No topic yet. The weekly proposal fills open slots.</p>
+        ) : slot.post_id ? null : (
+          <p className="text-slate-600">Nothing is planned for this time yet.</p>
         )}
         {slot.direction.angle || slot.direction.notes ? (
           <div className="text-xs text-slate-600">
@@ -138,7 +142,7 @@ export function SlotDialog({ slot, themes, timezone, onClose, onRetryStarted }: 
           <p className="text-sm text-slate-700">
             Made the post elsewhere?{" "}
             <Link
-              to={`/upload?slot=${encodeURIComponent(slot.id)}&date=${encodeURIComponent(slot.local_date)}&channel=${encodeURIComponent(slot.channel)}`}
+              to={`/add?tab=upload&slot=${encodeURIComponent(slot.id)}&date=${encodeURIComponent(slot.local_date)}&channel=${encodeURIComponent(slot.channel)}`}
               data-testid="slot-upload"
               className="font-medium text-indigo-700 underline"
             >
@@ -215,6 +219,10 @@ export function SlotDialog({ slot, themes, timezone, onClose, onRetryStarted }: 
                 </Button>
               </div>
             ) : null}
+          </form>
+        ) : null}
+        {removable ? (
+          <>
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
               {confirmRemove ? (
                 <>
@@ -233,7 +241,7 @@ export function SlotDialog({ slot, themes, timezone, onClose, onRetryStarted }: 
               )}
             </div>
             {remove.error ? <ErrorNote error={remove.error} /> : null}
-          </form>
+          </>
         ) : null}
         <div className="flex justify-end">
           <Button variant="secondary" size="sm" data-testid="slot-close" onClick={onClose}>

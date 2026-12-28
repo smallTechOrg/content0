@@ -9,10 +9,14 @@
 # product_content0.tf): the service account content0-<stage>-run, the database and user content0_<stage> on
 # ai-agent-db, the bucket content0-<stage>-files, the queue content0-<stage>-jobs, the scheduler job
 # content0-<stage>-tick, the secrets and their access, and public access to the service. This script only rolls the
-# image and the settings, points the tick at the service with the internal token, and checks /health.
+# image and the settings and checks /health.
 # Migrations run when the new revision starts (`content0 serve`, CONTENT0_AUTO_MIGRATE=true). No secret value
-# passes through this script except the internal token, which goes straight from Secret Manager into the
-# scheduler job's header and is never printed.
+# passes through a deploy.
+#
+# Once per stage, after its first deploy, someone who may read the internal token (a project owner; GitHub's
+# deployer may not) starts the every-minute tick, which Terraform creates paused:
+#   STAGE=staging deploy/deploy.sh --tick
+# The token goes straight from Secret Manager into the scheduler job's header and is never printed.
 set -euo pipefail
 
 : "${STAGE:?set STAGE=staging or STAGE=production}"
@@ -44,10 +48,12 @@ fi
 
 BUILD=0
 DRY=0
+START_TICK=0
 for arg in "$@"; do
   case "$arg" in
     --build) BUILD=1 ;;
     --dry-run) DRY=1 ;;
+    --tick) START_TICK=1 ;;
     -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -58,6 +64,22 @@ run() {  # print the command, run it unless --dry-run
   if [ "$DRY" -eq 0 ]; then "$@"; fi
 }
 gc() { run gcloud --project "$PROJECT" --quiet "$@"; }
+
+if [ "$START_TICK" -eq 1 ]; then
+  echo "==> scheduler ${TICK}: POST ${PUBLIC_URL}/internal/tick every minute with the internal token"
+  if [ "$DRY" -eq 1 ]; then
+    echo "\$ gcloud scheduler jobs update http ${TICK} --location ${REGION} --uri ${PUBLIC_URL}/internal/tick --update-headers \"Authorization=Bearer \$(gcloud secrets versions access latest --secret content0-${STAGE}-internal-token)\""
+  else
+    # Read first: a failed read must stop here, not leave the job with an empty bearer.
+    token="$(gcloud --project "$PROJECT" secrets versions access latest --secret "content0-${STAGE}-internal-token")"
+    [ -n "$token" ] || { echo "content0-${STAGE}-internal-token is empty" >&2; exit 1; }
+    gcloud --project "$PROJECT" --quiet scheduler jobs update http "$TICK" --location "$REGION" \
+      --uri "${PUBLIC_URL}/internal/tick" --http-method POST --update-headers "Authorization=Bearer ${token}" >/dev/null
+    unset token
+  fi
+  gc scheduler jobs resume "$TICK" --location "$REGION"
+  exit 0
+fi
 
 if [ "$BUILD" -eq 1 ]; then
   IMAGE="${REPO}/app:${VERSION}-manual-$(date +%m%d%H%M)"
@@ -105,16 +127,6 @@ gc run deploy "$SERVICE" --region "$REGION" --image "$IMAGE" --service-account "
   --min-instances 0 --max-instances "$MAX_INSTANCES" \
   --network default --subnet default --vpc-egress private-ranges-only \
   --update-env-vars "$ENV_VARS" --update-secrets "$SECRETS"
-
-echo "==> scheduler ${TICK}: POST ${PUBLIC_URL}/internal/tick every minute with the internal token"
-if [ "$DRY" -eq 1 ]; then
-  echo "\$ gcloud scheduler jobs update http ${TICK} --location ${REGION} --uri ${PUBLIC_URL}/internal/tick --update-headers \"Authorization=Bearer \$(gcloud secrets versions access latest --secret content0-${STAGE}-internal-token)\""
-else
-  gcloud --project "$PROJECT" --quiet scheduler jobs update http "$TICK" --location "$REGION" \
-    --uri "${PUBLIC_URL}/internal/tick" --http-method POST \
-    --update-headers "Authorization=Bearer $(gcloud --project "$PROJECT" secrets versions access latest --secret "content0-${STAGE}-internal-token")" \
-    >/dev/null
-fi
 
 echo "==> health: ${PUBLIC_URL}/health reports version ${VERSION}"
 if [ "$DRY" -eq 0 ]; then

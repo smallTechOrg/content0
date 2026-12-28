@@ -50,6 +50,17 @@ def created_time(link: str | None) -> dt.datetime | None:
     return id_time(link, "share", "ugcPost")
 
 
+def _link_key(link: str | None) -> str:
+    text = unquote(link or "")
+    found = URN.search(text)
+    return found.group(2) if found else text.split("?")[0].rstrip("/").lower()
+
+
+def same_link(left: str | None, right: str | None) -> bool:
+    """Whether two links (or a link and a URN) name the same post: by its LinkedIn id, else by the address."""
+    return bool(left and right) and _link_key(left) == _link_key(right)
+
+
 def opening(text: str | None) -> str:
     """The start of a post, comparable across sources: letters and digits only, no case, no "hashtag" label."""
     plain = re.sub(r"hashtag\s*#", "#", unicodedata.normalize("NFKC", text or "")).casefold()

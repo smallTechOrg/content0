@@ -139,9 +139,10 @@ def change_status(ctx: TenantContext, post_id: str, body: StatusChange) -> PostD
 
 
 def apply_transition(session: Session, ctx: TenantContext, post: Post, target: str, *,
-                     override_reason: str | None = None, comment: str = "") -> None:
+                     override_reason: str | None = None, comment: str = "", announce: bool = True) -> None:
     """Move ``post`` to ``target`` inside the caller's session: the rules, the approval fields, the audit
-    event, the revision ``status`` and the notification. ``comment`` is the change request's text."""
+    event, the revision ``status`` and the notification. ``comment`` is the change request's text;
+    ``announce=False`` notifies nobody (a step on the way to another one, A235)."""
     from content0.posts import service
 
     post_id = post.id
@@ -183,7 +184,8 @@ def apply_transition(session: Session, ctx: TenantContext, post: Post, target: s
     session.add(AuditEvent(actor_sub=ctx.actor.sub, action="post.status", subject_type="post",
                            subject_id=post_id, data={"from": source, "to": target}))
     record_revision(session, ctx, post_id, "status", summary)
-    _notify_change(session, ctx, post, target, body=comment or reason)
+    if announce:
+        _notify_change(session, ctx, post, target, body=comment or reason)
     from content0.publishing import service as publishing
 
     if source in ("approved", "scheduled") and target != "approved":

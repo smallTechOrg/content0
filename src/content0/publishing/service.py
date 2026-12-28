@@ -27,9 +27,7 @@ from content0.channels import CHANNELS, channel_info
 from content0.clock import ensure_utc, utc_now
 from content0.contracts.base import ErrorInfo
 from content0.contracts.publishing import (
-    ChannelAccount as ChannelAccountView,
-)
-from content0.contracts.publishing import (
+    ApproveAndSchedule,
     ChannelAccountUpdate,
     DueItem,
     DueToday,
@@ -38,8 +36,22 @@ from content0.contracts.publishing import (
     ScheduleRequest,
     http_url,
 )
+from content0.contracts.publishing import (
+    ChannelAccount as ChannelAccountView,
+)
 from content0.contracts.publishing import Publication as PublicationView
-from content0.db.models import AppUser, AuditEvent, Brand, CalendarSlot, ChannelAccount, Post, Publication
+from content0.db.models import (
+    AppUser,
+    AuditEvent,
+    Brand,
+    CalendarSlot,
+    ChannelAccount,
+    MetricSnapshot,
+    Post,
+    PostCaption,
+    PropertyItem,
+    Publication,
+)
 from content0.db.session import tenant_session
 from content0.errors import Conflict, NotFound, ValidationFailed
 from content0.ids import new_id
@@ -59,6 +71,7 @@ NOT_CONNECTED_CODES = frozenset({"publisher_not_connected", "linkedin_not_connec
 LATE_LIMIT = dt.timedelta(hours=24)
 NOT_APPROVED = "Approve this post before you schedule or publish it."
 NOT_ON_CHANNEL = "This post is not made for that channel."
+PAST = "That time has already passed. Pick a later time, or publish it now."
 
 
 # --- views -------------------------------------------------------------------------------------------------------
@@ -69,7 +82,8 @@ def view(row: Publication) -> PublicationView:
         scheduled_at=row.scheduled_at, url=row.url, published_at=row.published_at, published_by=row.published_by,
         attempts=row.attempts or 0, error=ErrorInfo.model_validate(row.error) if row.error else None,
         slot_id=row.slot_id, service=row.service if row.mode == "publisher" else None,
-        handed_over=row.service_state == "accepted" and bool(row.service_post_id))
+        handed_over=row.service_state == "accepted" and bool(row.service_post_id),
+        missing_since=row.missing_since if row.status == "published" else None)
 
 
 def _channels(post: Post) -> list[str]:
@@ -143,15 +157,19 @@ def cancel_pending(session: Session, post_id: str) -> int:
 
 
 def on_approved(session: Session, ctx: TenantContext, post: Post) -> None:
-    """A190: a post made for a calendar slot is scheduled at the slot's time when it is approved."""
+    """A190: a post made for a calendar slot is scheduled at the slot's time when it is approved. A time that has
+    passed schedules nothing on a channel the posting service posts to: it would go out at once, unasked (A235)."""
     from content0.posts.upload import publish_at
+    from content0.publishing.handoff import service_account
 
     slot = session.get(CalendarSlot, post.slot_id) if post.slot_id else None
     at = slot.starts_at if slot is not None and slot.starts_at is not None else publish_at(post)   # A205
     if at is None:
         return
+    passed = ensure_utc(at) <= utc_now()
     for channel in _channels(post):
-        _schedule_row(session, post, channel, at)
+        if not (passed and service_account(session, post, channel) is not None):
+            _schedule_row(session, post, channel, at)
     sync_post_status(session, ctx, post)
 
 
@@ -339,15 +357,57 @@ def schedule(ctx: TenantContext, post_id: str, body: ScheduleRequest) -> Publish
         channels = body.channels or _channels(post)
         for channel in channels:
             _require_channel(post, channel)
-        for channel in channels:
-            _schedule_row(session, post, channel, body.at)
-        _audit(session, ctx, "post.scheduled", post_id, {"at": body.at.isoformat(), "channels": channels})
-        sync_post_status(session, ctx, post)
+        _schedule_channels(session, ctx, post, channels, body.at)
+    _service_follow_up(ctx, post_id, channels, body.at)
+    return publishing_state(ctx, post_id)
+
+
+def _schedule_channels(session: Session, ctx: TenantContext, post: Post, channels: list[str],
+                       at: dt.datetime) -> None:
+    from content0.posts.upload import set_publish_at
+    from content0.publishing.handoff import service_account
+
+    if ensure_utc(at) <= utc_now() and any(service_account(session, post, channel) for channel in channels):
+        raise ValidationFailed(PAST)              # the posting service would post it at once
+    for channel in channels:
+        _schedule_row(session, post, channel, at)
+    set_publish_at(post, ensure_utc(at))
+    _audit(session, ctx, "post.scheduled", post.id, {"at": at.isoformat(), "channels": channels})
+    sync_post_status(session, ctx, post)
+
+
+def approve_and_schedule(ctx: TenantContext, post_id: str, body: ApproveAndSchedule) -> PublishingState:
+    """A235: one step for a finished post: submit, approve and schedule it, under the same rules as the three steps
+    (admin; a selected visual; a failed check still needs its written reason on the post's page)."""
+    from content0.posts.status import apply_transition
+
+    require_role(ctx, "admin")
+    if ensure_utc(body.at) <= utc_now():
+        raise ValidationFailed(PAST)
+    with tenant_session(ctx) as session:
+        post = _post(session, post_id)
+        if post.status in ("published", "archived"):
+            raise Conflict("conflict", f"This post is {post.status}, so it cannot be scheduled.")
+        channels = _channels(post)
+        if not channels:
+            raise ValidationFailed("Pick at least one channel.")
+        texts = {row.channel: row.text for row in session.scalars(
+            select(PostCaption).where(PostCaption.post_id == post_id))}
+        empty = [channel_info(channel).label for channel in channels if not (texts.get(channel) or "").strip()]
+        if empty:
+            raise ValidationFailed(f"Write the caption for {' and '.join(empty)} first.",
+                                   details={"field": "caption"})
+        if post.status in ("draft", "changes_requested"):
+            apply_transition(session, ctx, post, "in_review", announce=False)
+        if post.status == "in_review":
+            apply_transition(session, ctx, post, "approved")
+        _schedule_channels(session, ctx, post, channels, body.at)
     _service_follow_up(ctx, post_id, channels, body.at)
     return publishing_state(ctx, post_id)
 
 
 def unschedule(ctx: TenantContext, post_id: str) -> PublishingState:
+    from content0.posts.upload import set_publish_at
     from content0.publishing import handoff
 
     require_role(ctx, "editor")
@@ -366,6 +426,7 @@ def unschedule(ctx: TenantContext, post_id: str) -> PublishingState:
             if row.status in PENDING:
                 row.scheduled_at, row.next_attempt_at, row.error = None, None, None
                 row.status = "ready_to_post"
+        set_publish_at(post, None)
         _audit(session, ctx, "post.unscheduled", post_id, {})
         sync_post_status(session, ctx, post)
     return publishing_state(ctx, post_id)
@@ -413,10 +474,50 @@ def unmark_published(ctx: TenantContext, post_id: str, channel: str) -> Publishi
         row = _rows(session, post_id).get(channel)
         if row is None or row.status != "published":
             raise Conflict("conflict", "This channel is not marked as published.")
-        row.status, row.url, row.published_at, row.published_by = "ready_to_post", None, None, None
-        _record_on_slot(session, post, channel, None)
+        _not_published(session, post, row)
         _audit(session, ctx, "publication.unpublished", post_id, {"channel": channel})
         sync_post_status(session, ctx, post)
+    return publishing_state(ctx, post_id)
+
+
+def _not_published(session: Session, post: Post, row: Publication) -> None:
+    """The channel is ready to post again, as a new post: nothing ties it to the one that went out before."""
+    from content0.posts.upload import set_publish_at
+    from content0.publishing.handoff import _bump_key
+
+    row.status, row.url, row.external_id = "ready_to_post", None, None
+    row.published_at, row.published_by, row.scheduled_at = None, None, None
+    row.service_state, row.service_post_id, row.missing_since, row.error = "none", None, None, None
+    row.attempts, row.next_attempt_at = 0, None
+    _bump_key(row)
+    set_publish_at(post, None)
+    _record_on_slot(session, post, row.channel, None)
+
+
+def mark_deleted(ctx: TenantContext, post_id: str, channel: str) -> PublishingState:
+    """A236: the person deleted the live post on the channel (or confirms it is gone). The channel becomes ready to
+    post again; its numbers and its copy among the page's posts go, since they describe a post that is no more."""
+    from content0.properties.linkedin_dates import same_link
+
+    require_role(ctx, "editor")
+    with tenant_session(ctx) as session:
+        post = _post(session, post_id)
+        _require_postable(post)
+        _require_channel(post, channel)
+        row = _rows(session, post_id).get(channel)
+        if row is None or row.status != "published":
+            raise Conflict("conflict", "This channel is not marked as published.")
+        url = row.url
+        for snapshot in session.scalars(select(MetricSnapshot).where(MetricSnapshot.publication_id == row.id)):
+            session.delete(snapshot)
+        for item in session.scalars(select(PropertyItem).where(PropertyItem.brand_id == post.brand_id,
+                                                               PropertyItem.origin.in_(("publication", "service")))):
+            if url and same_link(item.url, url):
+                session.delete(item)
+        _not_published(session, post, row)
+        _audit(session, ctx, "publication.deleted", post_id, {"channel": channel, "url": url})
+        sync_post_status(session, ctx, post)
+    log.info("publication_marked_deleted", post_id=post_id, channel=channel)
     return publishing_state(ctx, post_id)
 
 

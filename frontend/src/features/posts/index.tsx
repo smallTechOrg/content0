@@ -8,9 +8,10 @@ import { api, ApiError } from "../../api/client";
 import { cancelJob, useJob } from "../../api/jobs";
 import type { Asset, BrandDetail, JobStarted, JobView, PostCreated, PostDetail, PostStatus, RefineBody, RegenerateBody, StatusChange } from "../../api/types";
 import { keys } from "../../app/query";
-import { useSession } from "../../app/session";
+import { useMaking, useSession } from "../../app/session";
 import { Badge, Button, Dialog, EmptyState, ErrorNote, StepProgress, TextArea, TextInput, useToast } from "../../ui";
 import { PostResults } from "../performance/PostResults";
+import { ScheduleDraft } from "../publish/ScheduleDraft";
 import { AssetPanel } from "./AssetPanel";
 import { CaptionsPanel } from "./CaptionsPanel";
 import type { PostPanelProps } from "./context";
@@ -370,6 +371,7 @@ export default function PostPage() {
   const client = useQueryClient();
   const { can } = useSession();
   const canEdit = can("editor");
+  const making = useMaking();
   const [lastRefine, setLastRefine] = useState<{ jobId: string; body: RefineBody } | null>(null);
 
   const query = useQuery({
@@ -496,7 +498,7 @@ export default function PostPage() {
           </div>
           {canEdit && !working ? (
             <div className="flex flex-wrap items-start gap-2">
-              {post.uploaded ? null : <MotionAction post={post} />}
+              {post.uploaded || !making ? null : <MotionAction post={post} />}
               <StatusActions post={post} onDetail={onDetail} />
             </div>
           ) : null}
@@ -554,13 +556,15 @@ export default function PostPage() {
         }}
       />
 
+      {canEdit ? <ScheduleDraft post={post} /> : null}
+
       {/* what was made first, then what to do with it; how and why it was made last (P3-A) */}
       <AssetPanel {...panel} design={design} />
       <CaptionsPanel {...panel} />
       <PostReview post={post} onChanged={() => void refetchPost()} />
       <PackPanel post={post} />
       <PostResults post={post} />
-      <DirectionPanel {...panel} design={design} />
+      {making ? <DirectionPanel {...panel} design={design} /> : null}
       {post.plan ? <PlanPanel plan={post.plan} /> : null}
       <HistoryPanel {...panel} />
     </div>

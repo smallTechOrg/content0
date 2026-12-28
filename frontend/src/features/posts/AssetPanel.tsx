@@ -5,7 +5,8 @@ import { Link } from "react-router";
 
 import { api, downloadUrl } from "../../api/client";
 import type { Asset, DesignSystem, PostDetail, Rendition, Slide } from "../../api/types";
-import { Badge, Button, ErrorNote, Tabs, TextArea } from "../../ui";
+import { useMaking } from "../../app/session";
+import { Badge, Button, ErrorNote, Tabs, TextArea, useToast } from "../../ui";
 import { attachFiles, UPLOAD_ACCEPT } from "../upload/api";
 import { ChecksList } from "./ChecksList";
 import type { PostPanelProps } from "./context";
@@ -135,11 +136,19 @@ function Media({ asset, rendition, slideIndex, onSlide }: { asset: Asset; rendit
 
 /** An uploaded post's visual is the files given: replace them or add slides (P4-U). */
 function UploadedFiles({ post, editable, onDetail }: Pick<PostPanelProps, "post" | "editable" | "onDetail">) {
+  const toast = useToast();
   const send = useMutation({
     mutationFn: ({ files, replace }: { files: File[]; replace: boolean }) => attachFiles(post.id, files, replace),
     onSuccess: onDetail,
   });
-  const busy = send.isPending;
+  const latest = useMutation({
+    mutationFn: () => api.post<PostDetail>(`/posts/${encodeURIComponent(post.id)}/figma-refresh`),
+    onSuccess: (detail) => {
+      onDetail(detail);
+      toast.show(post.status === "draft" ? "The picture is up to date with Figma" : "Updated from Figma. The post needs approving again", "success");
+    },
+  });
+  const busy = send.isPending || latest.isPending;
   const picker = (testId: string, label: string, replace: boolean, off = false) => (
     <label className={`${linkButtonClass()} ${editable && !busy && !off ? "cursor-pointer" : "cursor-not-allowed opacity-50"} focus-within:ring-2 focus-within:ring-indigo-400`}>
       <input
@@ -155,17 +164,33 @@ function UploadedFiles({ post, editable, onDetail }: Pick<PostPanelProps, "post"
           if (files.length > 0) send.mutate({ files, replace });
         }}
       />
-      {busy && send.variables?.replace === replace ? "Uploading…" : label}
+      {send.isPending && send.variables?.replace === replace ? "Uploading…" : label}
     </label>
   );
   return (
     <div className="grid min-w-0 gap-2" data-testid="uploaded-files">
-      <p className="text-sm text-slate-700">This post was uploaded, so its visual is the files you gave. Replace them, or add slides to a carousel.</p>
+      {post.figma ? (
+        <p className="min-w-0 break-words text-sm text-slate-700" data-testid="post-figma">
+          From Figma: {post.figma.frames.join(", ")} in{" "}
+          <a href={post.figma.url} target="_blank" rel="noopener noreferrer" className="font-medium text-indigo-700 hover:underline">
+            {post.figma.file_name}
+          </a>
+          .{post.status === "published" ? "" : ` Changed it there? Get the latest here${post.status === "approved" || post.status === "scheduled" ? "; the post then needs approving again" : ""}.`}
+        </p>
+      ) : (
+        <p className="text-sm text-slate-700">This post was uploaded, so its visual is the files you gave. Replace them, or add slides to a carousel.</p>
+      )}
       <div className="flex flex-wrap gap-2">
+        {post.figma && post.status !== "published" ? (
+          <Button variant="secondary" data-testid="post-figma-refresh" disabled={!editable || send.isPending} loading={latest.isPending} onClick={() => latest.mutate()}>
+            {latest.isPending ? "Asking Figma…" : "Get the latest from Figma"}
+          </Button>
+        ) : null}
         {picker("post-replace-files", "Replace files", true)}
         {picker("post-add-files", "Add slides", false, post.format === "video")}
       </div>
       {send.error ? <ErrorNote error={send.error} testId="post-upload-error" /> : null}
+      {latest.error ? <ErrorNote error={latest.error} testId="post-figma-error" /> : null}
     </div>
   );
 }
@@ -178,6 +203,7 @@ export function AssetPanel({ post, editable, canEdit, onDetail, onJobStarted, re
   const asset = post.assets.find((item) => item.id === assetId) ?? selected;
   const [sizeKey, setSizeKey] = useState<string | null>(null);
   const [slideIndex, setSlideIndex] = useState(0);
+  const making = useMaking();
   const [panel, setPanel] = useState<"none" | "edit" | "refine">("none");
   const [instruction, setInstruction] = useState("");
 
@@ -354,9 +380,11 @@ export function AssetPanel({ post, editable, canEdit, onDetail, onJobStarted, re
                     Edit
                   </Button>
                 )}
-                <Button variant="secondary" data-testid="asset-refine" disabled={!editable} onClick={() => setPanel("refine")}>
-                  {asset.kind === "animation" ? "Remix" : "Refine"}
-                </Button>
+                {making ? (
+                  <Button variant="secondary" data-testid="asset-refine" disabled={!editable} onClick={() => setPanel("refine")}>
+                    {asset.kind === "animation" ? "Remix" : "Refine"}
+                  </Button>
+                ) : null}
               </div>
             ) : null}
             {panel === "edit" ? <SpecEditor key={`${asset.id}-${asset.version}`} post={post} asset={asset} design={design} startIndex={shown} onStarted={onJobStarted} onClose={() => setPanel("none")} /> : null}

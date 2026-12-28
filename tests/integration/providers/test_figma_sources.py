@@ -13,6 +13,7 @@ from content0.brands import provenance
 from content0.db import models
 from content0.db.session import tenant_session
 from content0.deps import get_deps
+from content0.figma.connection import NOT_CONNECTED as FIGMA_NOT_CONNECTED
 from content0.providers.base import SourceError
 from content0.providers.zer0.figma import figma_link, guess_ground
 from content0.tenancy.context import TenantContext
@@ -236,7 +237,7 @@ def test_figma_not_connected_leaves_the_source_needing_the_connection_not_failed
     view = ingest(ctx, brand)[source["id"]]
 
     assert view.status == "needs_connection" and view.error is not None
-    assert view.error.startswith("Figma is not connected for smalltech.")
+    assert view.error == FIGMA_NOT_CONNECTED
     assert view.connection is not None and view.connection.state.action_url == (
         "https://zer0.test/admin/t/smalltech/connections")
     assert figma.requests == []
@@ -259,6 +260,6 @@ def test_two_tenants_cannot_read_each_others_borrowed_sources(
     their_source = add_source(other, their_brand, "figma", FILE_URL)
     their_view = ingest(theirs, their_brand)[their_source["id"]]
     assert their_view.status == "needs_connection"
-    assert their_view.error is not None and f"not connected for {OTHER_TENANT}" in their_view.error
+    assert their_view.error == FIGMA_NOT_CONNECTED
     assert their_view.connection is not None
     assert their_view.connection.state.action_url == f"https://zer0.test/admin/t/{OTHER_TENANT}/connections"

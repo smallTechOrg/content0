@@ -4,7 +4,7 @@
 // The brand and the open property live in the page address (?brand=…&property=…).
 import { useSearchParams } from "react-router";
 
-import { useBrands, useSession } from "../../app/session";
+import { useBrands, useMaking, useSession } from "../../app/session";
 import { EmptyState, ErrorNote, Select } from "../../ui";
 import { Loading, Section } from "../posts/shared";
 import { useProperties } from "./api";
@@ -37,6 +37,7 @@ function PropertyDetail({ brandId, propertyId }: { brandId: string; propertyId: 
 }
 
 export default function PropertiesPage() {
+  const making = useMaking();
   const { brands, current, loading, error, refetch } = useBrands();
   const [params, setParams] = useSearchParams();
   const brandParam = params.get("brand") ?? "";
@@ -65,7 +66,7 @@ export default function PropertiesPage() {
       <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold text-slate-900">Properties</h1>
-          <p className="text-sm text-slate-600">Your website, blog and social accounts: what was said, what to repurpose.</p>
+          <p className="text-sm text-slate-600">{making ? "Your website, blog and social accounts: what was said, what to repurpose." : "Your website, blog and social accounts: what was published and how it did."}</p>
         </div>
         {brands.length > 0 ? (
           <label className="grid min-w-0 gap-1 text-sm">
@@ -91,7 +92,7 @@ export default function PropertiesPage() {
             <PropertyList brandId={brandId} selectedId={propertyId} onSelect={(id) => setParam({ property: id })} />
             {propertyId ? <PropertyDetail brandId={brandId} propertyId={propertyId} /> : null}
           </div>
-          <CoveragePanel brandId={brandId} />
+          {making ? <CoveragePanel brandId={brandId} /> : null}
         </>
       ) : null}
     </div>

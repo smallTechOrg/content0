@@ -49,6 +49,12 @@ class NotConnectedSources:
                           hint=ALTERNATIVES.get(source.kind), status=409)
 
 
+class NotConnectedGoogle(NotConnectedSources):
+    """Only Google: Figma has its own token (A232)."""
+
+    kinds: frozenset[str] = frozenset({"google_doc"})
+
+
 class NoConnections:
     """``ConnectionProvider`` with nothing to lend."""
 

@@ -90,6 +90,7 @@ class ServiceReadResult(ApiModel):
     numbers: int                                  # readings stored for content0's own publications
     account_name: str
     scheduled: int = 0                            # A230: posts scheduled on the page outside content0, now
+    missing: int = 0                              # A236: posts content0 published that the page no longer lists
 
 
 class UpcomingItem(ApiModel):

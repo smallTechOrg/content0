@@ -6,7 +6,7 @@ import { Link, useSearchParams } from "react-router";
 import { api } from "../../api/client";
 import type { Channel, Format, PostList, PostStatus, PostSummary } from "../../api/types";
 import { keys } from "../../app/query";
-import { useBrands, useSession } from "../../app/session";
+import { useBrands, useMaking, useSession } from "../../app/session";
 import { Badge, Button, EmptyState, ErrorNote, Select, Spinner, TextInput } from "../../ui";
 import { DueToday } from "../publish/DueToday";
 import { ALL_CHANNELS, ALL_FORMATS, ALL_STATUSES, channelName, CheckChip, formatName, formatWhen, linkButtonClass, Loading, StatusBadge, statusName } from "../posts/shared";
@@ -70,6 +70,7 @@ function PostCard({ post }: { post: PostSummary }) {
 
 export default function LibraryPage() {
   const { can } = useSession();
+  const making = useMaking();
   const { brands } = useBrands();
   const [params, setParams] = useSearchParams();
   const brandId = params.get("brand") ?? "";
@@ -131,9 +132,16 @@ export default function LibraryPage() {
           ) : null}
         </div>
         {can("editor") ? (
-          <Link to="/create" className={linkButtonClass("primary")} data-testid="library-new">
-            New post
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {making ? (
+              <Link to="/create" className={linkButtonClass()} data-testid="library-new">
+                New post
+              </Link>
+            ) : null}
+            <Link to="/add" className={linkButtonClass("primary")} data-testid="library-add">
+              Add posts
+            </Link>
+          </div>
         ) : null}
       </div>
 
@@ -207,11 +215,11 @@ export default function LibraryPage() {
             <EmptyState
               testId="library-empty"
               title="No posts yet"
-              text="Posts you create appear here with their status and checks."
+              text="Bring in finished posts from Figma or as files. They appear here with their status."
               action={
                 can("editor") ? (
-                  <Link to="/create" className={linkButtonClass("primary")} data-testid="library-create-first">
-                    Create your first post
+                  <Link to={making ? "/create" : "/add"} className={linkButtonClass("primary")} data-testid="library-create-first">
+                    {making ? "Create your first post" : "Add your first post"}
                   </Link>
                 ) : undefined
               }

@@ -16,6 +16,12 @@ export function useSession() {
   return { session: query.data, loading: query.isPending, error: query.error, refetch: query.refetch, can };
 }
 
+/** Making posts with the agent is switched on (A233). Off: its screens and buttons are not shown. */
+export function useMaking(): boolean {
+  const { session } = useSession();
+  return Boolean(session?.capabilities.create);
+}
+
 // --- the current brand: remembered per browser, shared by every component -----------------------------
 
 const listeners = new Set<() => void>();

@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { api } from "../../api/client";
 import type { Caption, PostDetail, QuickInstruction } from "../../api/types";
+import { useMaking } from "../../app/session";
 import { Badge, Button, ErrorNote, TextArea } from "../../ui";
 import type { PostPanelProps } from "./context";
 import { channelName, CopyFallback, Section, useCopy } from "./shared";
@@ -27,6 +28,7 @@ function Count({ chars, limit }: { chars: number; limit: number }) {
 }
 
 function CaptionCard({ caption, post, editable, canEdit, onDetail, refine }: PostPanelProps & { caption: Caption }) {
+  const making = useMaking();
   const [mode, setMode] = useState<"read" | "edit" | "refine">("read");
   const [text, setText] = useState(caption.text);
   const [instruction, setInstruction] = useState("");
@@ -162,9 +164,11 @@ function CaptionCard({ caption, post, editable, canEdit, onDetail, refine }: Pos
               >
                 Edit
               </Button>
-              <Button size="sm" variant="secondary" data-testid="caption-refine" disabled={!editable} onClick={() => setMode("refine")}>
-                Refine
-              </Button>
+              {making ? (
+                <Button size="sm" variant="secondary" data-testid="caption-refine" disabled={!editable} onClick={() => setMode("refine")}>
+                  Refine
+                </Button>
+              ) : null}
             </>
           ) : null}
           <Button size="sm" variant="ghost" data-testid="caption-copy" disabled={!caption.text} onClick={() => copy(caption.text, "Caption copied")}>

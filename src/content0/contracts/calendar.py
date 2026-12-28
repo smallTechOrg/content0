@@ -27,7 +27,7 @@ SuggestedFormat = Literal["image", "carousel", "video"]
 __all__ = [
     "CadenceRule", "CadenceRuleCreate", "CadenceRuleUpdate", "CalendarSettings", "CalendarSettingsUpdate",
     "CalendarEntries", "CalendarSlot", "ExternalScheduled", "Idea", "IdeaCreate", "IdeaDraft", "IdeaUpdate",
-    "PublishedEntry", "SlotCreate", "SlotList", "SlotUpdate",
+    "Lineup", "PlannedEntry", "PublishedEntry", "SlotCreate", "SlotList", "SlotUpdate",
     "TenantSettings", "Theme", "ThemeCreate", "ThemeUpdate", "WeeklyRun",
 ]
 
@@ -173,6 +173,7 @@ class PublishedEntry(ApiModel):
     post_id: str | None = None
     publication_id: str | None = None
     date_unconfirmed: bool = False                      # A231: LinkedIn's creation date; it may have gone live later
+    missing: bool = False                               # A236: content0 published it and the page no longer lists it
 
 
 class ExternalScheduled(ApiModel):
@@ -187,11 +188,37 @@ class ExternalScheduled(ApiModel):
     text: str
 
 
+class PlannedEntry(ApiModel):
+    """A235: an uploaded post with a planned time that is not approved yet, so it will not go out by itself."""
+
+    post_id: str
+    title: str
+    channels: list[Channel]
+    status: PostStatus                                  # draft, in_review or changes_requested
+    publish_at: UtcDateTime
+    local_date: dt.date
+    local_time: str
+
+
 class CalendarEntries(SlotList):
     """``GET /api/calendar/entries``: the range's slots (as ``/calendar/slots``) plus what is on the pages."""
 
     published: list[PublishedEntry]
     scheduled_external: list[ExternalScheduled]
+    planned: list[PlannedEntry]
+
+
+class Lineup(ApiModel):
+    """A235: what is lined up for a brand, and the next free days."""
+
+    scheduled: int                                      # posts with a time ahead, made in content0
+    scheduled_external: int                             # posts scheduled in Zernio outside content0 (A230)
+    next_at: UtcDateTime | None
+    last_at: UtcDateTime | None                         # the last day something goes out: how far the page is covered
+    drafts: int                                         # drafts and posts sent back for changes
+    in_review: int
+    approved_unscheduled: int
+    free_times: list[UtcDateTime]                       # the next free days at the brand's usual time, soonest first
 
 
 class SlotCreate(ApiModel):

@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from content0.api.envelope import ok, page
 from content0.calendar import cadence, entries, slots, themes
+from content0.calendar import lineup as lined_up
 from content0.contracts.api import Deleted, Envelope, Page
 from content0.contracts.calendar import (
     CadenceRule,
@@ -22,6 +23,7 @@ from content0.contracts.calendar import (
     CalendarSettings,
     CalendarSettingsUpdate,
     CalendarSlot,
+    Lineup,
     SlotCreate,
     SlotList,
     SlotUpdate,
@@ -102,6 +104,13 @@ def list_entries(brand_id: str, from_: dt.date = Query(alias="from"), to: dt.dat
                  ctx: TenantContext = Depends(require_viewer)) -> JSONResponse:
     """A230: the range's slots plus the posts already on the brand's pages and those scheduled outside content0."""
     return ok(entries.calendar_entries(ctx, brand_id, from_, to))
+
+
+@router.get("/calendar/lineup", response_model=Envelope[Lineup])
+def get_lineup(brand_id: str, free: int = Query(10, ge=0, le=lined_up.MAX_FREE),
+               ctx: TenantContext = Depends(require_viewer)) -> JSONResponse:
+    """A235: what is scheduled and until when, what waits, and the next ``free`` free days."""
+    return ok(lined_up.lineup(ctx, brand_id, free))
 
 
 @router.post("/calendar/slots", status_code=201, response_model=Envelope[CalendarSlot])

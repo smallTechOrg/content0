@@ -18,6 +18,10 @@ run relies on. Later screens are listed with their phase; in Phase 1 they exist 
 
 ## Shell
 
+Since A233 and A235 the navigation is Calendar, Add posts, (Create, only when switched on), Review, Library, Brand,
+and "More" (Properties, Performance, Connections), and `/` goes to the Calendar once a brand is saved. The table is
+Phase 1's.
+
 Left navigation (top bar menu on phones), `data-testid="nav-<key>"`:
 
 | Item | Route | Phase 1 |
@@ -216,6 +220,34 @@ On submit the app goes to `/posts/:id` with the run in progress.
     at the foot of the panel (A59): a labelled stub, not a control.
 - **History** (`revision-list`): number, what happened, who, when; "View" shows that revision's captions and
   specs; "Restore" with confirmation.
+
+## Add posts (`/add`; A232-A235)
+
+`add-page`, two tabs `add-tab-figma` (default) and `add-tab-upload` (the upload form; also `/upload`). `?date=` is the
+day of the first post, `?slot=` opens the upload tab for a time slot.
+
+From Figma, one thing at a time:
+
+1. Not connected: `figma-connect-card` with the three steps to make a token and one field (`figma-token`,
+   `figma-connect`, `figma-token-error`). An editor is told to ask an admin (`figma-ask-admin`).
+2. No file yet: `figma-file-form` (`figma-file-url`, `figma-file-add`).
+3. The posts: `figma-page` (page picker), `figma-refresh`, `figma-read-at`, a grid of `figma-frame` (`data-frame-id`,
+   `data-added`; an added one links to its post), `figma-show-all` for frames of other sizes, and a bar that stays in
+   view: `figma-chosen`, `figma-carousel`, `figma-next`.
+4. One `prepare-row` per post: `prepare-caption-N`, `prepare-when-N` (filled in with the next free days),
+   `prepare-<channel>-N`, `prepare-title-N`, `prepare-remove-N`. `prepare-schedule` (admin) says what is missing
+   (`prepare-blocked`, `prepare-row-problem`) or opens `prepare-confirm`, which lists every post with its time, caption
+   and where it goes; `prepare-confirm-go` adds, approves and schedules them one by one. `prepare-drafts` keeps them as
+   drafts; an editor has `prepare-review`. A row ends as `prepare-row-done` or keeps `prepare-row-error`.
+
+On a post: `schedule-draft` (time, `schedule-draft-next`, `schedule-draft-confirm`, `schedule-draft-go`) approves and
+schedules a finished post in one step; `post-figma` and `post-figma-refresh` for a post from Figma;
+`publish-missing-<channel>` and `publish-deleted-<channel>` for a post no longer on the page (A236).
+
+On the Calendar: `lineup` (`lineup-scheduled`, `lineup-approved`, `lineup-in-review`, `lineup-drafts`), `calendar-add`,
+`calendar-day-add` on each day from today, `calendar-planned` chips, and dragging a scheduled chip to another day opens
+`move-dialog` (`move-at`, `move-go`). With making posts off, the tabs are Calendar, Posting schedule and Settings, and
+an open time slot is not shown on a day that already has a post.
 
 ## Library (`/library`)
 

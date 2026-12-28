@@ -284,6 +284,10 @@ function ChannelRow({ post, channel, publication, canEdit, direct, account }: Ro
     },
   });
   const undo = useMutation({ mutationFn: () => api.delete<PublishingState>(path), onSuccess: done("Back to not posted") });
+  const gone = useMutation({
+    mutationFn: () => api.post<PublishingState>(`/posts/${encodeURIComponent(postId)}/publications/${channel}/deleted`),
+    onSuccess: done("Marked as deleted. You can schedule it again."),
+  });
   const retry = useMutation({
     mutationFn: () => api.post<PublishingState>(`/publications/${publication?.id ?? ""}/retry`),
     onSuccess: done("Trying again"),
@@ -339,7 +343,24 @@ function ChannelRow({ post, channel, publication, canEdit, direct, account }: Ro
               Undo
             </Button>
           ) : null}
-          <InlineError error={undo.error} testId={`publish-error-${channel}`} />
+          {canEdit && publication?.service && !publication.missing_since ? (
+            <Button size="sm" variant="ghost" data-testid={`publish-deleted-${channel}`} loading={gone.isPending} onClick={() => gone.mutate()}>
+              I deleted it on {channelName(channel)}
+            </Button>
+          ) : null}
+          <InlineError error={undo.error ?? gone.error} testId={`publish-error-${channel}`} />
+          {publication?.missing_since ? (
+            <div data-testid={`publish-missing-${channel}`} className="grid w-full min-w-0 gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
+              <p className="break-words">This post was not on the page when it was last read ({localTime(publication.missing_since)}). Was it deleted on {channelName(channel)}?</p>
+              {canEdit ? (
+                <div>
+                  <Button size="sm" variant="secondary" data-testid={`publish-deleted-${channel}`} loading={gone.isPending} onClick={() => gone.mutate()}>
+                    Yes, mark it as deleted
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : (
         <>

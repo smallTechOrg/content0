@@ -12,6 +12,8 @@ from fastapi.testclient import TestClient
 from content0.auth.delegations import save_delegation
 from content0.config import get_settings
 from content0.deps import Deps
+from content0.figma.connection import NOT_CONNECTED as FIGMA_NOT_CONNECTED
+from content0.figma.connection import FigmaConnections
 from content0.providers.base import SourceError
 from content0.providers.not_connected import NoConnections, NotConnectedSources
 from content0.providers.registry import build_providers
@@ -40,7 +42,8 @@ def exchanges(fake: FakeZer0) -> list[dict[str, str]]:
 
 def test_zer0_wiring_serves_google_docs_and_figma(wiring: Deps) -> None:
     providers = wiring.providers
-    assert isinstance(providers.connections, Zer0Connections)
+    assert isinstance(providers.connections, FigmaConnections)          # a tenant's own Figma token first (A232)
+    assert isinstance(providers.connections.inner, Zer0Connections)
     assert isinstance(providers.source_provider("google_doc"), DriveSources)
     assert isinstance(providers.source_provider("figma"), FigmaSources)
     assert not providers.needs_connection("figma") and not providers.needs_connection("google_doc")
@@ -92,8 +95,7 @@ def test_not_connected_is_a_state_with_zer0s_reason_and_where_to_fix_it(
     ctx = person()
     state = wiring.providers.connections.state(ctx, "figma")
     assert state.state == "not_connected"
-    assert state.reason == (f"Figma is not connected for {TENANT}. Ask a Zer0 admin to connect it at "
-                            f"{CONNECTIONS_URL}.")
+    assert state.reason == FIGMA_NOT_CONNECTED                          # a token can also be pasted here (A232)
     assert state.action_url == CONNECTIONS_URL
 
     with pytest.raises(SourceError) as raised:
@@ -159,8 +161,9 @@ def test_session_reports_both_connections(zer0: FakeZer0, person: Person,
 
 def test_developer_mode_stays_not_connected_with_the_upload_and_paste_alternatives(client: TestClient) -> None:
     providers = build_providers(get_settings(), None)  # type: ignore[arg-type]
-    assert isinstance(providers.connections, NoConnections)
-    assert isinstance(providers.source_provider("figma"), NotConnectedSources)
+    assert isinstance(providers.connections.inner, NoConnections)     # behind the tenant's own Figma token (A232)
+    assert isinstance(providers.source_provider("google_doc"), NotConnectedSources)
+    assert isinstance(providers.source_provider("figma"), FigmaSources)       # works once a token is pasted
 
     session = client.get("/api/session").json()["data"]
     assert session["connections"]["figma"]["state"] == "not_connected"

@@ -1,6 +1,5 @@
-// Connections (/connections; P3-C): what Zer0 lends content0 for this person and tenant. Google and Figma are
-// connected once in Zer0 by a tenant admin; content0 only borrows short-lived access through it. Upload and paste
-// never need a connection.
+// Connections (/connections; P3-C, A232): Figma (a token pasted here, or lent by Zer0), Google (lent by Zer0) and
+// the posting service. Upload and paste never need a connection.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -10,20 +9,16 @@ import { keys } from "../../app/query";
 import { useBrands, useSession } from "../../app/session";
 import { Badge, Button, ErrorNote, Select, TextInput, useToast } from "../../ui";
 import { channelName, Loading } from "../posts/shared";
+import { FigmaCard } from "../figma/ConnectFigma";
 import { PostingServiceCard } from "./PostingService";
 
-type Row = { key: "google" | "figma"; name: string; usedFor: string };
+type Row = { key: "google"; name: string; usedFor: string };
 
 const ROWS: Row[] = [
   {
     key: "google",
     name: "Google Drive and Docs",
     usedFor: "Used to import a brand from a Google Doc or Drive folder, and to refresh it when the document changes.",
-  },
-  {
-    key: "figma",
-    name: "Figma",
-    usedFor: "Used to import a brand's colours, fonts, logos and layout from a Figma file, and to refresh them later.",
   },
 ];
 
@@ -220,11 +215,14 @@ export default function ConnectionsPage() {
       <div>
         <h1 className="text-xl font-semibold text-slate-900">Connections</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Google and Figma are connected once in Zer0 by an admin of your organisation. content0 borrows short-lived
-          access through Zer0 when it imports or refreshes a brand; it never keeps passwords.
+          What content0 may read and post to. An admin connects each once for your organisation; content0 never asks for
+          your passwords.
         </p>
       </div>
       <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white" data-testid="connections-list">
+        <li>
+          <FigmaCard />
+        </li>
         {ROWS.map((row) => (
           <ConnectionRow key={row.key} row={row} state={session?.connections[row.key]} />
         ))}

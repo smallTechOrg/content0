@@ -19,10 +19,12 @@ from content0.providers.not_connected import (
     NoConnections,
     NoPerformanceSource,
     NoPublisher,
+    NotConnectedGoogle,
     NotConnectedSources,
 )
 from content0.providers.standalone import StandaloneSources
 from content0.storage.files import FileStore
+from content0.tenancy.context import TenantContext
 
 
 def _linkedin(settings: Settings) -> Publisher:
@@ -72,9 +74,16 @@ class Providers:
         """The provider that serves a source kind, or None for an unknown kind."""
         return self._by_kind.get(kind)
 
-    def needs_connection(self, kind: str) -> bool:
-        """True for a source kind whose provider is a not-connected stand-in."""
-        return isinstance(self._by_kind.get(kind), NotConnectedSources)
+    def needs_connection(self, kind: str, ctx: TenantContext | None = None) -> bool:
+        """True for a source kind that has no connection at all: a not-connected stand-in, or Figma without any token
+        (A232). A connection Zer0 can lend is asked when the source is read."""
+        provider = self._by_kind.get(kind)
+        if isinstance(provider, NotConnectedSources):
+            return True
+        if kind == "figma" and provider is not None and isinstance(getattr(self.connections, "inner", None),
+                                                                   NoConnections):
+            return ctx is None or provider.state(ctx).state != "connected"
+        return False
 
 
 def check_provider_settings(settings: Settings) -> None:
@@ -89,18 +98,23 @@ def check_provider_settings(settings: Settings) -> None:
 
 def build_providers(settings: Settings, files: FileStore) -> Providers:
     """With ``CONTENT0_ZER0_ISSUER`` set, Google Drive and Figma are borrowed from Zer0; without it (developer
-    mode) they stay the clean "not connected" stand-ins and upload or paste are the way in."""
+    mode) Google stays the clean "not connected" stand-in and upload or paste are the way in. A Figma token pasted on
+    Connections works in both (A232)."""
+    from content0.figma.connection import FigmaConnections
+    from content0.providers.zer0.figma import FigmaSources
+
     check_provider_settings(settings)
-    connections: ConnectionProvider = NoConnections()
-    borrowed: list[ContextSourceProvider] = [NotConnectedSources()]
     if settings.zer0_issuer:
         from content0.providers.zer0.connections import Zer0Connections
         from content0.providers.zer0.drive import DriveSources
-        from content0.providers.zer0.figma import FigmaSources
 
         zer0_connections = Zer0Connections(settings)
-        connections = zer0_connections
-        borrowed = [DriveSources(zer0_connections), FigmaSources(zer0_connections, files)]
+        connections = FigmaConnections(settings, zer0_connections)
+        google: ContextSourceProvider = DriveSources(zer0_connections)
+    else:
+        connections = FigmaConnections(settings, NoConnections())
+        google = NotConnectedGoogle()
+    borrowed = [google, FigmaSources(connections, files, settings.figma_api_base)]
     return Providers(
         sources=[StandaloneSources(settings, files), *borrowed],
         connections=connections,

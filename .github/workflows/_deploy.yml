@@ -1,7 +1,7 @@
 name: _deploy
 
 # Builds the content0 image, pushes it to Artifact Registry and rolls it to one Cloud Run stage with
-# deploy/deploy.sh (settings, secrets by reference, the scheduler tick's header, then /health until it reports this
+# deploy/deploy.sh (settings, secrets by reference, then /health until it reports this
 # commit). Called by deploy-staging.yml and deploy-production.yml; not run on its own.
 # Auth: GitHub OIDC -> Workload Identity provider content0-github (this repository only) -> zer0-deployer. No
 # secret value is stored in GitHub; Cloud Run reads them from Secret Manager (content0-<stage>-*).
@@ -56,7 +56,7 @@ jobs:
           cache-from: type=gha,scope=app
           cache-to: type=gha,mode=max,scope=app
 
-      - name: Deploy (migrations run when the new revision starts), tick header, health
+      - name: Deploy (migrations run when the new revision starts), health
         env:
           IMAGE: ${{ env.REPO }}/app:${{ steps.tag.outputs.tag }}
           VERSION: ${{ steps.tag.outputs.version }}

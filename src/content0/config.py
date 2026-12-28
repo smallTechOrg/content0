@@ -128,6 +128,13 @@ class Settings(BaseSettings):
     zernio_webhook_secret: SecretStr | None = None
     ayrshare_api_key: SecretStr | None = None
 
+    # A232: a Figma personal access token for a single-tenant deployment or local testing; a token pasted on
+    # Connections or a connection lent by Zer0 wins. Tests point the base at a fake.
+    figma_token: SecretStr | None = None
+    figma_api_base: str = "https://api.figma.com/v1"
+    # A233: making posts with AI (Create, weekly plan, video). Off for now: the screens are hidden, nothing is removed.
+    create_enabled: bool = False
+
     @field_validator(*_ENUM_FIELDS, mode="before")
     @classmethod
     def _enum_like(cls, value: Any) -> Any:

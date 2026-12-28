@@ -108,12 +108,13 @@ def test_source_kinds_are_served_by_standalone_or_not_connected_providers(tmp_pa
     for kind in ("google_doc", "figma"):
         provider = providers.source_provider(kind)
         assert provider is not None and providers.needs_connection(kind)
-        assert provider.state(alpha).state == "not_connected"
+        assert provider.state(alpha).state == "not_connected" and providers.needs_connection(kind, alpha)
         with pytest.raises(SourceError) as error:
-            asyncio.run(provider.fetch(alpha, SourceRef(kind=kind, locator="https://example.test/doc")))
+            asyncio.run(provider.fetch(alpha, SourceRef(kind=kind, locator=(
+                "https://www.figma.com/design/FgAnything0123456789/x" if kind == "figma" else "https://example.test/doc"))))
         assert error.value.code == "needs_connection"
     assert providers.source_provider("dropbox") is None
-    for target in ("google", "figma"):
-        state = providers.connections.state(alpha, target)
-        assert (state.state, state.reason) == ("not_connected", "Connections come through Zer0 (phase 3)")
+    google, figma = (providers.connections.state(alpha, target) for target in ("google", "figma"))
+    assert (google.state, google.reason) == ("not_connected", "Connections come through Zer0 (phase 3)")
+    assert figma.state == "not_connected" and "Paste a Figma access token" in figma.reason    # A232
     assert asyncio.run(providers.activity.recent(alpha, None, 5)) == []  # type: ignore[arg-type]

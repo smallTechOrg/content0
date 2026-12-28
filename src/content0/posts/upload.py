@@ -403,9 +403,11 @@ def _captions(post: Post, caption: str, captions: dict[str, str] | None) -> dict
 
 def create_post(ctx: TenantContext, *, brand_id: str, files: list[Incoming], caption: str = "",
                 captions: dict[str, str] | None = None, channels: list[str] | None = None, title: str = "",
-                publish_at: dt.datetime | None = None, slot_id: str | None = None) -> str:
+                publish_at: dt.datetime | None = None, slot_id: str | None = None,
+                figma: dict[str, Any] | None = None) -> str:
     """A draft post from uploaded files. ``slot_id`` puts it on a calendar slot (its channel when none is given);
-    ``publish_at`` is when it should go out once approved (A205). Returns the post id."""
+    ``publish_at`` is when it should go out once approved (A205); ``figma`` is where the files were exported from
+    (A235). Returns the post id."""
     from content0.contracts.api import PostOrigin
     from content0.deps import get_deps
     from content0.posts.origin import link_origin
@@ -449,10 +451,13 @@ def create_post(ctx: TenantContext, *, brand_id: str, files: list[Incoming], cap
         _build_asset(session, post, stored, report)
         post.upload = {"files": originals,
                        "publish_at": publish_at.isoformat() if publish_at else None,
-                       "pdf_only": parsed.kind == "carousel" and not parsed.images}
+                       "pdf_only": parsed.kind == "carousel" and not parsed.images,
+                       **({"figma": figma} if figma else {})}
         session.add(AuditEvent(actor_sub=ctx.actor.sub, action="post.uploaded", subject_type="post",
-                               subject_id=post.id, data={"files": len(files), "format": parsed.kind}))
-        record_revision(session, ctx, post.id, "generated", f"Uploaded {len(files)} file(s)")
+                               subject_id=post.id, data={"files": len(files), "format": parsed.kind,
+                                                         "from": "figma" if figma else "upload"}))
+        record_revision(session, ctx, post.id, "generated",
+                        "Added from Figma" if figma else f"Uploaded {len(files)} file(s)")
         post_id = post.id
     log.info("post_uploaded", post_id=post_id, format=parsed.kind, files=len(files))
     return post_id
@@ -501,6 +506,13 @@ def attach(ctx: TenantContext, post_id: str, files: list[Incoming], *, replace: 
     return post_id
 
 
+def set_publish_at(post: Post, at: dt.datetime | None) -> None:
+    """Keep the planned time of an uploaded post in step with its schedule, so approving it again after an edit uses
+    the latest time and never an earlier one."""
+    if post.upload:
+        post.upload = {**post.upload, "publish_at": at.isoformat() if at else None}
+
+
 def refuse_if_uploaded(post: Post) -> None:
     """A204: the model and the renderer never touch an uploaded visual."""
     if post.upload:
@@ -547,4 +559,4 @@ async def incoming_from(items: list[dict[str, Any]]) -> list[Incoming]:
 
 
 __all__ = ["Incoming", "attach", "checks", "create_post", "incoming_from", "parse", "publish_at",
-           "refuse_if_uploaded"]
+           "refuse_if_uploaded", "set_publish_at"]

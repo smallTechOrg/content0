@@ -18,6 +18,7 @@ from content0.clock import ensure_utc
 from content0.logging import get_logger
 from content0.providers.posting.base import (
     AccountState,
+    LivePosts,
     MediaRef,
     Numbers,
     PagePost,
@@ -32,6 +33,7 @@ log = get_logger(__name__)
 TIMEOUT_S = 30.0
 UPLOAD_TIMEOUT_S = 180.0
 PAGE_LIMIT = 50
+LIVE_LIMIT = 100
 MAX_PAGES = 40
 PLATFORM_OF: dict[str, str] = {"linkedin": "linkedin", "x": "twitter", "instagram": "instagram"}
 CHANNEL_OF: dict[str, str] = {platform: channel for channel, platform in PLATFORM_OF.items()}
@@ -325,6 +327,15 @@ class ZernioService:
                 break
             page += 1
         return found
+
+    async def live_posts(self, account_id: str) -> LivePosts:
+        """The page's newest posts as LinkedIn lists them now: ``GET /v1/accounts/{id}/posts`` (A236)."""
+        data = await self._call("GET", f"/accounts/{account_id}/posts", what="read what is live on the page",
+                                params={"limit": LIVE_LIMIT}) or {}
+        posts = [(str(raw.get("permalink") or raw.get("id") or ""), str(raw.get("message") or ""),
+                  parse_time(raw.get("createdTime"))) for raw in data.get("posts") or [] if isinstance(raw, dict)]
+        return LivePosts(posts=[item for item in posts if item[0]],
+                         complete=not (data.get("pagination") or {}).get("hasMore"))
 
     async def scheduled_posts(self, account_id: str) -> list[ServicePost]:
         """The account's posts still waiting to go out (``GET /v1/posts?status=scheduled&accountId=``), whoever

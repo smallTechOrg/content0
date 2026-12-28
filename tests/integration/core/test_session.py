@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from content0.db.models import AppUser, Tenant
 from content0.db.session import tenant_session
+from content0.figma.connection import NOT_CONNECTED as FIGMA_NOT_CONNECTED
 from content0.publishing import posting
 from content0.tenancy.context import TenantContext
 
@@ -23,7 +24,7 @@ def test_developer_mode_session_is_the_default_tenant_as_admin(client: TestClien
     assert data["llm_configured"] is False
     assert data["connections"] == {
         "google": {"state": "not_connected", "reason": "Connections come through Zer0 (phase 3)"},
-        "figma": {"state": "not_connected", "reason": "Connections come through Zer0 (phase 3)"},
+        "figma": {"state": "not_connected", "reason": FIGMA_NOT_CONNECTED},                       # A232: a pasted token
         "publisher": {"state": "not_connected", "reason": posting.NOT_CONNECTED},       # A223: Zernio, no key
         "performance": {"state": "not_connected",
                         "reason": "No performance source is connected. Connect Zernio, or type the numbers in or "

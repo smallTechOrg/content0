@@ -17,6 +17,7 @@ from content0.api.routes import (
     brands,
     calendar,
     extraction,
+    figma,
     files,
     health,
     hooks,
@@ -59,7 +60,9 @@ API_ROUTERS = (session, jobs, files, usage, brands, sources, brand_assets, extra
                # Phase 4
                publications, performance, uploads,
                # SMA-253: the posting service (A222)
-               posting)
+               posting,
+               # A232-A235: premade posts from Figma
+               figma)
 SWEEP_SECONDS = 300
 
 

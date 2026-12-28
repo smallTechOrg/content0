@@ -1,5 +1,6 @@
-"""A Figma file as a brand source (kind ``figma``), read with the tenant's Figma token lent by Zer0 (identity.md
-C.6, ``figma:read``; sent in the header Zer0 names, ``X-Figma-Token`` for a personal access token).
+"""A Figma file as a brand source (kind ``figma``), read with the token pasted on Connections (A232) or the tenant's
+Figma token lent by Zer0 (identity.md C.6, ``figma:read``; sent in the header Zer0 names, ``X-Figma-Token`` for a
+personal access token).
 
 What is read, with Figma's REST API:
 
@@ -36,9 +37,15 @@ from content0.db import models
 from content0.db.session import tenant_session
 from content0.errors import AppError, NotFound
 from content0.logging import get_logger
-from content0.providers.base import BorrowedToken, ConnectionState, SourceContent, SourceError, SourceRef
+from content0.providers.base import (
+    BorrowedToken,
+    ConnectionProvider,
+    ConnectionState,
+    SourceContent,
+    SourceError,
+    SourceRef,
+)
 from content0.providers.zer0 import http
-from content0.providers.zer0.connections import Zer0Connections
 from content0.storage.files import FileStore
 from content0.tenancy.context import TenantContext
 
@@ -189,14 +196,15 @@ def _text_style(name: str, node: dict[str, Any]) -> dict[str, Any] | None:
 
 
 class _Api:
-    def __init__(self, client: httpx.AsyncClient, token: BorrowedToken) -> None:
+    def __init__(self, client: httpx.AsyncClient, token: BorrowedToken, base: str = API) -> None:
         self.client = client
         self.token = token
+        self.base = base.rstrip("/")
 
     async def json(self, path: str, params: dict[str, str] | None = None, *,
                    quiet: tuple[int, ...] = ()) -> dict[str, Any] | int:
         """The JSON answer, or the status code when it is one of ``quiet``. Raises ``SourceError`` otherwise."""
-        response = await http.get(self.client, f"{API}{path}", headers=self.token.headers(), params=params)
+        response = await http.get(self.client, f"{self.base}{path}", headers=self.token.headers(), params=params)
         if response.status_code in quiet:
             return response.status_code
         if response.status_code != 200:
@@ -209,7 +217,7 @@ class _Api:
     def problem(self, status: int) -> SourceError:
         who = f" ({self.token.account})" if self.token.account else ""
         if status in (401, 403):
-            return SourceError("fetch_failed", f"The Figma account Zer0 lends{who} cannot open this file.",
+            return SourceError("fetch_failed", f"The connected Figma account{who} cannot open this file.",
                                hint="Share the file with that Figma account (view access is enough), then read it "
                                     "again.")
         if status == 404:
@@ -249,9 +257,10 @@ class _Api:
         return found
 
 
-async def read_file(client: httpx.AsyncClient, token: BorrowedToken, key: str, node_id: str | None) -> FigmaRead:
+async def read_file(client: httpx.AsyncClient, token: BorrowedToken, key: str, node_id: str | None,
+                    base: str = API) -> FigmaRead:
     """Read styles, variables, logos and frames of one file (nothing stored)."""
-    api = _Api(client, token)
+    api = _Api(client, token, base)
     data = await api.json(f"/files/{key}", {"depth": "2"})
     assert isinstance(data, dict)
     read = FigmaRead(key=key, name=str(data.get("name") or "Figma file"), node_id=node_id)
@@ -463,23 +472,25 @@ def _taken_grounds(ctx: TenantContext, brand_id: str) -> dict[str, str]:
 
 
 class FigmaSources:
-    """``ContextSourceProvider`` for ``figma`` through Zer0."""
+    """``ContextSourceProvider`` for ``figma``, with whichever Figma token the tenant has (A232)."""
 
     kinds: frozenset[str] = frozenset({"figma"})
 
-    def __init__(self, connections: Zer0Connections, files: FileStore) -> None:
+    def __init__(self, connections: ConnectionProvider, files: FileStore, base: str = API) -> None:
         self.connections = connections
         self.files = files
+        self.base = base
 
     def state(self, ctx: TenantContext) -> ConnectionState:
         return self.connections.state(ctx, "figma")
 
     async def fetch(self, ctx: TenantContext, source: SourceRef) -> SourceContent:
         key, node_id = figma_link(source.locator or "")
-        token = await self.connections.access_token(ctx, "figma", ["figma:read"], on_behalf_of=source.on_behalf_of)
+        token = await self.connections.access_token(ctx, "figma", ["figma:read"],  # type: ignore[call-arg]
+                                                    on_behalf_of=source.on_behalf_of)
         try:
             async with http.client() as client:
-                read = await read_file(client, token, key, node_id)
+                read = await read_file(client, token, key, node_id, self.base)
         except http.TooLarge as exc:
             raise SourceError("fetch_failed", "This Figma file is too large to read whole. Link one page or frame "
                                               "(copy the link with the frame selected).") from exc

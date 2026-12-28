@@ -4,7 +4,7 @@
 import { Link } from "react-router";
 
 import type { Channel, ExternalScheduled, PublishedEntry } from "../../api/types";
-import { useSession } from "../../app/session";
+import { useMaking, useSession } from "../../app/session";
 import { Dialog } from "../../ui";
 import { channelName, linkButtonClass } from "../posts/shared";
 import { safeHref } from "../properties/parts";
@@ -59,7 +59,7 @@ function firstLine(text: string): string {
 
 export function PublishedChip({ entry, compact, onOpen }: { entry: PublishedEntry; compact: boolean; onOpen: (entry: PublishedEntry) => void }) {
   const numbers = shortNumbers(entry.numbers);
-  const label = `Published on ${channelName(entry.channel)} at ${entry.local_time}: ${firstLine(entry.text)}${numbers ? `, ${numbers}` : ""}${entry.date_unconfirmed ? ". Date not confirmed" : ""}`;
+  const label = `Published on ${channelName(entry.channel)} at ${entry.local_time}: ${firstLine(entry.text)}${numbers ? `, ${numbers}` : ""}${entry.date_unconfirmed ? ". Date not confirmed" : ""}${entry.missing ? ". Not found on the page when last checked" : ""}`;
   return (
     <button
       type="button"
@@ -67,19 +67,22 @@ export function PublishedChip({ entry, compact, onOpen }: { entry: PublishedEntr
       data-unconfirmed={entry.date_unconfirmed ? "true" : "false"}
       data-entry-id={entry.id}
       data-own={entry.post_id ? "true" : "false"}
+      data-missing={entry.missing ? "true" : "false"}
       data-date={entry.local_date}
       title={label}
       aria-label={label}
       onClick={() => onOpen(entry)}
       className={`block w-full min-w-0 rounded border px-1 py-0.5 text-left text-[11px] hover:ring-2 focus-visible:outline-2 ${
-        entry.date_unconfirmed
+        entry.missing
+          ? "border-dashed border-rose-300 bg-rose-50 text-rose-950 hover:ring-rose-300 focus-visible:outline-rose-600"
+          : entry.date_unconfirmed
           ? "border-dashed border-amber-400 bg-amber-50 text-amber-950 hover:ring-amber-300 focus-visible:outline-amber-600"
           : "border-emerald-300 bg-emerald-50 text-emerald-950 hover:ring-emerald-300 focus-visible:outline-emerald-600"
       }`}
     >
       <span className="flex min-w-0 items-center gap-1">
         <ChannelGlyph channel={entry.channel} />
-        <span className={`${compact ? "hidden md:inline" : "inline"} shrink-0 font-semibold`}>{entry.date_unconfirmed ? "Date?" : "Published"}</span>
+        <span className={`${compact ? "hidden md:inline" : "inline"} shrink-0 font-semibold`}>{entry.missing ? "Not found" : entry.date_unconfirmed ? "Date?" : "Published"}</span>
         <span className={`${compact ? "hidden lg:inline" : "inline"} min-w-0 truncate`}>{firstLine(entry.text)}</span>
       </span>
       {numbers ? (
@@ -117,6 +120,8 @@ export function ExternalScheduledChip({ entry, compact, onOpen }: { entry: Exter
 /** Full text, every number, "Open on LinkedIn", and "Make a new post from this" (Properties › Repurpose). */
 export function PublishedDialog({ entry, brandId, timeZone, onClose }: { entry: PublishedEntry; brandId: string; timeZone: string; onClose: () => void }) {
   const { can } = useSession();
+  const making = useMaking();
+  const canReuse = can("editor") && making;
   const href = safeHref(entry.url);
   const numbers = formatNumbers(entry.numbers);
   const reuse = entry.property_id && entry.item_id ? `/properties?brand=${encodeURIComponent(brandId)}&property=${encodeURIComponent(entry.property_id)}&item=${encodeURIComponent(entry.item_id)}` : null;
@@ -137,7 +142,7 @@ export function PublishedDialog({ entry, brandId, timeZone, onClose }: { entry: 
             <Link to={`/posts/${entry.post_id}`} className={linkButtonClass("primary")} data-testid="published-post">
               Open the post
             </Link>
-          ) : reuse && can("editor") ? (
+          ) : reuse && canReuse ? (
             <Link to={reuse} className={linkButtonClass("primary")} data-testid="published-reuse">
               Make a new post from this
             </Link>
@@ -157,13 +162,18 @@ export function PublishedDialog({ entry, brandId, timeZone, onClose }: { entry: 
             Properties sets the right date.
           </p>
         ) : null}
+        {entry.missing ? (
+          <p className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-950" data-testid="published-missing">
+            This post was not on the page when it was last read. If you deleted it there, open the post and mark it as deleted.
+          </p>
+        ) : null}
         <p className="font-medium text-slate-800" data-testid="published-numbers">
           {numbers || "No numbers yet."}
         </p>
         <p className="max-h-72 min-w-0 overflow-y-auto whitespace-pre-wrap break-words text-slate-800" data-testid="published-text">
           {entry.text || "No text."}
         </p>
-        {reuse && can("editor") && !entry.post_id ? <p className="text-xs text-slate-500">“Make a new post from this” opens it in Properties, where Repurpose turns it into new post ideas.</p> : null}
+        {reuse && canReuse && !entry.post_id ? <p className="text-xs text-slate-500">“Make a new post from this” opens it in Properties, where Repurpose turns it into new post ideas.</p> : null}
       </div>
     </Dialog>
   );

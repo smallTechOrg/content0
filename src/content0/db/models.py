@@ -739,6 +739,8 @@ class Publication(TenantOwned, Timestamps, Base):
     service_account_id: Mapped[str | None] = mapped_column(String(100))
     service_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     submitted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # A236: the last reading of the page did not list this published post (deleted there?); NULL once it is seen
+    missing_since: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
 class MetricSnapshot(TenantOwned, Timestamps, Base):
@@ -821,6 +823,41 @@ class ExternalPost(TenantOwned, Timestamps, Base):
     account_id: Mapped[str | None] = mapped_column(String(100))
     text: Mapped[str] = mapped_column(Text, default="", nullable=False)
     scheduled_for: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    read_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+
+
+class ToolConnection(TenantOwned, Timestamps, Base):
+    """A232: a design tool connected by pasting its access token (``figma``). The token is encrypted at rest
+    (Fernet, purpose ``tool_token``) and never returned; ``token_hint`` is its last 4 characters."""
+
+    __tablename__ = "tool_connection"
+    __table_args__ = (UniqueConstraint("tenant", "tool"),)
+
+    id: Mapped[str] = _pk("tc_")
+    tool: Mapped[str] = mapped_column(String(20), nullable=False)
+    token_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    token_hint: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    account: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    created_by: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+
+
+class FigmaFile(TenantOwned, Timestamps, Base):
+    """A234: a Figma file a brand's premade posts live in, as last read (Figma is asked again only on "Refresh").
+    ``pages``: ``[{id, name}]``; ``frames`` of the chosen page: ``[{id, name, section, width, height, post_like,
+    thumb}]`` with ``thumb`` a stored file id or null."""
+
+    __tablename__ = "figma_file"
+    __table_args__ = (UniqueConstraint("tenant", "brand_id", "file_key"),)
+
+    id: Mapped[str] = _pk("ff_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    file_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    name: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    url: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    version: Mapped[str] = mapped_column(String(100), default="", nullable=False)     # Figma's version when read
+    page_id: Mapped[str | None] = mapped_column(String(64))
+    pages: Mapped[list[Any]] = mapped_column(JSONType, default=list, nullable=False)
+    frames: Mapped[list[Any]] = mapped_column(JSONType, default=list, nullable=False)
     read_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
 
 

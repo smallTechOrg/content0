@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from content0.brands import sources
 from content0.deps import get_deps
+from content0.figma.connection import NOT_CONNECTED as FIGMA_NOT_CONNECTED
 from content0.tenancy.context import TenantContext
 from tests.unit.brands.helpers import FakeWeb, long_text, make_pdf
 
@@ -101,17 +102,17 @@ def test_links_are_pending_until_ingested_and_unsafe_or_malformed_ones_are_refus
     assert again["status"] == "pending" and "error" not in again
 
 
-@pytest.mark.parametrize("kind,target,url", [("google_doc", "google", "https://docs.example.com/document/d/1"),
-                                             ("figma", "figma", "https://figma.example.com/file/1")])
+@pytest.mark.parametrize("kind,target,url,reason", [
+    ("google_doc", "google", "https://docs.example.com/document/d/1", "Connections come through Zer0 (phase 3)"),
+    ("figma", "figma", "https://figma.example.com/file/1", FIGMA_NOT_CONNECTED)])
 def test_a_google_doc_or_figma_link_without_a_connection_is_a_201_with_an_alternative(
-        client: TestClient, kind: str, target: str, url: str) -> None:
+        client: TestClient, kind: str, target: str, url: str, reason: str) -> None:
     brand = create(client)
     response = client.post(f"/api/brands/{brand}/sources", json={"kind": kind, "url": url, "title": "Guidelines"})
     source = response.json()["data"]
     assert response.status_code == 201 and source["status"] == "needs_connection" and "error" not in source
     assert source["connection"]["target"] == target
-    assert source["connection"]["state"] == {"state": "not_connected",
-                                             "reason": "Connections come through Zer0 (phase 3)"}
+    assert source["connection"]["state"] == {"state": "not_connected", "reason": reason}
     assert "upload" in source["connection"]["alternatives"]
     listed = client.get(f"/api/brands/{brand}/sources").json()["data"]["items"][0]
     assert listed["status"] == "needs_connection" and listed["connection"]["target"] == target

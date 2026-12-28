@@ -105,6 +105,7 @@ class VideoCapability(ApiModel):
 class Capabilities(ApiModel):
     video: VideoCapability
     linkedin_api: bool                     # A221: the dormant LinkedIn page publisher is switched on
+    create: bool                           # A233: making posts with AI is switched on (off: its screens are hidden)
 
 
 class Connections(ApiModel):
@@ -512,6 +513,14 @@ class Approval(ApiModel):
     override_reason: str | None = None
 
 
+class PostFigma(ApiModel):
+    """A235: the Figma frames an added post was exported from."""
+
+    file_name: str
+    url: str                               # the file's link, as it was given
+    frames: list[str]                      # their names, in order
+
+
 class PostDetail(PostSummary):
     direction: Direction
     plan: Plan | None
@@ -522,6 +531,8 @@ class PostDetail(PostSummary):
     revision: int
     allowed_transitions: list[PostStatus]
     approval: Approval | None
+    figma: PostFigma | None = None         # only for a post added from Figma
+    publish_at: UtcDateTime | None = None  # the time an uploaded post is planned for (A205); left out when none
 
 
 class PostPatch(ApiModel):

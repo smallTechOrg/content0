@@ -22,6 +22,8 @@ from content0.db.models import (
     ExternalPost,
     ItemMetric,
     MetricSnapshot,
+    Post,
+    PostCaption,
     Property,
     PropertyItem,
     Publication,
@@ -31,13 +33,15 @@ from content0.errors import Conflict, NotFound
 from content0.logging import get_logger
 from content0.properties import history, linkedin_dates
 from content0.properties.index import MAX_ITEM_CHARS, content_hash, replace_item_chunks, topics_of
-from content0.providers.posting.base import Numbers, PagePost, ServiceError, ServicePost
+from content0.providers.posting.base import Numbers, PagePost, PostingService, ServiceError, ServicePost
 from content0.tenancy.context import TenantContext, require_role
 
 log = get_logger(__name__)
 
 HISTORY_DAYS = 365
 READ_EVERY = dt.timedelta(hours=24)
+SETTLE = dt.timedelta(hours=1)               # a post this fresh may not be in the platform's list yet
+SAME_DAY = dt.timedelta(hours=24)
 FORMATS = {"image": "image", "carousel": "carousel", "video": "video"}
 NUMBERS = ("impressions", "reactions", "comments", "shares", "clicks", "saves", "follows")
 
@@ -95,10 +99,60 @@ def read_from_service(ctx: TenantContext, property_id: str, *, now: dt.datetime 
         log.warning("scheduled_posts_read_failed", property_id=property_id, error=exc.message)
     else:
         scheduled = _store_scheduled(ctx, brand_id, prop_kind, resolved.service.name, account_id, upcoming, now)
+    missing = _check_live(ctx, brand_id, prop_kind, resolved.service, account_id, page, now)
     log.info("property_read_from_service", property_id=property_id, imported=imported, updated=updated,
-             numbers=numbers, scheduled=scheduled)
+             numbers=numbers, scheduled=scheduled, missing=missing)
     return ServiceReadResult(property_id=property_id, imported=imported, updated=updated, numbers=numbers,
-                             account_name=account_name, scheduled=scheduled or 0)
+                             account_name=account_name, scheduled=scheduled or 0, missing=missing)
+
+
+def _check_live(ctx: TenantContext, brand_id: str, channel: str, service: PostingService, account_id: str,
+                page: list[PagePost], now: dt.datetime) -> int:
+    """A236: mark the brand's posts content0 published on this page that the platform no longer lists, and clear the
+    mark of those it does. A hint for a person, never a change of the post: the listing has left posts out before.
+    LinkedIn only (the one platform this was checked on); a failure keeps what was known."""
+    from content0.publishing.service import _run
+
+    if channel != "linkedin":
+        return 0
+    with tenant_session(ctx) as session:
+        rows = session.execute(
+            select(Publication.id, Publication.url, Publication.published_at, Publication.missing_since,
+                   PostCaption.text)
+            .join(Post, Post.id == Publication.post_id)
+            .outerjoin(PostCaption, (PostCaption.post_id == Post.id) & (PostCaption.channel == Publication.channel))
+            .where(Post.brand_id == brand_id, Publication.channel == channel, Publication.status == "published",
+                   Publication.url.is_not(None), Publication.published_at.is_not(None))).all()
+    settled = [row for row in rows if now - ensure_utc(row.published_at) >= SETTLE]
+    if not settled:
+        return 0
+    try:
+        live = _run(service.live_posts(account_id))
+    except ServiceError as exc:
+        log.warning("live_posts_read_failed", error=exc.message)
+        return 0
+    created = [at for _link, _text, at in live.posts if at is not None]
+    if not created:                         # an empty list says nothing
+        return 0
+    oldest = min(created)
+    gone = {row.id for row in settled
+            if (live.complete or ensure_utc(row.published_at) > oldest) and not _is_live(row, live.posts, page)}
+    with tenant_session(ctx) as session:
+        for row in session.scalars(select(Publication).where(Publication.id.in_([item.id for item in settled]))):
+            row.missing_since = (row.missing_since or now) if row.id in gone else None
+    return len(gone)
+
+
+def _is_live(row, posts: list[tuple[str, str, dt.datetime | None]], page: list[PagePost]) -> bool:  # noqa: ANN001
+    """By its link, else by its text on a post made around the same day (LinkedIn may name it by another id)."""
+    if any(linkedin_dates.same_link(link, row.url) for link, _text, _at in posts):
+        return True
+    words, when = linkedin_dates.opening(row.text), ensure_utc(row.published_at)
+    listed = [*((text, at) for _link, text, at in posts), *((post.text, post.published_at) for post in page
+                                                           if not linkedin_dates.same_link(post.url, row.url))]
+    return bool(words) and any(at is not None and abs(ensure_utc(at) - when) < SAME_DAY
+                               and linkedin_dates.same_text(linkedin_dates.opening(text), words)
+                               for text, at in listed)
 
 
 def _numbers(numbers: Numbers) -> dict[str, int]:

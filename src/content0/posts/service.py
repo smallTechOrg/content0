@@ -7,6 +7,7 @@ change to the content of an approved post returns it to ``draft`` (A13).
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -23,6 +24,7 @@ from content0.contracts.api import (
     FileRef,
     PostCreate,
     PostDetail,
+    PostFigma,
     PostJob,
     PostOrigin,
     PostPatch,
@@ -583,8 +585,22 @@ def post_detail(session: Session, ctx: TenantContext, post: Post) -> PostDetail:
         direction=direction, plan=plan, captions=[_caption_view(row) for row in captions], assets=assets,
         job=job, brand_version=version.number if version is not None else 0, revision=post.revision or 0,
         allowed_transitions=status_rules.allowed(session, ctx, post, working=active_id is not None),
-        approval=approval,
+        approval=approval, figma=_figma_of(post), publish_at=planned_at(post),
     )
+
+
+def planned_at(post: Post) -> dt.datetime | None:
+    from content0.posts.upload import publish_at
+
+    return publish_at(post)
+
+
+def _figma_of(post: Post) -> PostFigma | None:
+    origin = (post.upload or {}).get("figma")
+    if not origin:
+        return None
+    return PostFigma(file_name=str(origin.get("file_name") or "Figma"), url=str(origin.get("url") or ""),
+                     frames=[str(name) for name in origin.get("names") or []])
 
 
 def get_post(ctx: TenantContext, post_id: str) -> PostDetail:

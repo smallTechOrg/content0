@@ -85,10 +85,12 @@ def running_server(extra_env: dict[str, str] | None = None) -> Iterator[Server]:
         "CONTENT0_LOG_FORMAT": "json",
         "CONTENT0_VERSION": "dev",
         "PYTHONUNBUFFERED": "1",
-        # The server reads .env itself: never let a real Zernio key or the real base reach a throwaway server
-        # (a blank value, since empty strings are ignored). A journey with the fake Zernio overrides both.
+        # The server reads .env itself: never let a real Zernio key, a real Figma token or the real bases reach a
+        # throwaway server (a blank value, since empty strings are ignored). A journey with the fakes overrides them.
         "CONTENT0_ZERNIO_API_KEY": " ",
         "CONTENT0_ZERNIO_API_BASE": "http://127.0.0.1:9/api/v1",
+        "CONTENT0_FIGMA_TOKEN": " ",
+        "CONTENT0_FIGMA_API_BASE": "http://127.0.0.1:9/v1",
         **(extra_env or {}),
     })
     log_path = workdir / "server.log"

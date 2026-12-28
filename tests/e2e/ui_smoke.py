@@ -21,6 +21,11 @@ LinkedIn page -> upload and approve a post -> schedule it with the confirm step 
 the Calendar -> the fake publishes it and fires a signed webhook -> the post shows the live link -> Properties:
 "Read from Zernio" lists the page's posts with their numbers.
 
+``--journey figma`` is the way the product is used now (A235), against the fake Figma and the fake Zernio, with
+making posts switched off: paste a Figma token -> paste the file link -> choose posts -> captions and days -> schedule
+them all -> a carousel as a draft -> the Calendar's line-up, moving a post to another day -> the latest from Figma ->
+approve and schedule -> published -> deleted on LinkedIn, noticed and marked.
+
 ``--journey quickstart`` drives the quick start instead: pasted text -> "Build my brand" -> the review screen ->
 Save -> an image post; then "Start with defaults". ``--journey all`` runs phase1, phase2 and then quickstart.
 
@@ -79,7 +84,7 @@ PASTED = ("Company facts. We run a yearly survey called State of AI. The 2026 ed
 # Phase 4 replaced the last stub (Performance).
 
 # Phase 2
-JOURNEYS = ("phase1", "phase2", "quickstart", "phase3", "phase4", "zernio", "all")
+JOURNEYS = ("phase1", "phase2", "quickstart", "phase3", "phase4", "zernio", "figma", "all")
 ZONE = "Europe/Berlin"              # the browser's zone; "Use my time zone" takes it
 CADENCE = [("linkedin", 1, "09:00"), ("linkedin", 3, "09:00"), *[("x", day, "12:30") for day in range(7)]]
 THEME = "Pilots that reach production"
@@ -1572,7 +1577,8 @@ def phase4_journey(run: Run, server: Server, page: Page, phone: Page, tag: str) 
 
 # A deployment key in .env must never serve a journey (and the real zernio.com is never called): a blank key
 # (whitespace: an empty value would be ignored and .env used) and a base nobody answers on.
-NO_ZERNIO = {"CONTENT0_ZERNIO_API_KEY": " ", "CONTENT0_ZERNIO_API_BASE": "http://127.0.0.1:9/api/v1"}
+NO_ZERNIO = {"CONTENT0_ZERNIO_API_KEY": " ", "CONTENT0_ZERNIO_API_BASE": "http://127.0.0.1:9/api/v1",
+             "CONTENT0_FIGMA_TOKEN": " ", "CONTENT0_FIGMA_API_BASE": "http://127.0.0.1:9/v1"}
 ZERNIO_KEY = "zk_test_key"
 ZERNIO_SECRET = "e2e-webhook-secret-not-real"
 ZERNIO_PAGE = "Acme Robotics"
@@ -1588,25 +1594,25 @@ def post_json(url: str, body: dict[str, Any]) -> Any:
         return json.load(response)
 
 
-def start_fake_zernio() -> tuple[Any, int]:
-    """``python -m tests.fakes.fake_zernio`` on a free port; waits until it answers."""
+def start_fake(module: str = "fake_zernio", probe: str = "/_fake/requests") -> tuple[Any, int]:
+    """``python -m tests.fakes.<module>`` on a free port; waits until it answers."""
     import subprocess
 
     port = free_port()
-    process = subprocess.Popen(["uv", "run", "python", "-m", "tests.fakes.fake_zernio", "--port", str(port)],  # noqa: S603, S607
+    process = subprocess.Popen(["uv", "run", "python", "-m", f"tests.fakes.{module}", "--port", str(port)],  # noqa: S603, S607
                                cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
                                start_new_session=True)
     deadline = time.time() + 60
     while True:
         if process.poll() is not None:
-            raise RuntimeError(f"the fake Zernio exited with code {process.returncode}")
+            raise RuntimeError(f"{module} exited with code {process.returncode}")
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/_fake/requests", timeout=2):  # noqa: S310
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}{probe}", timeout=2):  # noqa: S310
                 return process, port
         except OSError:
             if time.time() > deadline:
                 stop(process)
-                raise RuntimeError("the fake Zernio did not start in 60 s") from None
+                raise RuntimeError(f"{module} did not start in 60 s") from None
             time.sleep(0.3)
 
 
@@ -1843,9 +1849,10 @@ def run_zernio(out: Path, tag: str) -> int:
     run = Run(out)
     expect.set_options(timeout=15_000)
     print(f"ui_smoke: journey zernio; screenshots in {SCREENS} and {out}", flush=True)
-    fake_process, fake_port = start_fake_zernio()
+    fake_process, fake_port = start_fake()
     try:
-        env = {**NO_ZERNIO, "CONTENT0_LOG_LEVEL": "INFO", "CONTENT0_PUBLISHER": "zernio",
+        env = {**NO_ZERNIO, "CONTENT0_LOG_LEVEL": "INFO", "CONTENT0_CREATE_ENABLED": "true",
+               "CONTENT0_PUBLISHER": "zernio",
                "CONTENT0_PERFORMANCE_SOURCE": "zernio",
                "CONTENT0_ZERNIO_API_BASE": f"http://127.0.0.1:{fake_port}/api/v1",
                "CONTENT0_ZERNIO_WEBHOOK_SECRET": ZERNIO_SECRET}
@@ -1881,8 +1888,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--journey", choices=JOURNEYS, default="phase1",
                         help="phase1 (the default), phase2 (sets up its own brand first), quickstart (the quick "
                              "start and Start with defaults, on brands of their own), phase3, phase4 (the founder's "
-                             "week, counted), zernio (posting through the fake Zernio) or all (every one but "
-                             "zernio, in order)")
+                             "week, counted), zernio (posting through the fake Zernio), figma (premade posts from the "
+                             "fake Figma, scheduled) or all (every one but zernio and figma, in order)")
     parser.add_argument("--tag", default="after", help="phase4, zernio: screenshot tag in data/screens (before, after)")
     return parser.parse_args(argv)
 
@@ -1898,10 +1905,14 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915
         return 2
     if args.journey == "zernio":                    # no LLM; its own fake Zernio and server settings
         return run_zernio(out, args.tag)
+    if args.journey == "figma":                     # no LLM either
+        from tests.e2e.figma_journey import run_figma
+
+        return run_figma(out)
     run = Run(out)
     expect.set_options(timeout=15_000)
     print(f"ui_smoke: journey {args.journey}; screenshots in {out}", flush=True)
-    with running_server({**NO_ZERNIO, "CONTENT0_LOG_LEVEL": "INFO"}) as server:
+    with running_server({**NO_ZERNIO, "CONTENT0_LOG_LEVEL": "INFO", "CONTENT0_CREATE_ENABLED": "true"}) as server:
         session = api(server, "/api/session")
         if not session["llm_configured"]:
             print("ui_smoke: CONTENT0_LLM_BASE_URL, CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL must be set in .env")

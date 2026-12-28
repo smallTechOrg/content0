@@ -15,7 +15,7 @@ from scripts.boot_check import REPO_ROOT, Server, running_server
 
 pytestmark = pytest.mark.browser
 
-NAV = ["create", "calendar", "review", "library", "brand", "properties", "performance", "connections"]
+NAV = ["calendar", "add", "create", "review", "library", "brand", "properties", "performance", "connections"]
 MORE = {"properties", "performance", "connections"}     # behind "More" (Phase 3, P3-A)
 
 
@@ -36,23 +36,28 @@ STUBS = {
 }
 # With no brand yet, every real screen has a state of its own (deep links are served by the API process).
 SCREENS = {"/setup": "quickstart", "/setup?advanced=1": "setup-wizard", "/create": "empty-state",
-           "/library": "library-empty"}
+           "/add": "add-no-brand", "/library": "library-empty"}
 # An id that does not exist: the screen says so. The API's 404 for exactly that id is what Chrome reports.
 UNKNOWN = {"/posts/po_x": ("post-not-found", "/api/posts/po_x"), "/brands/br_x": ("brand-error", "/api/brands/br_x")}
 REAL_SCREEN = ", ".join(f"[data-testid={name}]" for name in ("stub-page", "quickstart", "setup-wizard", "empty-state",
-                                                             "library-empty", "calendar-page", "review-page",
+                                                             "library-empty", "add-no-brand", "calendar-page",
+                                                             "review-page",
                                                              "properties-page", "performance-page",
                                                              "connections-page"))
+
+
+NO_KEYS = {"CONTENT0_ZERNIO_API_KEY": " ", "CONTENT0_ZERNIO_API_BASE": "http://127.0.0.1:9/api/v1",
+           "CONTENT0_FIGMA_TOKEN": " ", "CONTENT0_FIGMA_API_BASE": "http://127.0.0.1:9/v1"}
 
 
 @pytest.fixture(scope="module")
 def server() -> Iterator[Server]:
     if not (Path(REPO_ROOT) / "frontend" / "dist" / "index.html").is_file():
         pytest.fail("frontend/dist is missing: run `ASDF_NODEJS_VERSION=22.16.0 npm --prefix frontend run build`")
+    # Making posts with the agent is on here (A233), so every screen is reachable; its default, off, has a test below.
     # A Zernio key in .env would connect the publisher (and must never be used by a test): blank it (whitespace,
     # since an empty value is ignored) and point the base at a port nobody answers on.
-    no_zernio = {"CONTENT0_ZERNIO_API_KEY": " ", "CONTENT0_ZERNIO_API_BASE": "http://127.0.0.1:9/api/v1"}
-    with running_server(no_zernio) as running:
+    with running_server({**NO_KEYS, "CONTENT0_CREATE_ENABLED": "true"}) as running:
         yield running
 
 
@@ -208,6 +213,30 @@ def test_the_banner_shows_when_the_llm_gateway_is_not_configured(server: Server)
             expect(page.get_by_test_id("llm-banner")).to_have_text(
                 "The AI model is not set up, so nothing can be written or imported yet. Set CONTENT0_LLM_BASE_URL, "
                 "CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL in .env and restart.")
+            assert overflow(page) <= 0
+            assert watch.problems == []
+        finally:
+            browser.close()
+
+
+def test_with_making_posts_switched_off_its_screens_are_not_offered() -> None:
+    """A233: the default. The Calendar and "Add posts" lead; /create says it is off; nothing links to it."""
+    from playwright.sync_api import expect, sync_playwright
+
+    with running_server({**NO_KEYS, "CONTENT0_CREATE_ENABLED": "false"}) as off, sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            watch = Watch(page)
+            page.goto(off.base_url + "/library")
+            page.get_by_test_id("nav-menu-button").click()
+            menu = page.get_by_test_id("mobile-nav")
+            for key in ("calendar", "add", "review", "library", "brand"):
+                expect(menu.get_by_test_id(f"nav-{key}")).to_be_visible()
+            expect(menu.get_by_test_id("nav-create")).to_have_count(0)
+            expect(page.get_by_test_id("library-new")).to_have_count(0)
+            page.goto(off.base_url + "/create")
+            expect(page.get_by_test_id("create-off")).to_be_visible()
             assert overflow(page) <= 0
             assert watch.problems == []
         finally:

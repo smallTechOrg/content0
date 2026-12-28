@@ -108,6 +108,14 @@ class PagePost:
     captured_at: datetime | None = None
 
 
+@dataclass
+class LivePosts:
+    """What the platform itself lists on the page right now, newest first (no numbers)."""
+
+    posts: list[tuple[str, str, datetime | None]]     # (link or platform id, text, created)
+    complete: bool                                    # False: the page has older posts than these
+
+
 class PostingService(Protocol):
     name: str                        # "zernio"
 
@@ -129,6 +137,8 @@ class PostingService(Protocol):
     async def delete_post(self, post_id: str) -> None: ...
 
     async def page_posts(self, account_id: str, since: datetime) -> list[PagePost]: ...
+
+    async def live_posts(self, account_id: str) -> LivePosts: ...
 
     async def scheduled_posts(self, account_id: str) -> list[ServicePost]: ...     # still to go out, any origin
 

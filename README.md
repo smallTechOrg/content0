@@ -10,6 +10,23 @@ Instagram), or by hand from a ready-to-post pack when no service is connected.
 
 The product and the build plan are in `spec/` (`vision.md`, `roadmap.md`, `architecture.md`).
 
+## What it is used for now: finished posts from Figma, on a schedule
+
+1. **Connect Figma once.** Add posts › From Figma, and paste a Figma access token (steps on screen; it needs only
+   "File content: read"). It is kept encrypted. `CONTENT0_FIGMA_TOKEN` does the same for a whole deployment, and Zer0
+   can lend one instead.
+2. **Paste the link of the Figma file.** The page with your posts is shown as pictures. Figma allows few reads on View
+   seats, so content0 reads the file only when you add it, press Refresh or change the page.
+3. **Choose posts, give each its caption and day, press Schedule.** The days are filled in with your next free ones.
+   Several frames can become one carousel. One question shows what goes where and when; then every post is approved and
+   handed to Zernio.
+4. **The Calendar is the home screen**: how many posts are scheduled and until when, what still waits, "+" to add a post
+   on a day, and drag a scheduled post to another day to move it.
+
+Making posts with the agent (Create, videos, weekly planning) is hidden for now: set `CONTENT0_CREATE_ENABLED=true` and
+restart to bring it back. The decisions are A232-A236 in `spec/vision.md`. Try the whole flow without Figma or Zernio:
+`uv run python tests/e2e/ui_smoke.py --journey figma`.
+
 ## Where the build is
 
 **Phase 2: calendar, backlog, weekly batch, review and approval, properties, on top of Phase 1, in local

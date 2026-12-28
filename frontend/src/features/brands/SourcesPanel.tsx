@@ -158,7 +158,7 @@ function AddSource({ brandId }: { brandId: string }) {
         ) : null}
         {tab === "figma" ? (
           <>
-            <Field label="Figma link" hint="Reading a Figma file needs a Zer0 connection. Without one the link is kept and you are shown what to do instead.">
+            <Field label="Figma link" hint="Reading a Figma file needs Figma connected once, under More › Connections. Without it the link is kept and you are shown what to do instead.">
               {(id) => <TextInput id={id} type="url" inputMode="url" data-testid="source-figma-input" value={figma} placeholder="https://www.figma.com/design/…" onChange={(event) => setFigma(event.target.value)} />}
             </Field>
             <Button data-testid="source-figma-add" loading={create.isPending} disabled={!looksLikeLink(figma)} onClick={() => create.mutate({ kind: "figma", url: figma.trim() }, { onSuccess: () => setFigma("") })}>

@@ -38,7 +38,8 @@ function useSlotLabel(brandId: string, slotId: string, date: string, channel: Ch
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-export default function UploadPage() {
+/** `embedded`: inside "Add post", which has its own title. */
+export function UploadForm({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const [params] = useSearchParams();
@@ -53,7 +54,8 @@ export default function UploadPage() {
   const [files, setFiles] = useState<File[]>([]);
   const [caption, setCaption] = useState("");
   const [channels, setChannels] = useState<Channel[]>(slotId ? (slotChannel ? [slotChannel] : []) : ["linkedin"]);
-  const [when, setWhen] = useState("");
+  // without a slot, ?date is the day picked on the Calendar: a time is filled in, to change or clear
+  const [when, setWhen] = useState(!slotId && /^\d{4}-\d{2}-\d{2}$/.test(slotDate) ? `${slotDate}T10:00` : "");
   const [title, setTitle] = useState("");
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -126,10 +128,10 @@ export default function UploadPage() {
   };
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-3xl">
-      <h1 className="text-xl font-semibold text-slate-900">Upload a post</h1>
+    <div className={embedded ? "w-full min-w-0 max-w-3xl" : "mx-auto w-full min-w-0 max-w-3xl"}>
+      {embedded ? null : <h1 className="text-xl font-semibold text-slate-900">Upload a post</h1>}
       <p className="mt-1 text-sm text-slate-600">
-        Made it in Claude, Canva or anywhere else? Upload the finished files and caption. It goes through review, approval and the ready-to-post pack like any post.
+        Made it in Claude, Canva or anywhere else? Upload the finished files and caption, then approve and schedule it on the next screen.
       </p>
       {slotId ? (
         <p className="mt-2 rounded-md bg-indigo-50 px-3 py-2 text-sm text-indigo-900" data-testid="upload-slot">
@@ -280,4 +282,8 @@ export default function UploadPage() {
       </form>
     </div>
   );
+}
+
+export default function UploadPage() {
+  return <UploadForm />;
 }

@@ -295,8 +295,8 @@ export function ReviewQueue() {
             text={status === "in_review" ? "When someone submits a post for review it shows up here, the oldest first." : "Posts sent back with a comment appear here until they are submitted again."}
             action={
               status === "in_review" ? (
-                <Link to="/create" data-testid="queue-empty-create" className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
-                  Create a post
+                <Link to="/add" data-testid="queue-empty-add" className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
+                  Add posts
                 </Link>
               ) : undefined
             }

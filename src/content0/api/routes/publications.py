@@ -9,6 +9,7 @@ from content0.api.envelope import ok
 from content0.contracts.api import Envelope
 from content0.contracts.base import Channel
 from content0.contracts.publishing import (
+    ApproveAndSchedule,
     ChannelAccount,
     ChannelAccountUpdate,
     DueToday,
@@ -33,6 +34,13 @@ def schedule(post_id: str, body: ScheduleRequest, ctx: TenantContext = Depends(r
     return ok(service.schedule(ctx, post_id, body))
 
 
+@router.post("/posts/{post_id}/approve-and-schedule", response_model=Envelope[PublishingState])
+def approve_and_schedule(post_id: str, body: ApproveAndSchedule,
+                         ctx: TenantContext = Depends(require_admin)) -> JSONResponse:
+    """A235: a finished draft goes on the schedule in one step."""
+    return ok(service.approve_and_schedule(ctx, post_id, body))
+
+
 @router.delete("/posts/{post_id}/schedule", response_model=Envelope[PublishingState])
 def unschedule(post_id: str, ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
     return ok(service.unschedule(ctx, post_id))
@@ -47,6 +55,12 @@ def mark_published(post_id: str, channel: Channel, body: MarkPublished,
 @router.delete("/posts/{post_id}/publications/{channel}/published", response_model=Envelope[PublishingState])
 def unmark_published(post_id: str, channel: Channel, ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
     return ok(service.unmark_published(ctx, post_id, channel))
+
+
+@router.post("/posts/{post_id}/publications/{channel}/deleted", response_model=Envelope[PublishingState])
+def mark_deleted(post_id: str, channel: Channel, ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
+    """A236: the live post was deleted on the channel; it can be scheduled again."""
+    return ok(service.mark_deleted(ctx, post_id, channel))
 
 
 @router.post("/publications/{publication_id}/retry", response_model=Envelope[PublishingState])

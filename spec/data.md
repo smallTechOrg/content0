@@ -592,6 +592,16 @@ post 1─* review_comment              tenant 1─* notification (per recipient)
 post ─▶ calendar_slot, idea, property_item (slot_id, idea_id, property_item_id)
 ```
 
+## Premade posts from Figma (migration `0009`; A232, A234, A236)
+
+- `tool_connection` (prefix `tc_`): a tool's token pasted by the tenant: `tool` (`figma`; one row per tenant and
+  tool), `token_enc` (encrypted with the deployment's secret key), `token_hint` (last 4 characters), `account`,
+  `created_by`. Never returned by the API.
+- `figma_file` (prefix `ff_`): a brand's Figma file as last read: `file_key` (unique per brand), `name`, `url`,
+  `version`, `page_id`, `pages` and `frames` (JSON: id, name, section, size, preview file), `read_at`.
+- `publication.missing_since`: when the page's live list first lacked this published post.
+- `post.upload` gains `figma` for a post added from Figma: file key, name and link, node ids, names and widths.
+
 ## Later phases (added by their own migrations; specified in the capability files)
 
 Phase 2 is specified in full above.

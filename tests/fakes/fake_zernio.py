@@ -71,6 +71,7 @@ class FakeZernio:
     timeout_before: set[tuple[str, str]] = field(default_factory=set)
     fail_next: dict[tuple[str, str], int] = field(default_factory=dict)     # (method, path) -> HTTP status once
     in_flight: set[str] = field(default_factory=set)                       # idempotency keys "still processing"
+    deleted_live: set[str] = field(default_factory=set)                    # links of posts deleted on the platform
 
     def __post_init__(self) -> None:
         self._ids = itertools.count(1)
@@ -222,6 +223,16 @@ class FakeZernio:
             return {"summary": {"total": len(rows), "healthy": sum(r["status"] == "healthy" for r in rows),
                                 "warning": 0, "error": sum(r["status"] == "error" for r in rows),
                                 "needsReconnect": sum(r["needsReconnect"] for r in rows)}, "accounts": rows}
+
+        @app.get("/api/v1/accounts/{account_id}/posts")
+        def live_posts(account_id: str, request: Request) -> Any:
+            limit = int(request.query_params.get("limit", "25"))
+            rows = [row for row in fake._external_rows(account_id) if row["platformPostUrl"] not in fake.deleted_live]
+            return {"status": "success", "lastUpdated": _iso(_now()),
+                    "pagination": {"hasMore": len(rows) > limit, "nextCursor": None},
+                    "posts": [{"id": row["platformPostUrl"].rsplit("/", 1)[-1], "message": row["content"],
+                               "createdTime": row["publishedAt"], "permalink": row["platformPostUrl"],
+                               "mediaType": row["mediaType"], "platform": "linkedin"} for row in rows[:limit]]}
 
         @app.get("/api/v1/connect/{platform}")
         def connect(platform: str, request: Request) -> Any:
@@ -390,6 +401,11 @@ class FakeZernio:
             when = _now() + dt.timedelta(days=float(body.get("days_ahead", 2)))
             return {"id": fake.schedule_external(str(body.get("text") or "Scheduled in Zernio"), when,
                                                  str(body.get("account_id") or PAGE_ID))}
+
+        @app.post("/_fake/delete-live")
+        async def delete_live(request: Request) -> dict[str, Any]:
+            fake.deleted_live.add((await request.json())["url"].rstrip("/"))
+            return {"deleted": sorted(fake.deleted_live)}
 
         @app.get("/_fake/requests")
         def recorded() -> dict[str, Any]:

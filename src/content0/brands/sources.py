@@ -110,7 +110,7 @@ def add_source(ctx: TenantContext, brand_id: str, body: SourceCreate,
     else:
         row.locator = _link(body.kind, body.url)
         row.title = ((body.title or "").strip() or row.locator)[:300]
-        row.status = "needs_connection" if providers.needs_connection(body.kind) else "pending"
+        row.status = "needs_connection" if providers.needs_connection(body.kind, ctx) else "pending"
     with tenant_session(ctx) as session:
         brand_row(session, brand_id)
         session.add(row)
@@ -216,7 +216,7 @@ def refresh_source(ctx: TenantContext, brand_id: str, source_id: str) -> Source:
                 except (ValueError, AppError) as exc:
                     _set_failed(row, exc.message if isinstance(exc, AppError) else str(exc))
         else:
-            row.status = "needs_connection" if deps.providers.needs_connection(kind) else "pending"
+            row.status = "needs_connection" if deps.providers.needs_connection(kind, ctx) else "pending"
             row.error = None
         session.flush()
         return _view(ctx, row, deps.providers)
@@ -250,7 +250,7 @@ def _pending_refs(ctx: TenantContext, brand_id: str, providers: Providers,
             query = query.where(BrandSource.id.in_(source_ids))
         for row in session.scalars(query.order_by(BrandSource.created_at, BrandSource.id)):
             waiting = row.kind in TARGET_OF_KIND and row.status in ("pending", "needs_connection")
-            if waiting and providers.needs_connection(row.kind):
+            if waiting and providers.needs_connection(row.kind, ctx):
                 row.status = "needs_connection"       # visible state, never an error
                 continue
             if row.status == "pending" or waiting:

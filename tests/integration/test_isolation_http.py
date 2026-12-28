@@ -104,12 +104,13 @@ class World:
     item: str = ""
     candidate: str = ""
     note: str = ""
+    figma_file: str = ""                 # A234
 
     def ids(self) -> list[str]:
         return [self.brand, self.version, self.source, self.proposal, self.font, self.reference, self.post,
                 self.asset, *self.jobs, *self.files, self.theme, self.rule, self.slot, self.idea, self.batch,
                 self.batch_item, self.comment, self.notification, self.property, self.item, self.candidate,
-                self.note]
+                self.note, self.figma_file]
 
 
 def _rows(ctx: TenantContext, model: Any) -> list[Any]:
@@ -221,15 +222,24 @@ def build_phase2(client: TestClient, llm: FakeLLM, world: World) -> None:
                                        service_post_id="zx-alpha-1", text=f"The {SECRET} webinar is on Friday",
                                        scheduled_for=dt.datetime.combine(world.week + dt.timedelta(days=4),
                                                                          dt.time(11), tzinfo=dt.UTC))
-        session.add_all([candidate, note, notice, external])
+        # A232, A234: alpha's own Figma token and a file read with it
+        token = models.ToolConnection(tool="figma", token_enc=f"enc-{SECRET}", token_hint="wxyz",
+                                      created_by=ctx.actor.sub)
+        figma = models.FigmaFile(brand_id=brand, file_key="AlphaFile01", name=f"Alpha {SECRET} posts",
+                                 url="https://www.figma.com/design/AlphaFile01", page_id="2:0",
+                                 pages=[{"id": "2:0", "name": "Social"}],
+                                 frames=[{"id": "2:1", "name": f"{SECRET} frame", "width": 1080, "height": 1350}])
+        session.add_all([candidate, note, notice, external, token, figma])
         session.flush()
         world.candidate, world.note, world.notification = candidate.id, note.id, notice.id
+        world.figma_file = figma.id
     world.jobs = [row.id for row in _rows(ctx, models.Job)]
 
 
 PHASE2_MODELS = (models.CalendarTheme, models.CadenceRule, models.CalendarSlot, models.Idea, models.WeeklyBatch,
                  models.WeeklyBatchItem, models.ReviewComment, models.Notification, models.Property,
-                 models.PropertyItem, models.RepurposeCandidate, models.BrandMemory, models.ExternalPost)
+                 models.PropertyItem, models.RepurposeCandidate, models.BrandMemory, models.ExternalPost,
+                 models.ToolConnection, models.FigmaFile)
 
 
 def snapshot(client: TestClient, world: World) -> dict[str, Any]:
@@ -254,7 +264,8 @@ def snapshot(client: TestClient, world: World) -> dict[str, Any]:
               f"/api/weekly-batches?{on}", f"/api/weekly-batches/{world.batch}", "/api/review/queue",
               f"/api/review/posts/{world.post}/comments", "/api/notifications", "/api/notifications/unread-count",
               f"/api/properties?{on}", f"/api/properties/{world.property}", f"/api/properties/{world.property}/items",
-              item, f"{item}/candidates", f"/api/properties/coverage?{on}", f"{brand}/memory"]
+              item, f"{item}/candidates", f"/api/properties/coverage?{on}", f"{brand}/memory",
+              f"/api/figma/posts?{on}"]
     seen = {path: get(path) for path in paths}
     seen["files"] = {file_id: get(f"/api/files/{file_id}") for file_id in world.files}
     seen["rows"] = {model.__tablename__: len(_rows(world.ctx, model))
@@ -293,6 +304,10 @@ def _only(ids: set[str]) -> Callable[[Any], None]:
         listed = {item["id"] for item in body["data"]["items"]}
         assert listed <= ids and body["data"]["total"] == len(listed), body
     return check
+
+
+def figma_not_connected(body: Any) -> None:
+    assert (body["data"]["state"], body["data"]["token_hint"]) == ("not_connected", ""), body
 
 
 def _empty(body: Any) -> None:
@@ -477,6 +492,22 @@ def phase4_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
         ("POST", "/api/publications/{publication_id}/by-hand"): [Probe(f"/api/publications/{publication}/by-hand")],
         ("GET", "/api/publishing/due"): [Probe("/api/publishing/due", "ok", check=no_alpha)],
         # SMA-253 (A222-A229): the posting service
+        ("GET", "/api/calendar/lineup"): [Probe(f"/api/calendar/lineup?brand_id={a.brand}")],
+        ("POST", "/api/posts/{post_id}/approve-and-schedule"): [
+            Probe(f"{P}/approve-and-schedule", json={"at": "2099-01-05T09:00:00Z"})],
+        ("POST", "/api/posts/{post_id}/publications/{channel}/deleted"): [Probe(f"{P}/publications/linkedin/deleted")],
+        # A232, A234, A235: alpha's Figma token is never beta's, and alpha's file is not found
+        ("GET", "/api/figma/connection"): [Probe("/api/figma/connection", "ok", check=figma_not_connected)],
+        ("PUT", "/api/figma/connection"): [Probe("/api/figma/connection", "invalid", json={"token": ""})],
+        ("DELETE", "/api/figma/connection"): [Probe("/api/figma/connection", "ok", check=figma_not_connected)],
+        ("GET", "/api/figma/posts"): [Probe(f"/api/figma/posts?brand_id={a.brand}")],
+        ("POST", "/api/figma/files"): [Probe("/api/figma/files", json={
+            "brand_id": a.brand, "url": "https://www.figma.com/design/BetaFile0001/Posts"})],
+        ("POST", "/api/figma/files/{file_id}/read"): [Probe(f"/api/figma/files/{a.figma_file}/read", json={})],
+        ("DELETE", "/api/figma/files/{file_id}"): [Probe(f"/api/figma/files/{a.figma_file}")],
+        ("POST", "/api/figma/import"): [Probe("/api/figma/import", json={"file_id": a.figma_file, "posts": [
+            {"node_ids": ["2:1"], "title": "", "caption": "", "channels": ["linkedin"]}]})],
+        ("POST", "/api/posts/{post_id}/figma-refresh"): [Probe(f"{P}/figma-refresh")],
         ("GET", "/api/posting-service"): [Probe(f"/api/posting-service?brand_id={a.brand}", "ok",
                                                 check=lambda body: _not_alpha_service(body))],
         ("PUT", "/api/posting-service"): [Probe("/api/posting-service",

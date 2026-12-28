@@ -220,8 +220,12 @@ post whose id is on one of its publications or whose `externalId` is one of its 
 `external_post` (text, `scheduledFor`) and shows them read-only on the Calendar. The list is read with the page's
 posts ("Read from Zernio" and the daily tick).
 
-Also available, not used: `GET /v1/accounts/{id}/posts` (read live from the platform, without numbers);
-`POST /v1/posts/sync-external {accountId, url?}` (fetch a post just published by hand now, instead of waiting for
+Posts deleted on the page (A236): `GET /v1/accounts/{id}/posts?limit=100` reads the page live from the platform, without
+numbers: `{status, pagination: {hasMore, nextCursor}, lastUpdated, posts: [{id, message, createdTime, permalink, ...}]}`
+[LIVE 2026-12-28: 45 posts, and a post deleted on LinkedIn that day was not in it, while the analytics list still had
+it]. "Read from Zernio" compares it with content0's own published posts.
+
+Also available, not used: `POST /v1/posts/sync-external {accountId, url?}` (fetch a post just published by hand now, instead of waiting for
 the 90-minute sync); `GET /v1/analytics/delta` together with the `analytics.synced` webhook.
 
 ## Webhooks

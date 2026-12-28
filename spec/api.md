@@ -476,7 +476,8 @@ type SlotUpdate = { format?: "auto" | Format; pillar?: string; topic?: string; i
 | `PATCH /api/calendar/cadence/{rule_id}` | admin | `CadenceRuleUpdate` | `CadenceRule`; open future slots of the rule are re-made, slots with a topic or a post stay |
 | `DELETE /api/calendar/cadence/{rule_id}` | admin | | `{deleted: true}`; its open future slots are removed |
 | `GET /api/calendar/slots` | viewer | query `brand_id`, `from`, `to` (dates, both included, at most 62 days) | `SlotList` earliest first; reading materialises the cadence slots of the range (A65); 422 for a longer or reversed range |
-| `GET /api/calendar/entries` | viewer | query `brand_id`, `from`, `to` (as `/calendar/slots`) | A230 `CalendarEntries`: the `SlotList` of the range plus `published` (`PublishedEntry`: page posts read from the posting service with their numbers, and content0's own published publications, each once) and `scheduled_external` (`ExternalScheduled`: posts scheduled in Zernio outside content0); 404 for another tenant's brand |
+| `GET /api/calendar/entries` | viewer | query `brand_id`, `from`, `to` (as `/calendar/slots`) | A230 `CalendarEntries`: the `SlotList` of the range plus `published` (`PublishedEntry`: page posts read from the posting service with their numbers, and content0's own published publications, each once) and `scheduled_external` (`ExternalScheduled`: posts scheduled in Zernio outside content0), and `planned` (`PlannedEntry`, A235: added posts with a planned time that nobody approved yet); a published entry has `missing` when the page no longer lists it (A236); 404 for another tenant's brand |
+| `GET /api/calendar/lineup` | viewer | query `brand_id`, `free` (how many free days, at most 60) | A235 `Lineup {scheduled, scheduled_external, next_at, last_at, drafts, in_review, approved_unscheduled, free_times[]}` |
 | `POST /api/calendar/slots` | admin | `SlotCreate` | 201 `CalendarSlot` (origin `manual`) |
 | `PATCH /api/calendar/slots/{slot_id}` | admin | `SlotUpdate` (drag a backlog idea onto a slot = `{idea_id}`; its text becomes the topic unless one is given) | `CalendarSlot`; 409 `conflict` once the slot has a post |
 | `DELETE /api/calendar/slots/{slot_id}` | admin | | `{deleted: true}` (a cadence slot becomes `removed`, A65); 409 `conflict` when it has a post |
@@ -711,9 +712,11 @@ Shapes: `contracts/publishing.py` and `contracts/performance.py`, mirrored at th
 |---|---|---|
 | `GET /api/posts/{id}/publishing` | viewer | → `PublishingState` (publisher state, one `Publication` per scheduled or marked channel, the slot's time, limit warnings) |
 | `PUT /api/posts/{id}/schedule` | editor | `ScheduleRequest {at, channels?}` → `PublishingState`; 409 unless approved, scheduled or published |
+| `POST /api/posts/{id}/approve-and-schedule` | admin | `ApproveAndSchedule {at}` → `PublishingState`: submit, approve and schedule every channel in one step (A235); 422 for a time that has passed or a missing caption, 409 as for the three steps |
 | `DELETE /api/posts/{id}/schedule` | editor | → `PublishingState` (pending channels become "ready to post") |
 | `POST /api/posts/{id}/publications/{channel}/published` | editor | `MarkPublished {url, published_at?}` (http or https, else 422) → `PublishingState` |
 | `DELETE /api/posts/{id}/publications/{channel}/published` | editor | undo → `PublishingState` |
+| `POST /api/posts/{id}/publications/{channel}/deleted` | editor | the live post was deleted on the channel (A236) → `PublishingState`, ready to post again; 409 unless published |
 | `POST /api/publications/{id}/retry`, `.../by-hand` | editor | → `PublishingState` |
 | `GET /api/publishing/due` | viewer | → `DueToday {date, items: DueItem[], unscheduled}` |
 | `GET /api/brands/{id}/channel-accounts` | viewer | → `ChannelAccount[]` (one per channel; default "by hand") |
@@ -725,6 +728,25 @@ Shapes: `contracts/publishing.py` and `contracts/performance.py`, mirrored at th
 | `POST /api/performance/refresh` | editor | 409 with the source's reason unless a metrics source is connected |
 
 `GET /api/session` → `connections` gains `publisher` and `performance` (`ConnState`).
+
+## Premade posts from Figma (`api/routes/figma.py`; A232, A234, A235)
+
+Shapes: `contracts/figma.py`. Only the routes marked "calls Figma" do.
+
+| Method and path | Role | Body → answer |
+|---|---|---|
+| `GET /api/figma/connection` | viewer | → `FigmaConnection {state, source, account, token_hint, reason}` |
+| `PUT /api/figma/connection` | admin | `FigmaTokenUpdate {token}` → `FigmaConnection`; checked with Figma first (calls Figma) |
+| `DELETE /api/figma/connection` | admin | removes the pasted token → `FigmaConnection` (Zer0's or the deployment's may take over) |
+| `GET /api/figma/posts?brand_id=` | viewer | → `FigmaPosts {connection, files: FigmaFileView[]}` as last read; a frame already added carries its `post` |
+| `POST /api/figma/files` | editor | `FigmaFileAdd {brand_id, url}` → 201 `FigmaFileView` (calls Figma) |
+| `POST /api/figma/files/{id}/read` | editor | `FigmaFileRead {page_id?}`: refresh, or show another page (calls Figma) → `FigmaFileView` |
+| `DELETE /api/figma/files/{id}` | editor | takes the file off the list; its posts stay |
+| `POST /api/figma/import` | editor | `FigmaImport {file_id, posts: [{node_ids 1-10, title, caption, channels, publish_at?}] 1-30}` → 201 `FigmaImportResult {results: [{node_ids, title, post_id?, error?}]}`; one that cannot be added does not stop the others (calls Figma) |
+| `POST /api/posts/{id}/figma-refresh` | editor | exports the post's frames again → `PostDetail`; an approved post returns to draft (calls Figma) |
+
+`PostDetail` gains `figma?` (file name, link, frame names) and `publish_at?`; `GET /api/session` gains
+`capabilities.create` (A233).
 
 ## Later phases (route groups; shapes fixed by each phase's contracts slice)
 

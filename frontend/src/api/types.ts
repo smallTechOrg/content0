@@ -142,6 +142,7 @@ export type VideoCapability = {
 export type Capabilities = {
   video: VideoCapability;
   linkedin_api: boolean; // the dormant LinkedIn page publisher is switched on (A221)
+  create: boolean; // A233: making posts with AI is switched on (off: its screens are hidden)
 };
 
 export type Connections = {
@@ -986,6 +987,13 @@ export type Approval = {
   override_reason?: string;
 };
 
+/** A235: the Figma frames an added post was exported from. */
+export type PostFigma = {
+  file_name: string;
+  url: string;
+  frames: string[];
+};
+
 export type PostDetail = PostSummary & {
   direction: Direction;
   plan: Plan | null;
@@ -996,6 +1004,8 @@ export type PostDetail = PostSummary & {
   revision: number;
   allowed_transitions: PostStatus[];
   approval: Approval | null;
+  figma?: PostFigma; // only for a post added from Figma
+  publish_at?: string; // the time an uploaded post is planned for (A205)
 };
 
 export type PostList = {
@@ -1252,6 +1262,8 @@ export type PublishedEntry = {
   publication_id?: string | null;
   /** A231: only LinkedIn's creation date is known; the post may have gone live later. */
   date_unconfirmed: boolean;
+  /** A236: content0 published it and the page no longer lists it. */
+  missing: boolean;
 };
 
 /** A230: a post scheduled in the posting service outside content0 (read-only). */
@@ -1265,10 +1277,34 @@ export type ExternalScheduled = {
   text: string;
 };
 
+/** A235: an uploaded post with a planned time that nobody approved yet, so it will not go out by itself. */
+export type PlannedEntry = {
+  post_id: string;
+  title: string;
+  channels: Channel[];
+  status: PostStatus;
+  publish_at: string;
+  local_date: string;
+  local_time: string;
+};
+
 /** GET /calendar/entries: the slots of a range plus what is on the brand's pages (A230). */
 export type CalendarEntries = SlotList & {
   published: PublishedEntry[];
   scheduled_external: ExternalScheduled[];
+  planned: PlannedEntry[];
+};
+
+/** GET /calendar/lineup (A235): what is scheduled and until when, what waits, and the next free days. */
+export type Lineup = {
+  scheduled: number;
+  scheduled_external: number;
+  next_at: string | null;
+  last_at: string | null;
+  drafts: number;
+  in_review: number;
+  approved_unscheduled: number;
+  free_times: string[];
 };
 
 export type SlotCreate = {
@@ -1717,6 +1753,7 @@ export type Publication = {
   slot_id: string | null;
   service?: string | null; // A224: the posting service this channel goes through ("zernio")
   handed_over: boolean; // the service holds it: scheduled there, goes out even if content0 is down
+  missing_since?: string; // A236: not on the page when it was last read (deleted there?)
 };
 
 export type PublishingState = {
@@ -1732,6 +1769,10 @@ export type PublishingState = {
 export type ScheduleRequest = {
   at: string;
   channels?: Channel[];
+};
+
+export type ApproveAndSchedule = {
+  at: string;
 };
 
 export type MarkPublished = {
@@ -1972,6 +2013,7 @@ export type ServiceReadResult = {
   numbers: number;
   account_name: string;
   scheduled: number; // A230: posts scheduled on the page outside content0
+  missing: number; // A236: posts content0 published that the page no longer lists
 };
 
 export type UpcomingItem = {
@@ -1984,4 +2026,89 @@ export type UpcomingItem = {
   scheduled_at: string;
   service: string | null; // "zernio" when handed over
   handed_over: boolean;
+};
+
+// --- premade posts from Figma (A232, A234, A235) -----------------------------------------------------------
+
+export type FigmaTokenUpdate = {
+  token: string;
+};
+
+export type FigmaConnection = {
+  state: "connected" | "not_connected" | "unavailable";
+  source: "tenant" | "zer0" | "deployment" | "none"; // where the token in use comes from
+  account: string;
+  token_hint: string; // the pasted token's last 4 characters
+  reason: string;
+};
+
+export type FigmaPage = {
+  id: string;
+  name: string;
+};
+
+export type FigmaFramePost = {
+  id: string;
+  title: string;
+  status: PostStatus;
+};
+
+export type FigmaFrame = {
+  id: string;
+  name: string;
+  section?: string;
+  width: number;
+  height: number;
+  post_like: boolean; // its size is one a social post has
+  thumbnail?: FileRef;
+  post?: FigmaFramePost; // already added as this post
+};
+
+export type FigmaFileView = {
+  id: string;
+  brand_id: string;
+  name: string;
+  url: string;
+  page_id: string | null;
+  pages: FigmaPage[];
+  frames: FigmaFrame[];
+  read_at: string;
+};
+
+export type FigmaPosts = {
+  connection: FigmaConnection;
+  files: FigmaFileView[];
+};
+
+export type FigmaFileAdd = {
+  brand_id: string;
+  url: string;
+};
+
+export type FigmaFileRead = {
+  page_id?: string;
+};
+
+export type FigmaPostImport = {
+  node_ids: string[]; // several frames: one carousel
+  title: string;
+  caption: string;
+  channels: Channel[];
+  publish_at?: string;
+};
+
+export type FigmaImport = {
+  file_id: string;
+  posts: FigmaPostImport[];
+};
+
+export type FigmaImported = {
+  node_ids: string[];
+  title: string;
+  post_id?: string;
+  error?: string;
+};
+
+export type FigmaImportResult = {
+  results: FigmaImported[];
 };

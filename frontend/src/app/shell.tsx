@@ -13,12 +13,14 @@ type NavItem = { key: string; label: string; to: string };
 const LLM_BANNER =
   "The AI model is not set up, so nothing can be written or imported yet. Set CONTENT0_LLM_BASE_URL, CONTENT0_LLM_API_KEY and CONTENT0_LLM_MODEL in .env and restart.";
 
-/** The five things people do every day; the rest sits under "More". */
-function navItems(brandId: string | null): { primary: NavItem[]; more: NavItem[] } {
+/** What people do every day; the rest sits under "More". "Create" (posts made by the agent) shows only when it is
+ * switched on (A233). */
+function navItems(brandId: string | null, create: boolean): { primary: NavItem[]; more: NavItem[] } {
   return {
     primary: [
-      { key: "create", label: "Create", to: "/create" },
       { key: "calendar", label: "Calendar", to: "/calendar" },
+      { key: "add", label: "Add posts", to: "/add" },
+      ...(create ? [{ key: "create", label: "Create", to: "/create" }] : []),
       { key: "review", label: "Review", to: "/review" },
       { key: "library", label: "Library", to: "/library" },
       { key: "brand", label: "Brand", to: brandId ? `/brands/${brandId}` : "/setup" },
@@ -141,7 +143,7 @@ export function Shell() {
   const { current } = useBrands();
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
-  const items = navItems(current?.id ?? null);
+  const items = navItems(current?.id ?? null, Boolean(session?.capabilities.create));
 
   useEffect(() => {
     setMenuOpen(false);
@@ -196,7 +198,7 @@ export function Shell() {
           ) : null}
         </header>
 
-        {session && !session.llm_configured ? (
+        {session && session.capabilities.create && !session.llm_configured ? (
           <p data-testid="llm-banner" role="status" className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:px-6">
             {LLM_BANNER}
           </p>
