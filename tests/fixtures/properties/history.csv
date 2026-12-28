@@ -1,0 +1,28 @@
+date,text,link,format
+2026-11-02,"Post 1: a short note about shipping smaller changes, part 1.",https://linkedin.example/posts/1,carousel
+2026-12-03,"Post 2: a short note about shipping smaller changes, part 2.",https://linkedin.example/posts/2,
+2026-10-04,"Post 3: a short note about shipping smaller changes, part 3.",https://linkedin.example/posts/3,video
+2026-11-05,"Post 4: a short note about shipping smaller changes, part 4.",https://linkedin.example/posts/4,image
+2026-12-06,"Post 5: a short note about shipping smaller changes, part 5.",https://linkedin.example/posts/5,carousel
+2026-10-07,"Post 6: a short note about shipping smaller changes, part 6.",https://linkedin.example/posts/6,
+2026-11-08,"Post 7: a note with a comma, and a ""quote"" inside.
+It runs over two lines.",https://linkedin.example/posts/7,video
+2026-12-09,"Post 8: a short note about shipping smaller changes, part 8.",https://linkedin.example/posts/8,image
+2026-10-10,"Post 9: a short note about shipping smaller changes, part 9.",https://linkedin.example/posts/9,carousel
+2026-11-11,"Post 10: a short note about shipping smaller changes, part 10.",https://linkedin.example/posts/10,
+2026-12-12,"Post 11: a short note about shipping smaller changes, part 11.",https://linkedin.example/posts/11,video
+2026-10-13,"Post 12: a short note about shipping smaller changes, part 12.",https://linkedin.example/posts/12,image
+12/31/2026,This row has a date in the wrong form.,,image
+2026-11-14,"Post 13: a short note about shipping smaller changes, part 13.",https://linkedin.example/posts/13,carousel
+2026-12-15,"Post 14: a short note about shipping smaller changes, part 14.",https://linkedin.example/posts/14,
+2026-10-16,"Post 15: a short note about shipping smaller changes, part 15.",https://linkedin.example/posts/15,video
+2026-11-17,"Post 16: a short note about shipping smaller changes, part 16.",https://linkedin.example/posts/16,image
+2026-12-18,"Post 17: a short note about shipping smaller changes, part 17.",https://linkedin.example/posts/17,carousel
+2026-10-19,"Post 18: a short note about shipping smaller changes, part 18.",https://linkedin.example/posts/18,
+2026-11-20,"Post 19: a short note about shipping smaller changes, part 19.",https://linkedin.example/posts/19,video
+2026-12-21,"Post 20: a short note about shipping smaller changes, part 20.",https://linkedin.example/posts/20,image
+2026-10-22,"Post 21: a short note about shipping smaller changes, part 21.",https://linkedin.example/posts/21,carousel
+2026-11-23,"Post 22: a short note about shipping smaller changes, part 22.",https://linkedin.example/posts/22,
+2026-12-24,"Post 23: a short note about shipping smaller changes, part 23.",https://linkedin.example/posts/23,video
+2026-10-25,"Post 24: a short note about shipping smaller changes, part 24.",https://linkedin.example/posts/24,image
+2026-11-26,"Post 25: a short note about shipping smaller changes, part 25.",https://linkedin.example/posts/25,carousel

@@ -1,0 +1,39 @@
+{
+  "kind": "image",
+  "topic": "How teams take an AI pilot to production: pick one workflow, measure the baseline, ship to a small group, review the numbers every week. The survey covered 420 enterprises.",
+  "series_label": "State of AI 2026",
+  "source": "State of AI 2026 survey",
+  "basis": "420 enterprises",
+  "spec": {
+    "series_label": "State of AI 2026",
+    "headline": "How a pilot reaches production",
+    "highlight": [
+      "reaches production"
+    ],
+    "visual": {
+      "type": "steps",
+      "steps": [
+        {
+          "title": "Pick one workflow",
+          "detail": null
+        },
+        {
+          "title": "Measure the baseline",
+          "detail": null
+        },
+        {
+          "title": "Ship to a small group",
+          "detail": null
+        },
+        {
+          "title": "Review the numbers every week",
+          "detail": null
+        }
+      ]
+    },
+    "footer": {
+      "source": "State of AI 2026 survey",
+      "basis": "420 enterprises"
+    }
+  }
+}

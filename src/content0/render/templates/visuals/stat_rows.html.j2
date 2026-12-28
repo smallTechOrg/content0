@@ -1,0 +1,5 @@
+{% from "macros.html.j2" import text %}
+<div class="v v-stat"><div class="rows" style="grid-template-rows:{% for row in v.rows %}{% if not loop.first %} auto{% endif %} minmax(min-content,var(--row-max)){% endfor %}">
+{% for row in v.rows %}{% if not loop.first %}<div class="rule" data-part="rule" data-item="{{ loop.index0 }}" data-kind="rule" data-shape="rule" data-color-role="line"></div>
+{% endif %}{{ text(row.value, "value") }}<div class="detail"><div class="dots" data-part="stat_dots" data-item="{{ row.item }}" data-kind="dot_row">{% for filled in row.dots %}<span class="dot {{ 'on' if filled else 'off' }}" data-shape="data_mark" data-color-role="{{ 'highlight' if filled else 'empty_mark' }}"></span>{% endfor %}</div>{% if row.caption %}{{ text(row.caption, "caption") }}{% endif %}</div>
+{% endfor %}</div></div>

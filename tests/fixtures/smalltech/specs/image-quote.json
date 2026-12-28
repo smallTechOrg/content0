@@ -1,0 +1,23 @@
+{
+  "kind": "image",
+  "topic": "An opinion from the field: the hard part of AI is not the model, it is the workflow around it. The survey covered 420 enterprises.",
+  "series_label": "State of AI 2026",
+  "source": "State of AI 2026 survey",
+  "basis": "420 enterprises",
+  "spec": {
+    "series_label": "State of AI 2026",
+    "headline": "Start with the workflow",
+    "highlight": [
+      "the workflow"
+    ],
+    "visual": {
+      "type": "quote",
+      "text": "The hard part of AI is not the model. It is the workflow around it.",
+      "attribution": "Field note"
+    },
+    "footer": {
+      "source": "State of AI 2026 survey",
+      "basis": "420 enterprises"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+{% from "macros.html.j2" import text, sizer %}
+<div class="v v-ranked"><div class="rgrid labels-{{ v.labels }} n-{{ 'few' if v.bars|length <= 3 else ('some' if v.bars|length <= 6 else 'many') }}" style="grid-template-rows:repeat({{ v.bars|length }},minmax(min-content,var(--row-max)))">
+{% for bar in v.bars %}<div class="ritem">{{ text(bar.label, "label") }}<div class="track"><div class="bar" data-part="bar" data-item="{{ bar.item }}" data-kind="bar" data-shape="data_mark" data-color-role="{{ bar.role }}" style="width:{{ bar.percent }}%;background:var(--c-{{ bar.role }})"></div>{{ text(bar.value, "value") }}</div>{{ sizer(bar.value) }}</div>
+{% endfor %}</div></div>

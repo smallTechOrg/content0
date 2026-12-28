@@ -1,0 +1,1 @@
+"""Tenant-namespaced file storage."""

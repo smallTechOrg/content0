@@ -1,0 +1,38 @@
+{
+  "kind": "image",
+  "topic": "Where engineering teams use AI in 2026: 62% for code review, 41% for testing and 19% for incident response. The survey covered 420 enterprises.",
+  "series_label": "State of AI 2026",
+  "source": "State of AI 2026 survey",
+  "basis": "420 enterprises",
+  "spec": {
+    "series_label": "State of AI 2026",
+    "headline": "Where engineering teams use AI today",
+    "highlight": [
+      "use AI today"
+    ],
+    "visual": {
+      "type": "stat_rows",
+      "rows": [
+        {
+          "value": "62%",
+          "percent": 62,
+          "caption": "use it for code review"
+        },
+        {
+          "value": "41%",
+          "percent": 41,
+          "caption": "use it for testing"
+        },
+        {
+          "value": "19%",
+          "percent": 19,
+          "caption": "use it for incident response"
+        }
+      ]
+    },
+    "footer": {
+      "source": "State of AI 2026 survey",
+      "basis": "420 enterprises"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{% macro text(t, cls="") -%}
+<div class="tx t-{{ t.style.role }} {{ cls }}{% if t.nowrap %} nowrap{% endif %}" data-part="{{ t.part }}"{% if t.item is not none %} data-item="{{ t.item }}"{% endif %} data-kind="{{ t.kind }}" data-layer="{{ t.layer }}" data-role="{{ t.style.role }}" data-fit-start="{{ t.start }}" data-fit-min="{{ t.min }}" data-max-lines="{{ t.lines }}" style="color:var(--c-{{ t.color }});font-size:{{ t.start }}px">
+{%- for seg in t.parts -%}
+{%- if seg.hl %}<span class="hl" style="color:var(--c-{{ seg.color }})">{{ seg.text }}</span>{% else %}{{ seg.text }}{% endif -%}
+{%- endfor -%}
+</div>
+{%- endmacro %}
+{% macro sizer(t) -%}
+<div class="tx t-{{ t.style.role }} nowrap sizer" aria-hidden="true" data-fit-start="{{ t.start }}" data-fit-min="{{ t.min }}" data-max-lines="1" style="font-size:{{ t.start }}px">{{ t.text }}</div>
+{%- endmacro %}
+{% macro region(r) -%}
+{% if r.part == "logo" -%}
+<img class="region logo a-{{ r.align }}" data-part="logo" data-kind="logo" data-layer="logo" data-file-id="{{ r.file_id }}" src="{{ r.url }}" alt="" width="{{ r.width }}" height="{{ r.height }}" style="width:{{ r.width }}px;height:{{ r.height }}px;margin:{{ r.clear_top }}px {{ r.clear_x }}px {{ r.clear_bottom }}px">
+{%- elif r.part == "wordmark" -%}
+{{ text(r.text, "region wordmark a-" ~ r.align) }}
+{%- elif r.part == "hero_visual" -%}
+<div class="region visual va-{{ r.align }}" data-layer="hero_visual" data-shape="hero_visual" data-color-role="" data-visual="{{ r.visual.type }}">{% set v = r.visual %}{% include "visuals/" ~ r.visual.type ~ ".html.j2" %}</div>
+{%- else -%}
+{{ text(r.text, "region " ~ r.part ~ " a-" ~ r.align) }}
+{%- endif %}
+{%- endmacro %}
