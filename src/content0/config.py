@@ -113,6 +113,7 @@ class Settings(BaseSettings):
     session_recheck_minutes: int = 10
     cookie_secure: bool = False
     internal_token: SecretStr | None = None
+    tick_service_account: str | None = None   # A238: Cloud Scheduler calls /internal/tick as this Google account
     cloud_tasks_queue: str | None = None
     agent_urls: str | None = None
 

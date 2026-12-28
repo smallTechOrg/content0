@@ -1,6 +1,6 @@
 name: deploy-production
 
-# Deploys content0 to Cloud Run production (https://content0.smalltech.in only; the run.app URL is off) on demand
+# Deploys content0 to Cloud Run production (https://content0-production-a23rjysfbq-uc.a.run.app, A238) on demand
 # from main, or when a version tag v* is pushed. CI runs first. The job runs in the GitHub Environment
 # "production": add required reviewers there to make every production deploy wait for an approval.
 

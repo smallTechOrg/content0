@@ -11,12 +11,7 @@
 # content0-<stage>-tick, the secrets and their access, and public access to the service. This script only rolls the
 # image and the settings and checks /health.
 # Migrations run when the new revision starts (`content0 serve`, CONTENT0_AUTO_MIGRATE=true). No secret value
-# passes through a deploy.
-#
-# Once per stage, after its first deploy, someone who may read the internal token (a project owner; GitHub's
-# deployer may not) starts the every-minute tick, which Terraform creates paused:
-#   STAGE=staging deploy/deploy.sh --tick
-# The token goes straight from Secret Manager into the scheduler job's header and is never printed.
+# passes through a deploy. The every-minute tick is Terraform's too: Cloud Scheduler signs in as content0-tasks (A238).
 set -euo pipefail
 
 : "${STAGE:?set STAGE=staging or STAGE=production}"
@@ -36,24 +31,20 @@ SA="content0-${STAGE}-run@${PROJECT}.iam.gserviceaccount.com"
 REPO="${REGION}-docker.pkg.dev/${PROJECT}/content0"
 QUEUE="projects/${PROJECT}/locations/${REGION}/queues/content0-${STAGE}-jobs"
 BUCKET="content0-${STAGE}-files"
-TICK="content0-${STAGE}-tick"
 VERSION="${VERSION:-$(git -C "$(dirname "$0")/.." rev-parse --short=7 HEAD)}"
 if [ "$STAGE" = production ]; then
-  PUBLIC_URL="${PUBLIC_URL:-https://content0.smalltech.in}"
-  URL_FLAG="--no-default-url"                                 # only https://content0.smalltech.in (domain mapping)
+  # A238: the run.app address until https://content0.smalltech.in exists (spec/roadmap.md, "The own address")
+  PUBLIC_URL="${PUBLIC_URL:-https://content0-production-a23rjysfbq-uc.a.run.app}"
 else
   PUBLIC_URL="${PUBLIC_URL:-https://content0-staging-a23rjysfbq-uc.a.run.app}"
-  URL_FLAG="--default-url"
 fi
 
 BUILD=0
 DRY=0
-START_TICK=0
 for arg in "$@"; do
   case "$arg" in
     --build) BUILD=1 ;;
     --dry-run) DRY=1 ;;
-    --tick) START_TICK=1 ;;
     -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
@@ -64,22 +55,6 @@ run() {  # print the command, run it unless --dry-run
   if [ "$DRY" -eq 0 ]; then "$@"; fi
 }
 gc() { run gcloud --project "$PROJECT" --quiet "$@"; }
-
-if [ "$START_TICK" -eq 1 ]; then
-  echo "==> scheduler ${TICK}: POST ${PUBLIC_URL}/internal/tick every minute with the internal token"
-  if [ "$DRY" -eq 1 ]; then
-    echo "\$ gcloud scheduler jobs update http ${TICK} --location ${REGION} --uri ${PUBLIC_URL}/internal/tick --update-headers \"Authorization=Bearer \$(gcloud secrets versions access latest --secret content0-${STAGE}-internal-token)\""
-  else
-    # Read first: a failed read must stop here, not leave the job with an empty bearer.
-    token="$(gcloud --project "$PROJECT" secrets versions access latest --secret "content0-${STAGE}-internal-token")"
-    [ -n "$token" ] || { echo "content0-${STAGE}-internal-token is empty" >&2; exit 1; }
-    gcloud --project "$PROJECT" --quiet scheduler jobs update http "$TICK" --location "$REGION" \
-      --uri "${PUBLIC_URL}/internal/tick" --http-method POST --update-headers "Authorization=Bearer ${token}" >/dev/null
-    unset token
-  fi
-  gc scheduler jobs resume "$TICK" --location "$REGION"
-  exit 0
-fi
 
 if [ "$BUILD" -eq 1 ]; then
   IMAGE="${REPO}/app:${VERSION}-manual-$(date +%m%d%H%M)"
@@ -95,6 +70,7 @@ ENV_VARS+="|CONTENT0_PUBLIC_URL=${PUBLIC_URL}|CONTENT0_VERSION=${VERSION}|CONTEN
 ENV_VARS+="|CONTENT0_COOKIE_SECURE=true|CONTENT0_BROWSER_CHANNEL=chromium|CONTENT0_LOG_FORMAT=json"
 ENV_VARS+="|CONTENT0_AUTO_MIGRATE=true|CONTENT0_DB_POOL_SIZE=3|CONTENT0_DB_MAX_OVERFLOW=2"
 ENV_VARS+="|CONTENT0_JOB_MODE=cloud_tasks|CONTENT0_CLOUD_TASKS_QUEUE=${QUEUE}"
+ENV_VARS+="|CONTENT0_TICK_SERVICE_ACCOUNT=content0-tasks@${PROJECT}.iam.gserviceaccount.com"
 ENV_VARS+="|CONTENT0_FILES_BACKEND=gcs|CONTENT0_FILES_BUCKET=${BUCKET}"
 ENV_VARS+="|CONTENT0_ZER0_ISSUER=${ZER0_ISSUER}|CONTENT0_ZER0_CLIENT_ID=content0|CONTENT0_ZER0_TENANTS=${ZER0_TENANTS}"
 ENV_VARS+="|CONTENT0_LLM_BASE_URL=${LLM_BASE_URL}|CONTENT0_LLM_MODEL=${LLM_MODEL}|CONTENT0_LLM_MODEL_FAST=${LLM_MODEL_FAST}"
@@ -123,7 +99,7 @@ optional_secret CONTENT0_ZERNIO_API_KEY "content0-${STAGE}-zernio-api-key" "past
 echo "==> deploy ${SERVICE} (${IMAGE}, version ${VERSION})"
 # Public access is Terraform's (no --allow-unauthenticated here). One request runs one job: a 60-minute
 # request timeout covers the 30-minute task deadline; Chromium and ffmpeg want 2 CPUs and 4 GiB.
-gc run deploy "$SERVICE" --region "$REGION" --image "$IMAGE" --service-account "$SA" "$URL_FLAG" \
+gc run deploy "$SERVICE" --region "$REGION" --image "$IMAGE" --service-account "$SA" --default-url \
   --port 8080 --cpu 2 --memory 4Gi --concurrency 8 --timeout 3600 --cpu-boost \
   --min-instances 0 --max-instances "$MAX_INSTANCES" \
   --network default --subnet default --vpc-egress private-ranges-only \

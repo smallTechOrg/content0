@@ -382,10 +382,11 @@ built app served by the API process.
 ## Deploy
 
 content0 runs as one Cloud Run service per stage in `ai-agent-boilerplate0` (us-central1): `content0-staging`
-(https://content0-staging-a23rjysfbq-uc.a.run.app) and `content0-production` (only https://content0.smalltech.in).
+(https://content0-staging-a23rjysfbq-uc.a.run.app, not in use yet) and `content0-production`
+(https://content0-production-a23rjysfbq-uc.a.run.app until `content0.smalltech.in` exists).
 The cloud resources (runtime service account, database and user on `ai-agent-db`, bucket, Cloud Tasks queue,
 scheduler tick, secrets, public access) are Terraform in smallTechOrg/infra; this repo only builds and rolls the
-image. The first go-live steps are in `spec/roadmap.md` › Phase 3 › "Go live on staging".
+image. The go-live steps are in `spec/roadmap.md` › "Go live: production first".
 
 - **Image** (`Dockerfile`): the web app built with Node 22, Python 3.12 with the locked dependencies, Playwright's
   Chromium with its system libraries, ffmpeg, the bundled fonts, a non-root user; `content0 serve` on `$PORT`.
@@ -400,15 +401,16 @@ image. The first go-live steps are in `spec/roadmap.md` › Phase 3 › "Go live
   locally for ffmpeg and downloads); `CONTENT0_JOB_MODE=cloud_tasks` with `CONTENT0_CLOUD_TASKS_QUEUE` and
   `CONTENT0_INTERNAL_TOKEN`: each job is a Cloud Tasks HTTP task to `POST /internal/jobs/{id}/run`, and Cloud
   Scheduler calls `POST /internal/tick` every minute (stale runs, previews, the weekly batch, property reads,
-  learning). Both routes need `Authorization: Bearer <internal token>` and answer 404 when no token is set.
+  learning). Both routes need `Authorization: Bearer <internal token>` and answer 404 when no token is set; the tick
+  also takes Google's token of `CONTENT0_TICK_SERVICE_ACCOUNT`, which is how Cloud Scheduler signs in.
   `CONTENT0_ENV=production` refuses to start with SQLite, inline jobs, a non-https public URL or insecure cookies.
 - **CI** (`.github/workflows/ci.yml`): ruff; web app typecheck, lint and build; pytest on SQLite and again on
   Postgres 17 (`--require-postgres`); `alembic upgrade head`, `check` and `downgrade base` on Postgres; the image
   build and `selfcheck` inside it.
-- **Deploy**: `deploy-staging.yml` on every push to `main` (or Run workflow from any branch);
+- **Deploy**: `deploy-staging.yml` on Run workflow from any branch;
   `deploy-production.yml` on Run workflow from `main` or a `v*` tag. Both run CI, build and push
   `us-central1-docker.pkg.dev/ai-agent-boilerplate0/content0/app:<sha>-<run>`, then `deploy/deploy.sh`: settings
-  and secrets on the service, the tick's token header, and `/health` until it reports the deployed commit. By
+  and secrets on the service, and `/health` until it reports the deployed commit. By
   hand: `STAGE=staging deploy/deploy.sh --build` (or `--dry-run` to print the commands).
 - **Rollback**: `gcloud run services update-traffic content0-<stage> --region us-central1 --to-revisions
   <revision>=100`. The database is not rolled back with it.
