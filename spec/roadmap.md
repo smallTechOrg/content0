@@ -409,7 +409,7 @@ signs in to Google Cloud.
 
 1. **smallTechOrg/infra**, `product_content0.tf`: `content0_live_stages` names the stages whose database user and secrets
    get values. They are generated during the apply and written straight to Cloud SQL and Secret Manager; neither the
-   code nor Terraform's state holds them. Production answers at its run.app address.
+   code nor Terraform's state holds them. Production answered at its run.app address first.
 2. **This repo**: the variables `GCP_PROJECT`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOYER_SA`, then
    `gh workflow run deploy-production.yml --ref main`. It checks `/health` for the deployed commit.
 3. **smallTechOrg/zer0**, `agents.json`: the address and the sign-in redirect; then Zer0's Deploy workflow.
@@ -418,10 +418,10 @@ signs in to Google Cloud.
    in content0, Connections takes the Zernio key and Add posts the Figma token. Production starts empty: brands and
    posts made on a laptop stay there.
 
-**The own address** `content0.smalltech.in`, any time later, no data moves: a verified owner of smalltech.in creates the
-mapping (`gcloud beta run domain-mappings create --service content0-production --domain content0.smalltech.in --region
-us-central1 --project ai-agent-boilerplate0`), the CNAME `content0` -> `ghs.googlehosted.com.` goes in at GoDaddy, infra
-adopts the mapping, and `PUBLIC_URL` in `deploy/deploy.sh`, the tick's address in infra and Zer0's registry change to it.
+**The own address** `content0.smalltech.in` (2026-12-29): the mapping was created by a verified owner of smalltech.in
+(infra's CI may not) and adopted in infra; the CNAME `content0` -> `ghs.googlehosted.com.` is at GoDaddy. `PUBLIC_URL` in
+`deploy/deploy.sh`, the tick in infra and Zer0's registry use it. The run.app address still answers: Zernio's webhook is
+registered with the address content0 had when the key was saved.
 
 **Staging** is prepared but not in use: add `staging` to `content0_live_stages`, then run `deploy-staging.yml`.
 
