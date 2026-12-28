@@ -158,7 +158,7 @@ def figma_journey(run: Run, server: Server, page: Page, phone: Page, zernio: str
         expect(t("figma-connect-card")).to_have_count(0)
 
     def read_file() -> None:
-        t("figma-file-url").fill(FILE_URL)
+        t("figma-file-url").fill(FILE_URL.removeprefix("https://"))        # the way browsers copy it
         t("figma-file-add").click()
         expect(t("figma-frames")).to_be_visible(timeout=30_000)
         chosen = t("figma-page").locator("option:checked")

@@ -12,7 +12,7 @@ import type { BrandDetail, Proposal, Source } from "../../api/types";
 import { keys } from "../../app/query";
 import { setCurrentBrandId, useMaking, useSession } from "../../app/session";
 import type { ConnState } from "../../api/types";
-import { Badge, Button, ErrorNote, Field, TextArea, TextInput, useToast } from "../../ui";
+import { Badge, Button, ErrorNote, Field, fullLink, TextArea, TextInput, useToast } from "../../ui";
 import { brandApi, useSourceTitles } from "../brands/api";
 import { ExtractPanel } from "../brands/ExtractPanel";
 import { defaultProfile, words } from "../brands/model";
@@ -29,15 +29,15 @@ const SOURCE_CARDS: SourceCard[] = [
 ];
 
 function looksLikeFigma(text: string): boolean {
-  return /^https:\/\/([\w-]+\.)?figma\.com\/(file|design|board|proto)\/[A-Za-z0-9]+/i.test(text.trim());
+  return /^https:\/\/([\w-]+\.)?figma\.com\/(file|design|board|proto)\/[A-Za-z0-9]+/i.test(fullLink(text));
 }
 
 function looksLikeGoogle(text: string): boolean {
-  return /^https:\/\/(docs|drive)\.google\.com\//i.test(text.trim());
+  return /^https:\/\/(docs|drive)\.google\.com\//i.test(fullLink(text));
 }
 
 function looksLikeLink(text: string): boolean {
-  return /^https?:\/\/\S+\.\S+/i.test(text.trim());
+  return /^https?:\/\/\S+\.\S+/i.test(fullLink(text));
 }
 
 const starterQuery = { queryKey: ["design-system", "starter"], queryFn: brandApi.starter, staleTime: Infinity };
@@ -100,9 +100,9 @@ export function QuickStart() {
       const created = await brand();
       setPhase("Adding your source…");
       let source: Source;
-      if (tab === "figma") source = await brandApi.addSource(created.id, { kind: "figma", url: link.trim() });
-      else if (tab === "google") source = await brandApi.addSource(created.id, { kind: "google_doc", url: link.trim() });
-      else if (tab === "website") source = await brandApi.addSource(created.id, { kind: "website", url: url.trim() });
+      if (tab === "figma") source = await brandApi.addSource(created.id, { kind: "figma", url: fullLink(link) });
+      else if (tab === "google") source = await brandApi.addSource(created.id, { kind: "google_doc", url: fullLink(link) });
+      else if (tab === "website") source = await brandApi.addSource(created.id, { kind: "website", url: fullLink(url) });
       else if (tab === "upload" && file) source = await brandApi.uploadSource(created.id, file);
       else source = await brandApi.addSource(created.id, { kind: "paste", title: "About the brand", text });
       if (source.status === "failed" || source.status === "needs_connection") {

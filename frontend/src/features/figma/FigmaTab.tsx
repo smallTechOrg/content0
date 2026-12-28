@@ -7,7 +7,7 @@ import { Link } from "react-router";
 
 import { api } from "../../api/client";
 import type { BrandSummary, Deleted, FigmaFileAdd, FigmaFileRead, FigmaFileView, FigmaFrame } from "../../api/types";
-import { Badge, Button, ConfirmDialog, ErrorNote, Select, TextInput, useToast } from "../../ui";
+import { Badge, Button, ConfirmDialog, ErrorNote, fullLink, Select, TextInput, useToast } from "../../ui";
 import { formatWhen, Loading, StatusBadge } from "../posts/shared";
 import { figmaKeys, shownFrames, useFigmaPosts } from "./api";
 import { FigmaTokenForm } from "./ConnectFigma";
@@ -26,7 +26,7 @@ function FileForm({ brandId, first, onAdded, onCancel }: { brandId: string; firs
       onAdded(file);
     },
   });
-  const value = url.trim();
+  const value = fullLink(url);
   return (
     <form
       data-testid="figma-file-form"

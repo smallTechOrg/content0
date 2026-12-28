@@ -29,6 +29,7 @@ Person = Callable[..., TenantContext]
 @pytest.mark.parametrize(("link", "expected"), [
     (f"https://www.figma.com/design/{FILE_KEY}/Brand-Kit?node-id=12-34&t=abc", (FILE_KEY, "12:34")),
     (f"https://figma.com/file/{FILE_KEY}/Brand-Kit", (FILE_KEY, None)),
+    (f"www.figma.com/design/{FILE_KEY}/Brand-Kit?node-id=12-34", (FILE_KEY, "12:34")),      # as browsers show it
     (f"https://www.figma.com/board/{FILE_KEY}/Moodboard", (FILE_KEY, None)),
     (f"https://www.figma.com/proto/{FILE_KEY}/Flow?node-id=1-2", (FILE_KEY, "1:2")),
     (f"https://www.figma.com/design/{FILE_KEY}/branch/BrAnCh0123456789/Kit", ("BrAnCh0123456789", None)),
