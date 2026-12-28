@@ -57,6 +57,12 @@ def _account(session, prop: Property) -> ChannelAccount | None:  # noqa: ANN001
     return row if row is not None and row.external_account_id else None
 
 
+def _lock(session, property_id: str) -> Property:  # noqa: ANN001
+    """One read of a property is stored at a time: a person's read and the tick's may run at the same moment, and the
+    second must see what the first stored, or every post would be there twice."""
+    return session.get(Property, property_id, with_for_update=True)
+
+
 def readable(ctx: TenantContext, property_id: str) -> bool:
     with tenant_session(ctx) as session:
         prop = session.get(Property, property_id)
@@ -93,14 +99,15 @@ def read_from_service(ctx: TenantContext, property_id: str, *, now: dt.datetime 
         raise Conflict("service_error", exc.message) from exc
     page = _without_deleted(ctx, page)
     imported, updated = _store_items(ctx, property_id, page, now)
-    numbers = _store_publication_numbers(ctx, page, now)
+    numbers = _store_publication_numbers(ctx, property_id, page, now)
     scheduled = None
     try:                    # A230: what is scheduled on the page outside content0 (a failure keeps the last read)
         upcoming = _run(resolved.service.scheduled_posts(account_id))
     except ServiceError as exc:
         log.warning("scheduled_posts_read_failed", property_id=property_id, error=exc.message)
     else:
-        scheduled = _store_scheduled(ctx, brand_id, prop_kind, resolved.service.name, account_id, upcoming, now)
+        scheduled = _store_scheduled(ctx, property_id, brand_id, prop_kind, resolved.service.name, account_id, upcoming,
+                                     now)
     missing = _check_live(ctx, brand_id, prop_kind, resolved.service, account_id, page, now)
     log.info("property_read_from_service", property_id=property_id, imported=imported, updated=updated,
              numbers=numbers, scheduled=scheduled, missing=missing)
@@ -179,7 +186,7 @@ def _numbers(numbers: Numbers) -> dict[str, int]:
 def _store_items(ctx: TenantContext, property_id: str, page: list[PagePost], now: dt.datetime) -> tuple[int, int]:
     imported = updated = 0
     with tenant_session(ctx) as session:
-        prop = session.get(Property, property_id)
+        prop = _lock(session, property_id)
         existing = {_norm(item.url): item for item in session.scalars(
             select(PropertyItem).where(PropertyItem.property_id == prop.id))}
         own = {_norm(url) for url in session.scalars(select(Publication.url).where(
@@ -236,12 +243,13 @@ def _store_items(ctx: TenantContext, property_id: str, page: list[PagePost], now
     return imported, updated
 
 
-def _store_scheduled(ctx: TenantContext, brand_id: str, channel: str, service: str, account_id: str,  # noqa: PLR0913
-                     posts: list[ServicePost], now: dt.datetime) -> int:
+def _store_scheduled(ctx: TenantContext, property_id: str, brand_id: str, channel: str, service: str,  # noqa: PLR0913
+                     account_id: str, posts: list[ServicePost], now: dt.datetime) -> int:
     """A230: replace the brand's posts scheduled on this channel outside content0 with what the service lists now.
     A post content0 handed over (its id on a publication, or a content0 idempotency key as ``externalId``) is
     content0's own and is left out; so is anything already due."""
     with tenant_session(ctx) as session:
+        _lock(session, property_id)
         own_ids = set(session.scalars(select(Publication.service_post_id).where(
             Publication.service_post_id.is_not(None))))
         own_keys = set(session.scalars(select(Publication.idempotency_key)))
@@ -264,12 +272,14 @@ def _store_scheduled(ctx: TenantContext, brand_id: str, channel: str, service: s
     return len(keep)
 
 
-def _store_publication_numbers(ctx: TenantContext, page: list[PagePost], now: dt.datetime) -> int:
+def _store_publication_numbers(ctx: TenantContext, property_id: str, page: list[PagePost],
+                               now: dt.datetime) -> int:
     """Readings (origin ``source``) for content0's publications on this page, when the numbers changed."""
     by_url = {_norm(post.url): post for post in page}
     by_id = {post.service_post_id: post for post in page if post.service_post_id}
     stored = 0
     with tenant_session(ctx) as session:
+        _lock(session, property_id)
         rows = session.scalars(select(Publication).where(Publication.status == "published",
                                                          Publication.url.is_not(None))).all()
         for row in rows:

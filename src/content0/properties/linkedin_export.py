@@ -101,8 +101,15 @@ def _sheets(data: bytes, filename: str) -> list[list[list[Any]]]:
         text = data.decode("latin-1")
     if "," not in text and ";" not in text and "\t" not in text:
         raise ValidationFailed("Upload the LinkedIn export as XLS, XLSX or CSV.")
-    dialect = csv.Sniffer().sniff(text[:4000], delimiters=",;\t") if text.strip() else csv.excel
-    return [[row for row in csv.reader(io.StringIO(text), dialect)]]
+    # the separator is read off the lines, not guessed from the texts: posts hold commas and line breaks of their own
+    head = [line for line in text.splitlines() if line.strip()][:15]
+    separator = max(",;\t", key=lambda mark: max((line.count(mark) for line in head if _names_link(line, mark)),
+                                                 default=-1))
+    return [[row for row in csv.reader(io.StringIO(text), delimiter=separator)]]
+
+
+def _names_link(line: str, separator: str) -> bool:
+    return any(_field(cell.strip().strip('"')) == "link" for cell in line.split(separator))
 
 
 # Headers with extra words ("Click through rate (CTR)", "Impressions (organic)"): the first part found wins.
@@ -194,6 +201,9 @@ def parse(data: bytes, filename: str) -> ParsedExport:
         if found is None:
             continue
         start, mapped, ignored = found
+        if any(re.match(r"^https?://", name) for name in ignored):      # "Post URL | https://…": a report, not a list
+            raise ValidationFailed("This is LinkedIn's report of one post, not the list of the page's posts.",
+                                   hint=HELP)
         rows: list[ExportRow] = []
         errors: list[tuple[int, str]] = []
         seen: set[str] = set()

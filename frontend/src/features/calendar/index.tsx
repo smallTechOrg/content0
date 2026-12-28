@@ -16,6 +16,7 @@ import { linkButtonClass, Loading } from "../posts/shared";
 import { uploadPost } from "../upload/api";
 import { DueToday } from "../publish/DueToday";
 import { useUpcoming } from "../publish/posting";
+import { ConnectPage } from "./ConnectPage";
 import { calendarKeys, useCalendarSettings, useSlots, useThemes } from "./api";
 import { BacklogPanel } from "./BacklogPanel";
 import { BatchPanel } from "./BatchPanel";
@@ -92,6 +93,7 @@ function CalendarTab({ brandId, timezone, today, anchor, view, making, setParam 
   const planned = slots.data?.planned ?? [];
   const published = slots.data?.published ?? [];
   const scheduledExternal = slots.data?.scheduled_external ?? [];
+  const unsure = published.filter((entry) => entry.date_unconfirmed && !entry.missing).length;
   // scheduled publications (A229): the API counts whole UTC days, so ask one day wider on each side
   const upcomingQuery = useUpcoming(addDays(from, -1), addDays(to, 2));
   const upcoming = (upcomingQuery.data ?? []).filter((item) => item.brand_id === brandId);
@@ -154,6 +156,17 @@ function CalendarTab({ brandId, timezone, today, anchor, view, making, setParam 
           <div className="mt-3 grid gap-2">
             <p className="text-sm font-medium text-slate-800">Producing the slot again</p>
             <StepProgress steps={retry.job.steps} testId="slot-retry-progress" />
+          </div>
+        ) : null}
+
+        {unsure > 0 && editor ? (
+          <div data-testid="calendar-unsure" data-count={unsure} className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            <p className="min-w-0 flex-1 basis-64">
+              {unsure} {unsure === 1 ? "post" : "posts"} marked “Date?” may be on the wrong day. LinkedIn gives the real dates only in its own export file.
+            </p>
+            <Link to={`/properties?brand=${encodeURIComponent(brandId)}&export=1`} className={linkButtonClass()} data-testid="calendar-fix-dates">
+              Fix the dates
+            </Link>
           </div>
         ) : null}
 
@@ -293,6 +306,7 @@ export default function CalendarPage() {
     body = (
       <div className="grid min-w-0 gap-4">
         <TimeZonePrompt settings={settings.data} />
+        {tab === "calendar" && !making ? <ConnectPage brandId={brandId} /> : null}
         {tab === "calendar" ? <LineupStrip brandId={brandId} timeZone={timezone} /> : null}
         <Tabs tabs={tabs} active={tab} onChange={(key) => setParam("tab", key === "calendar" ? "" : key)} testIdPrefix="calendar-tab" label="Calendar sections" />
         {tab === "calendar" ? <CalendarTab brandId={brandId} making={making} timezone={timezone} today={today} anchor={anchor} view={view} setParam={setParam} /> : null}

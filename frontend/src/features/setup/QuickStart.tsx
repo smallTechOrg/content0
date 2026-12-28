@@ -10,9 +10,9 @@ import { Link, useNavigate } from "react-router";
 import { ApiError } from "../../api/client";
 import type { BrandDetail, Proposal, Source } from "../../api/types";
 import { keys } from "../../app/query";
-import { setCurrentBrandId, useSession } from "../../app/session";
+import { setCurrentBrandId, useMaking, useSession } from "../../app/session";
 import type { ConnState } from "../../api/types";
-import { Badge, Button, ErrorNote, Field, TextArea, TextInput, useToast } from "../../ui";
+import { Badge, Button, ErrorNote, Field, fullLink, TextArea, TextInput, useToast } from "../../ui";
 import { brandApi, useSourceTitles } from "../brands/api";
 import { ExtractPanel } from "../brands/ExtractPanel";
 import { defaultProfile, words } from "../brands/model";
@@ -29,21 +29,22 @@ const SOURCE_CARDS: SourceCard[] = [
 ];
 
 function looksLikeFigma(text: string): boolean {
-  return /^https:\/\/([\w-]+\.)?figma\.com\/(file|design|board|proto)\/[A-Za-z0-9]+/i.test(text.trim());
+  return /^https:\/\/([\w-]+\.)?figma\.com\/(file|design|board|proto)\/[A-Za-z0-9]+/i.test(fullLink(text));
 }
 
 function looksLikeGoogle(text: string): boolean {
-  return /^https:\/\/(docs|drive)\.google\.com\//i.test(text.trim());
+  return /^https:\/\/(docs|drive)\.google\.com\//i.test(fullLink(text));
 }
 
 function looksLikeLink(text: string): boolean {
-  return /^https?:\/\/\S+\.\S+/i.test(text.trim());
+  return /^https?:\/\/\S+\.\S+/i.test(fullLink(text));
 }
 
 const starterQuery = { queryKey: ["design-system", "starter"], queryFn: brandApi.starter, staleTime: Infinity };
 
 export function QuickStart() {
   const { can, session } = useSession();
+  const making = useMaking();
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
@@ -99,9 +100,9 @@ export function QuickStart() {
       const created = await brand();
       setPhase("Adding your source…");
       let source: Source;
-      if (tab === "figma") source = await brandApi.addSource(created.id, { kind: "figma", url: link.trim() });
-      else if (tab === "google") source = await brandApi.addSource(created.id, { kind: "google_doc", url: link.trim() });
-      else if (tab === "website") source = await brandApi.addSource(created.id, { kind: "website", url: url.trim() });
+      if (tab === "figma") source = await brandApi.addSource(created.id, { kind: "figma", url: fullLink(link) });
+      else if (tab === "google") source = await brandApi.addSource(created.id, { kind: "google_doc", url: fullLink(link) });
+      else if (tab === "website") source = await brandApi.addSource(created.id, { kind: "website", url: fullLink(url) });
       else if (tab === "upload" && file) source = await brandApi.uploadSource(created.id, file);
       else source = await brandApi.addSource(created.id, { kind: "paste", title: "About the brand", text });
       if (source.status === "failed" || source.status === "needs_connection") {
@@ -126,13 +127,41 @@ export function QuickStart() {
       client.setQueryData(keys.brand(saved.id), saved);
       void client.invalidateQueries({ queryKey: keys.brands });
       toast.show("Brand saved", "success");
-      navigate(`/brands/${saved.id}`);
+      navigate(making ? `/brands/${saved.id}` : "/calendar");
     },
     onSettled: () => setPhase(""),
   });
 
   const busy = build.isPending || defaults.isPending;
   const error = build.error ?? defaults.error;
+
+  // Voice, colours and fonts only matter to posts made here: while that is switched off, a name is enough (A239).
+  if (!making) {
+    return (
+      <div data-testid="quickstart" className="mx-auto min-w-0 max-w-xl space-y-5">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold text-slate-900">Whose posts are these?</h1>
+          <p className="mt-1 text-sm text-slate-600">Name the company or brand. Next you connect its LinkedIn page and see what went out and what goes out next.</p>
+        </div>
+        <form
+          className="min-w-0 space-y-4 rounded-lg border border-slate-200 bg-white p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (trimmed && admin && !busy) defaults.mutate();
+          }}
+        >
+          <Field label="Name" hint="You can change it later.">
+            {(id) => <TextInput id={id} data-testid="quickstart-name" value={name} maxLength={80} autoComplete="off" placeholder="Your company" disabled={busy} onChange={(event) => setName(event.target.value)} />}
+          </Field>
+          {error ? <ErrorNote error={error} testId="quickstart-error" /> : null}
+          {!admin ? <p className="text-sm text-slate-600">An admin of your organisation sets this up.</p> : null}
+          <Button type="submit" data-testid="quickstart-defaults" loading={defaults.isPending} disabled={!trimmed || !admin || busy}>
+            Continue
+          </Button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div data-testid="quickstart" className="mx-auto min-w-0 max-w-3xl space-y-5">

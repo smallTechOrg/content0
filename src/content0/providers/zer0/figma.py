@@ -71,7 +71,8 @@ _CASES = {"UPPER": ("upper case", "upper"), "TITLE": ("title case", "title"), "L
 
 def figma_link(link: str) -> tuple[str, str | None]:
     """The file key (a branch key when the link names a branch) and the node id ("1:2") of a Figma link."""
-    parts = urlsplit((link or "").strip())
+    text = (link or "").strip()
+    parts = urlsplit(text if "://" in text else f"https://{text}")     # browsers hide it, so it is often missing
     host = (parts.hostname or "").lower()
     segments = [segment for segment in parts.path.split("/") if segment]
     if host in ("figma.com", "www.figma.com") and len(segments) >= 2 and segments[0] in _KINDS \

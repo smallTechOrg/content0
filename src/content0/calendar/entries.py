@@ -86,7 +86,8 @@ def calendar_entries(ctx: TenantContext, brand_id: str, start: dt.date, end: dt.
                 id=item.id, channel=kind, published_at=item.published_at, local_date=day,  # type: ignore[arg-type]
                 local_time=time, text=(item.text or item.title)[:MAX_TEXT], url=item.url,
                 numbers=_ints(item.metrics), property_id=item.property_id, item_id=item.id,
-                date_unconfirmed=not item.live_url and created_time(item.url) is not None))
+                date_unconfirmed=(not item.live_url and created_time(item.url) is not None
+                                  and (item.metrics or {}).get("dated_by") != "hand")))
         scheduled = [
             ExternalScheduled(id=row.id, channel=row.channel, service=row.service,  # type: ignore[arg-type]
                               scheduled_for=row.scheduled_for, local_date=local_parts(zone, row.scheduled_for)[0],

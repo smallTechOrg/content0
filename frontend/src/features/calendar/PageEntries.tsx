@@ -1,13 +1,17 @@
 // A230: what is already on the brand's pages, on the Calendar. "Published" chips (read from Zernio, or content0's
 // own publication with its numbers) and "Scheduled in Zernio" chips (made outside content0, read-only), each
 // opening a small detail.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link } from "react-router";
 
-import type { Channel, ExternalScheduled, PublishedEntry } from "../../api/types";
+import { api } from "../../api/client";
+import type { Channel, ExternalScheduled, ItemDate, PropertyItem, PublishedEntry } from "../../api/types";
 import { useMaking, useSession } from "../../app/session";
-import { Dialog } from "../../ui";
+import { Button, Dialog, ErrorNote, Field, TextInput, useToast } from "../../ui";
 import { channelName, linkButtonClass } from "../posts/shared";
 import { safeHref } from "../properties/parts";
+import { toLocalInput } from "../publish/api";
 import { instantLabel } from "./model";
 
 const GLYPH: Record<Channel, { text: string; className: string }> = {
@@ -117,6 +121,42 @@ export function ExternalScheduledChip({ entry, compact, onOpen }: { entry: Exter
   );
 }
 
+/** The day a post really went out, by hand, while LinkedIn's own date is not known (A239). */
+function SetDate({ propertyId, itemId, current, onDone }: { propertyId: string; itemId: string; current: string; onDone: () => void }) {
+  const toast = useToast();
+  const client = useQueryClient();
+  const [at, setAt] = useState(() => toLocalInput(new Date(current)));
+  const date = new Date(at);
+  const valid = at !== "" && !Number.isNaN(date.getTime());
+  const future = valid && date.getTime() > Date.now();
+  const save = useMutation({
+    mutationFn: () => api.patch<PropertyItem>(`/properties/${encodeURIComponent(propertyId)}/items/${encodeURIComponent(itemId)}`, { published_at: date.toISOString() } satisfies ItemDate),
+    onSuccess: () => {
+      toast.show("Date set", "success");
+      void client.invalidateQueries({ queryKey: ["calendar"] });
+      void client.invalidateQueries({ queryKey: ["properties"] });
+      onDone();
+    },
+  });
+  return (
+    <form
+      className="grid min-w-0 gap-2 rounded-md border border-slate-200 p-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid && !future) save.mutate();
+      }}
+    >
+      <Field label="When it really went out (your local time)" error={future ? "It is already out, so this cannot be in the future." : undefined}>
+        {(id) => <TextInput id={id} type="datetime-local" data-testid="published-date" value={at} onChange={(event) => setAt(event.target.value)} className="sm:max-w-xs" />}
+      </Field>
+      {save.error ? <ErrorNote error={save.error} testId="published-date-error" /> : null}
+      <Button type="submit" size="sm" className="justify-self-start" data-testid="published-date-save" loading={save.isPending} disabled={!valid || future}>
+        Set the date
+      </Button>
+    </form>
+  );
+}
+
 /** Full text, every number, "Open on LinkedIn", and "Make a new post from this" (Properties › Repurpose). */
 export function PublishedDialog({ entry, brandId, timeZone, onClose }: { entry: PublishedEntry; brandId: string; timeZone: string; onClose: () => void }) {
   const { can } = useSession();
@@ -161,6 +201,9 @@ export function PublishedDialog({ entry, brandId, timeZone, onClose }: { entry: 
             This is the day the post was created on LinkedIn. If it was scheduled there, it went live later. Importing your LinkedIn page export on
             Properties sets the right date.
           </p>
+        ) : null}
+        {entry.date_unconfirmed && entry.property_id && entry.item_id && can("editor") ? (
+          <SetDate key={entry.id} propertyId={entry.property_id} itemId={entry.item_id} current={entry.published_at} onDone={onClose} />
         ) : null}
         {entry.missing ? (
           <p className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-950" data-testid="published-missing">

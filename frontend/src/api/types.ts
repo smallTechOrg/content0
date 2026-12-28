@@ -1660,6 +1660,11 @@ export type PropertyItemDetail = PropertyItem & {
   text: string;
 };
 
+/** A239: the day a post really went out, set by a person. */
+export type ItemDate = {
+  published_at: string;
+};
+
 export type HistoryImport = {
   format: "paste" | "csv";
   text: string;

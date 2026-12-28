@@ -1,12 +1,13 @@
 // Sources of a brand: add by paste, upload, link, Google Doc or Figma; the list with refresh and delete.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { Link } from "react-router";
 
 import { describeError } from "../../api/client";
 import type { Page, Source, SourceCreate, SourceKind, SourceStatus } from "../../api/types";
 import { keys } from "../../app/query";
-import { useSession } from "../../app/session";
-import { Badge, Button, ConfirmDialog, EmptyState, ErrorNote, Field, Spinner, Tabs, TextArea, TextInput, useToast } from "../../ui";
+import { useMaking, useSession } from "../../app/session";
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorNote, Field, fullLink, Spinner, Tabs, TextArea, TextInput, useToast } from "../../ui";
 import type { BadgeTone, TabItem } from "../../ui";
 import { brandApi, useSources } from "./api";
 import { formatBytes } from "./model";
@@ -25,7 +26,7 @@ const STATUS_TONES: Record<SourceStatus, BadgeTone> = { pending: "info", ready: 
 const ALTERNATIVE = "Download it as PDF and upload it, or paste the text.";
 
 function looksLikeLink(text: string): boolean {
-  return /^https?:\/\/\S+\.\S+/i.test(text.trim());
+  return /^https?:\/\/\S+\.\S+/i.test(fullLink(text));
 }
 
 export function usableSources(sources: Source[] | undefined): number {
@@ -40,6 +41,7 @@ function AddSource({ brandId }: { brandId: string }) {
   const [scope, setScope] = useState<"url" | "website">("url");
   const [gdoc, setGdoc] = useState("");
   const [figma, setFigma] = useState("");
+  const making = useMaking();
   const fileInput = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const client = useQueryClient();
@@ -126,8 +128,8 @@ function AddSource({ brandId }: { brandId: string }) {
         ) : null}
         {tab === "link" ? (
           <>
-            <Field label="Link" error={url && !looksLikeLink(url) ? "Write the full address, starting with https://" : undefined}>
-              {(id) => <TextInput id={id} type="url" inputMode="url" data-testid="source-url-input" value={url} placeholder="https://example.com/about" onChange={(event) => setUrl(event.target.value)} />}
+            <Field label="Link" error={url && !looksLikeLink(url) ? "Write the address of a page, for example example.com/about" : undefined}>
+              {(id) => <TextInput id={id} type="text" inputMode="url" data-testid="source-url-input" value={url} placeholder="https://example.com/about" onChange={(event) => setUrl(event.target.value)} />}
             </Field>
             <fieldset className="min-w-0">
               <legend className="mb-1 text-sm font-medium text-slate-800">What to read</legend>
@@ -141,7 +143,7 @@ function AddSource({ brandId }: { brandId: string }) {
               </div>
               <p className="mt-1 text-xs text-slate-500">{scope === "website" ? "The start page and up to 8 more pages of the same site." : "Only this page."} Links are read when you run the extraction.</p>
             </fieldset>
-            <Button data-testid="source-url-add" loading={create.isPending} disabled={!looksLikeLink(url)} onClick={() => create.mutate({ kind: scope, url: url.trim() }, { onSuccess: () => setUrl("") })}>
+            <Button data-testid="source-url-add" loading={create.isPending} disabled={!looksLikeLink(url)} onClick={() => create.mutate({ kind: scope, url: fullLink(url) }, { onSuccess: () => setUrl("") })}>
               Add link
             </Button>
           </>
@@ -149,19 +151,28 @@ function AddSource({ brandId }: { brandId: string }) {
         {tab === "gdoc" ? (
           <>
             <Field label="Google Doc link" hint="Reading a Google Doc needs a Zer0 connection. Without one the link is kept and you are shown what to do instead.">
-              {(id) => <TextInput id={id} type="url" inputMode="url" data-testid="source-gdoc-input" value={gdoc} placeholder="https://docs.google.com/document/d/…" onChange={(event) => setGdoc(event.target.value)} />}
+              {(id) => <TextInput id={id} type="text" inputMode="url" data-testid="source-gdoc-input" value={gdoc} placeholder="https://docs.google.com/document/d/…" onChange={(event) => setGdoc(event.target.value)} />}
             </Field>
-            <Button data-testid="source-gdoc-add" loading={create.isPending} disabled={!looksLikeLink(gdoc)} onClick={() => create.mutate({ kind: "google_doc", url: gdoc.trim() }, { onSuccess: () => setGdoc("") })}>
+            <Button data-testid="source-gdoc-add" loading={create.isPending} disabled={!looksLikeLink(gdoc)} onClick={() => create.mutate({ kind: "google_doc", url: fullLink(gdoc) }, { onSuccess: () => setGdoc("") })}>
               Add Google Doc
             </Button>
           </>
         ) : null}
         {tab === "figma" ? (
           <>
+            {making ? null : (
+              <p className="rounded-md border border-indigo-200 bg-indigo-50 p-2 text-sm text-slate-800" data-testid="source-figma-posts">
+                This reads colours, fonts and logos only, with the AI model.{" "}
+                <Link to="/add" className="font-medium text-indigo-700 hover:underline">
+                  To schedule finished posts from Figma, use Add posts
+                </Link>
+                .
+              </p>
+            )}
             <Field label="Figma link" hint="Reading a Figma file needs Figma connected once, under More › Connections. Without it the link is kept and you are shown what to do instead.">
-              {(id) => <TextInput id={id} type="url" inputMode="url" data-testid="source-figma-input" value={figma} placeholder="https://www.figma.com/design/…" onChange={(event) => setFigma(event.target.value)} />}
+              {(id) => <TextInput id={id} type="text" inputMode="url" data-testid="source-figma-input" value={figma} placeholder="https://www.figma.com/design/…" onChange={(event) => setFigma(event.target.value)} />}
             </Field>
-            <Button data-testid="source-figma-add" loading={create.isPending} disabled={!looksLikeLink(figma)} onClick={() => create.mutate({ kind: "figma", url: figma.trim() }, { onSuccess: () => setFigma("") })}>
+            <Button data-testid="source-figma-add" loading={create.isPending} disabled={!looksLikeLink(figma)} onClick={() => create.mutate({ kind: "figma", url: fullLink(figma) }, { onSuccess: () => setFigma("") })}>
               Add Figma file
             </Button>
           </>

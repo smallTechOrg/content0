@@ -231,8 +231,11 @@ def test_with_making_posts_switched_off_its_screens_are_not_offered() -> None:
             page.goto(off.base_url + "/library")
             page.get_by_test_id("nav-menu-button").click()
             menu = page.get_by_test_id("mobile-nav")
-            for key in ("calendar", "add", "review", "library", "brand"):
+            for key in ("calendar", "add", "connections"):
                 expect(menu.get_by_test_id(f"nav-{key}")).to_be_visible()
+            more = menu.get_by_test_id("nav-more-items")         # /library is in it, so it is open here
+            for key in ("review", "library", "performance", "properties", "brand"):
+                expect(more.get_by_test_id(f"nav-{key}")).to_be_visible()
             expect(menu.get_by_test_id("nav-create")).to_have_count(0)
             expect(page.get_by_test_id("library-new")).to_have_count(0)
             page.goto(off.base_url + "/create")

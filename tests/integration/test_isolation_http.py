@@ -676,6 +676,8 @@ def phase2_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
                                                                   json={"format": "paste", "text": "Planted"})],
         ("GET", "/api/properties/{property_id}/items"): [Probe(f"{PP}/items"), Probe(f"{PP}/items?q={SECRET}")],
         ("GET", "/api/properties/{property_id}/items/{item_id}"): [Probe(IT)],
+        ("PATCH", "/api/properties/{property_id}/items/{item_id}"): [
+            Probe(IT, json={"published_at": "2026-12-01T10:00:00Z"})],
         ("DELETE", "/api/properties/{property_id}/items/{item_id}"): [Probe(IT)],
         ("POST", "/api/properties/{property_id}/items/{item_id}/repurpose"): [Probe(f"{IT}/repurpose", json={})],
         ("GET", "/api/properties/{property_id}/items/{item_id}/candidates"): [Probe(f"{IT}/candidates")],

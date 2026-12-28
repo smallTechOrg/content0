@@ -2,6 +2,7 @@
 // the last good read). "Read now" (editor) shows the live progress of the read; delete (admin) asks in place.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 
 import type { JobView, Property } from "../../api/types";
 import { useSession } from "../../app/session";
@@ -153,7 +154,8 @@ export function PropertyList({ brandId, selectedId, onSelect }: Props) {
   const { can } = useSession();
   const query = useProperties(brandId);
   const [adding, setAdding] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [params] = useSearchParams();
+  const [exporting, setExporting] = useState(params.get("export") === "1"); // "Fix the dates" on the Calendar opens it
   const properties = query.data?.items ?? [];
 
   return (
@@ -175,7 +177,7 @@ export function PropertyList({ brandId, selectedId, onSelect }: Props) {
           ) : null}
         </div>
       </div>
-      {exporting && can("editor") ? (
+      {exporting && can("editor") && !query.isPending ? (
         <LinkedInExportPanel brandId={brandId} properties={properties} onImported={onSelect} onClose={() => setExporting(false)} />
       ) : null}
       {adding ? (

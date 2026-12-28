@@ -82,6 +82,12 @@ class PropertyItemDetail(PropertyItem):
     text: str
 
 
+class ItemDate(ApiModel):
+    """A239: the day a post really went out, set by a person because LinkedIn has not told it yet."""
+
+    published_at: UtcDateTime
+
+
 class HistoryImport(ApiModel):
     """Social post history (A68). ``paste``: posts separated by a line that holds only ``---``; a post whose
     first line is a date (``YYYY-MM-DD``) takes it as its date, and a line that is only a URL is its link.
