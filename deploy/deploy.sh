@@ -33,8 +33,7 @@ QUEUE="projects/${PROJECT}/locations/${REGION}/queues/content0-${STAGE}-jobs"
 BUCKET="content0-${STAGE}-files"
 VERSION="${VERSION:-$(git -C "$(dirname "$0")/.." rev-parse --short=7 HEAD)}"
 if [ "$STAGE" = production ]; then
-  # A238: the run.app address until https://content0.smalltech.in exists (spec/roadmap.md, "The own address")
-  PUBLIC_URL="${PUBLIC_URL:-https://content0-production-a23rjysfbq-uc.a.run.app}"
+  PUBLIC_URL="${PUBLIC_URL:-https://content0.smalltech.in}"
 else
   PUBLIC_URL="${PUBLIC_URL:-https://content0-staging-a23rjysfbq-uc.a.run.app}"
 fi

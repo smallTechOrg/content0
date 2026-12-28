@@ -383,7 +383,7 @@ built app served by the API process.
 
 content0 runs as one Cloud Run service per stage in `ai-agent-boilerplate0` (us-central1): `content0-staging`
 (https://content0-staging-a23rjysfbq-uc.a.run.app, not in use yet) and `content0-production`
-(https://content0-production-a23rjysfbq-uc.a.run.app until `content0.smalltech.in` exists).
+(https://content0.smalltech.in).
 The cloud resources (runtime service account, database and user on `ai-agent-db`, bucket, Cloud Tasks queue,
 scheduler tick, secrets, public access) are Terraform in smallTechOrg/infra; this repo only builds and rolls the
 image. The go-live steps are in `spec/roadmap.md` › "Go live: production first".
