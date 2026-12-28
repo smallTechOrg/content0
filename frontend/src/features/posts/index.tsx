@@ -504,9 +504,24 @@ export default function PostPage() {
 
         {post.approval ? (
           <div className="min-w-0 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" data-testid="post-approval">
-            <p>
-              Approved by {post.approval.by || "an admin"} on {formatWhen(post.approval.at)}.
-            </p>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <p>
+                Approved by {post.approval.by || "an admin"} on {formatWhen(post.approval.at)}.
+              </p>
+              {post.status === "approved" || post.status === "scheduled" ? (
+                <a
+                  href="#pack"
+                  data-testid="post-go-publish"
+                  className="inline-flex min-h-9 items-center rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    document.getElementById("pack")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                >
+                  Publish or schedule ↓
+                </a>
+              ) : null}
+            </div>
             {post.approval.override_reason ? (
               <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">
                 <span className="font-semibold">Approved with a failed check. Reason given: </span>
