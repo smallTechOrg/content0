@@ -31,7 +31,9 @@ function PropertyRow({ property, selected, onSelect, onDeleted }: RowProps) {
   const readService = useMutation({
     mutationFn: () => propertyApi.readService(property.id),
     onSuccess: (result) => {
-      toast.show(`${property.name} read from Zernio: ${result.imported} new, ${result.updated} updated`, "success");
+      const later = result.scheduled ? `, ${result.scheduled} scheduled in Zernio` : "";
+      toast.show(`${property.name} read from Zernio: ${result.imported} new, ${result.updated} updated${later}. They are on the Calendar too.`, "success");
+      void client.invalidateQueries({ queryKey: ["calendar"] });
       void client.invalidateQueries({ queryKey: propertyKeys.list(property.brand_id) });
       void client.invalidateQueries({ queryKey: propertyKeys.itemsAll(property.id) });
       void client.invalidateQueries({ queryKey: propertyKeys.coverage(property.brand_id) });

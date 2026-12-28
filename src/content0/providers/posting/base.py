@@ -77,6 +77,7 @@ class ServicePost:
     error_code: str | None = None
     error_message: str | None = None
     account_id: str | None = None
+    text: str = ""                   # the post's text (``content``)
 
 
 @dataclass
@@ -128,5 +129,7 @@ class PostingService(Protocol):
     async def delete_post(self, post_id: str) -> None: ...
 
     async def page_posts(self, account_id: str, since: datetime) -> list[PagePost]: ...
+
+    async def scheduled_posts(self, account_id: str) -> list[ServicePost]: ...     # still to go out, any origin
 
     async def register_webhook(self, url: str, secret: str, events: list[str]) -> str: ...

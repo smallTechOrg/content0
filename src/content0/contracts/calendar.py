@@ -26,7 +26,8 @@ SuggestedFormat = Literal["image", "carousel", "video"]
 
 __all__ = [
     "CadenceRule", "CadenceRuleCreate", "CadenceRuleUpdate", "CalendarSettings", "CalendarSettingsUpdate",
-    "CalendarSlot", "Idea", "IdeaCreate", "IdeaDraft", "IdeaUpdate", "SlotCreate", "SlotList", "SlotUpdate",
+    "CalendarEntries", "CalendarSlot", "ExternalScheduled", "Idea", "IdeaCreate", "IdeaDraft", "IdeaUpdate",
+    "PublishedEntry", "SlotCreate", "SlotList", "SlotUpdate",
     "TenantSettings", "Theme", "ThemeCreate", "ThemeUpdate", "WeeklyRun",
 ]
 
@@ -153,6 +154,43 @@ class SlotList(ApiModel):
     items: list[CalendarSlot]
     total: int
     timezone: str                                       # the zone the local fields are in ("UTC" when unset)
+
+
+class PublishedEntry(ApiModel):
+    """A230: a post already on a page, on its day. Read from the posting service (``post_id`` null: made outside
+    content0, ``item_id`` is its property item), or content0's own publication (``post_id`` set)."""
+
+    id: str                                             # the property item id, or the publication id
+    channel: Channel
+    published_at: UtcDateTime
+    local_date: dt.date
+    local_time: str
+    text: str
+    numbers: dict[str, int]                             # impressions, reactions, comments, shares, clicks, ...
+    url: str | None = None
+    property_id: str | None = None
+    item_id: str | None = None
+    post_id: str | None = None
+    publication_id: str | None = None
+
+
+class ExternalScheduled(ApiModel):
+    """A230: a post scheduled in the posting service outside content0 (read-only here)."""
+
+    id: str
+    channel: Channel
+    service: str                                        # zernio
+    scheduled_for: UtcDateTime
+    local_date: dt.date
+    local_time: str
+    text: str
+
+
+class CalendarEntries(SlotList):
+    """``GET /api/calendar/entries``: the range's slots (as ``/calendar/slots``) plus what is on the pages."""
+
+    published: list[PublishedEntry]
+    scheduled_external: list[ExternalScheduled]
 
 
 class SlotCreate(ApiModel):

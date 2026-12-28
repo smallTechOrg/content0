@@ -12,12 +12,13 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from content0.api.envelope import ok, page
-from content0.calendar import cadence, slots, themes
+from content0.calendar import cadence, entries, slots, themes
 from content0.contracts.api import Deleted, Envelope, Page
 from content0.contracts.calendar import (
     CadenceRule,
     CadenceRuleCreate,
     CadenceRuleUpdate,
+    CalendarEntries,
     CalendarSettings,
     CalendarSettingsUpdate,
     CalendarSlot,
@@ -94,6 +95,13 @@ def delete_cadence_rule(rule_id: str, ctx: TenantContext = Depends(require_admin
 def list_slots(brand_id: str, from_: dt.date = Query(alias="from"), to: dt.date = Query(),
                ctx: TenantContext = Depends(require_viewer)) -> JSONResponse:
     return ok(slots.list_slots(ctx, brand_id, from_, to))
+
+
+@router.get("/calendar/entries", response_model=Envelope[CalendarEntries])
+def list_entries(brand_id: str, from_: dt.date = Query(alias="from"), to: dt.date = Query(),
+                 ctx: TenantContext = Depends(require_viewer)) -> JSONResponse:
+    """A230: the range's slots plus the posts already on the brand's pages and those scheduled outside content0."""
+    return ok(entries.calendar_entries(ctx, brand_id, from_, to))
 
 
 @router.post("/calendar/slots", status_code=201, response_model=Envelope[CalendarSlot])

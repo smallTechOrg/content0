@@ -2,8 +2,8 @@
 // "Repurpose" (editor) starts the split at once and shows its live progress, then the candidates to pick.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
-import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 
 import type { JobView, Property, PropertyItem, RepurposeRequest } from "../../api/types";
 import { useSession } from "../../app/session";
@@ -85,6 +85,13 @@ function ItemRow({ brandId, item }: { brandId: string; item: PropertyItem }) {
   const { can } = useSession();
   const client = useQueryClient();
   const toast = useToast();
+  // A230: arriving from the Calendar's "Make a new post from this" (?item=): this item is picked out and in view
+  const [params] = useSearchParams();
+  const picked = params.get("item") === item.id;
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (picked) row.current?.scrollIntoView?.({ block: "center" });
+  }, [picked]);
   const [open, setOpen] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const candidates = useCandidates(item.property_id, item.id, open);
@@ -111,7 +118,7 @@ function ItemRow({ brandId, item }: { brandId: string; item: PropertyItem }) {
   };
 
   return (
-    <li data-testid="item-row" data-item-id={item.id} className="grid min-w-0 gap-2 rounded-lg border border-slate-200 bg-white p-3">
+    <li ref={row} data-testid="item-row" data-item-id={item.id} data-picked={picked ? "true" : undefined} className={`grid min-w-0 gap-2 rounded-lg border bg-white p-3 ${picked ? "border-indigo-400 ring-2 ring-indigo-300" : "border-slate-200"}`}>
       <div className="grid min-w-0 gap-1">
         {href ? (
           <a href={href} target="_blank" rel="noopener noreferrer" className="min-w-0 break-words text-sm font-semibold text-indigo-700 hover:underline" data-testid="item-title">

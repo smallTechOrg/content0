@@ -19,6 +19,7 @@ from content0.contracts.properties import SOCIAL_KINDS
 from content0.db.models import (
     Brand,
     ChannelAccount,
+    ExternalPost,
     ItemMetric,
     MetricSnapshot,
     Property,
@@ -30,7 +31,7 @@ from content0.errors import Conflict, NotFound
 from content0.logging import get_logger
 from content0.properties import history
 from content0.properties.index import MAX_ITEM_CHARS, content_hash, replace_item_chunks, topics_of
-from content0.providers.posting.base import Numbers, PagePost, ServiceError
+from content0.providers.posting.base import Numbers, PagePost, ServiceError, ServicePost
 from content0.tenancy.context import TenantContext, require_role
 
 log = get_logger(__name__)
@@ -74,6 +75,7 @@ def read_from_service(ctx: TenantContext, property_id: str, *, now: dt.datetime 
             raise Conflict("conflict", f"No {channel_info(prop.kind).label} account is picked for this brand. Pick it "
                                        "on Connections first.")
         brand_id, account_id, account_name = prop.brand_id, account.external_account_id, account.account_name
+        prop_kind = prop.kind
     resolved = posting.resolve(ctx, brand_id)
     if resolved is None:
         raise Conflict("publisher_not_connected", posting.NOT_CONNECTED)
@@ -86,10 +88,17 @@ def read_from_service(ctx: TenantContext, property_id: str, *, now: dt.datetime 
         raise Conflict("service_error", exc.message) from exc
     imported, updated = _store_items(ctx, property_id, page, now)
     numbers = _store_publication_numbers(ctx, page, now)
+    scheduled = None
+    try:                    # A230: what is scheduled on the page outside content0 (a failure keeps the last read)
+        upcoming = _run(resolved.service.scheduled_posts(account_id))
+    except ServiceError as exc:
+        log.warning("scheduled_posts_read_failed", property_id=property_id, error=exc.message)
+    else:
+        scheduled = _store_scheduled(ctx, brand_id, prop_kind, resolved.service.name, account_id, upcoming, now)
     log.info("property_read_from_service", property_id=property_id, imported=imported, updated=updated,
-             numbers=numbers)
+             numbers=numbers, scheduled=scheduled)
     return ServiceReadResult(property_id=property_id, imported=imported, updated=updated, numbers=numbers,
-                             account_name=account_name)
+                             account_name=account_name, scheduled=scheduled or 0)
 
 
 def _numbers(numbers: Numbers) -> dict[str, int]:
@@ -145,6 +154,34 @@ def _store_items(ctx: TenantContext, property_id: str, page: list[PagePost], now
         prop.last_read_at = prop.last_good_read_at = now
         prop.status, prop.error = "ready", None
     return imported, updated
+
+
+def _store_scheduled(ctx: TenantContext, brand_id: str, channel: str, service: str, account_id: str,  # noqa: PLR0913
+                     posts: list[ServicePost], now: dt.datetime) -> int:
+    """A230: replace the brand's posts scheduled on this channel outside content0 with what the service lists now.
+    A post content0 handed over (its id on a publication, or a content0 idempotency key as ``externalId``) is
+    content0's own and is left out; so is anything already due."""
+    with tenant_session(ctx) as session:
+        own_ids = set(session.scalars(select(Publication.service_post_id).where(
+            Publication.service_post_id.is_not(None))))
+        own_keys = set(session.scalars(select(Publication.idempotency_key)))
+        keep = {post.id: post for post in posts
+                if post.id not in own_ids and post.scheduled_for is not None and ensure_utc(post.scheduled_for) > now
+                and not (post.key and (post.key in own_keys or post.key.split(":")[0] in own_keys
+                                       or post.key.startswith("pub_")))}
+        rows = {row.service_post_id: row for row in session.scalars(select(ExternalPost).where(
+            ExternalPost.brand_id == brand_id, ExternalPost.channel == channel, ExternalPost.service == service))}
+        for post_id, row in rows.items():
+            if post_id not in keep:
+                session.delete(row)
+        for post_id, post in keep.items():
+            row = rows.get(post_id)
+            if row is None:
+                row = ExternalPost(brand_id=brand_id, channel=channel, service=service, service_post_id=post_id)
+                session.add(row)
+            row.account_id, row.text = account_id, post.text.strip()[:MAX_ITEM_CHARS]
+            row.scheduled_for, row.read_at = ensure_utc(post.scheduled_for), now  # type: ignore[arg-type]
+    return len(keep)
 
 
 def _store_publication_numbers(ctx: TenantContext, page: list[PagePost], now: dt.datetime) -> int:

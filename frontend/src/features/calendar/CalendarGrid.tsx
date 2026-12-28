@@ -4,9 +4,10 @@ import type { DragEvent } from "react";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import type { CalendarSlot, Theme, UpcomingItem } from "../../api/types";
+import type { CalendarSlot, ExternalScheduled, PublishedEntry, Theme, UpcomingItem } from "../../api/types";
 import { channelName } from "../posts/shared";
 import { cellClass, dayLabel, IDEA_DRAG_TYPE, shownLabel, shownStatus, WEEKDAYS } from "./model";
+import { ExternalScheduledChip, formatNumbers, PublishedChip } from "./PageEntries";
 
 export type CalendarView = "month" | "week";
 
@@ -23,13 +24,16 @@ type CellProps = {
   onDropFiles: (slot: CalendarSlot, files: File[]) => void;
   /** The slot whose dropped files are being uploaded now. */
   uploadingId: string | null;
+  /** A230: the slot's post is on the page: its numbers. */
+  numbers?: Record<string, number>;
 };
 
 function hasFiles(event: DragEvent<HTMLElement>): boolean {
   return Array.from(event.dataTransfer.types).includes("Files");
 }
 
-function SlotCell({ slot, compact, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId }: CellProps) {
+function SlotCell({ slot, compact, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId, numbers }: CellProps) {
+  const shownNumbers = formatNumbers(numbers, ["impressions", "reactions"]);
   const [over, setOver] = useState(false);
   const [fileOver, setFileOver] = useState(false);
   const status = shownStatus(slot);
@@ -103,6 +107,7 @@ function SlotCell({ slot, compact, droppable, onOpen, onDropIdea, fileDroppable,
           </span>
           <span className="mt-0.5 line-clamp-3 block break-words text-slate-700">{slot.topic ?? (slot.status === "open" ? "No topic yet" : "")}</span>
           {slot.error ? <span className="mt-0.5 block truncate text-rose-700">{slot.error.message}</span> : null}
+          {shownNumbers ? <span className="mt-0.5 block truncate text-[11px] font-medium text-emerald-800" data-testid="slot-cell-numbers">{shownNumbers}</span> : null}
         </span>
       )}
     </button>
@@ -190,9 +195,30 @@ type GridProps = {
   /** Scheduled publications of the range and the calendar's time zone (A229). */
   upcoming?: UpcomingItem[];
   timeZone?: string;
+  /** A230: posts already on the pages, and posts scheduled in Zernio outside content0. */
+  published?: PublishedEntry[];
+  scheduledExternal?: ExternalScheduled[];
+  onOpenPublished?: (entry: PublishedEntry) => void;
+  onOpenExternal?: (entry: ExternalScheduled) => void;
 };
 
-export function CalendarGrid({ view, days, month, today, slots, themes, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId, upcoming = [], timeZone = "UTC" }: GridProps) {
+function groupByDay<T extends { local_date: string }>(list: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const entry of list) {
+    const day = map.get(entry.local_date) ?? [];
+    day.push(entry);
+    map.set(entry.local_date, day);
+  }
+  return map;
+}
+
+export function CalendarGrid({ view, days, month, today, slots, themes, droppable, onOpen, onDropIdea, fileDroppable, onDropFiles, uploadingId, upcoming = [], timeZone = "UTC", published = [], scheduledExternal = [], onOpenPublished = () => {}, onOpenExternal = () => {} }: GridProps) {
+  // content0's own published post whose slot is shown: its numbers go on the slot, no second chip (A230)
+  const slotPosts = new Set(slots.map((slot) => slot.post_id).filter(Boolean));
+  const numbersByPost = new Map<string, Record<string, number>>();
+  for (const entry of published) if (entry.post_id && slotPosts.has(entry.post_id)) numbersByPost.set(entry.post_id, entry.numbers);
+  const publishedByDay = groupByDay(published.filter((entry) => !(entry.post_id && slotPosts.has(entry.post_id))));
+  const externalByDay = groupByDay(scheduledExternal);
   const upcomingByDay = new Map<string, UpcomingItem[]>();
   for (const item of upcoming) {
     const { date } = zonedParts(item.scheduled_at, timeZone);
@@ -232,12 +258,18 @@ export function CalendarGrid({ view, days, month, today, slots, themes, droppabl
                   </p>
                 ) : null}
                 <div className="mt-1.5 grid min-w-0 gap-1">
-                  {list.length === 0 && !upcomingByDay.has(day) ? <p className="text-xs text-slate-400">No slot</p> : null}
+                  {list.length === 0 && !upcomingByDay.has(day) && !publishedByDay.has(day) && !externalByDay.has(day) ? <p className="text-xs text-slate-400">No slot</p> : null}
+                  {(publishedByDay.get(day) ?? []).map((entry) => (
+                    <PublishedChip key={entry.id} entry={entry} compact={false} onOpen={onOpenPublished} />
+                  ))}
                   {list.map((slot) => (
-                    <SlotCell key={slot.id} slot={slot} compact={false} droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} />
+                    <SlotCell key={slot.id} slot={slot} compact={false} droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} numbers={slot.post_id ? numbersByPost.get(slot.post_id) : undefined} />
                   ))}
                   {(upcomingByDay.get(day) ?? []).map((item) => (
                     <UpcomingChip key={item.publication_id} item={item} timeZone={timeZone} compact={false} />
+                  ))}
+                  {(externalByDay.get(day) ?? []).map((entry) => (
+                    <ExternalScheduledChip key={entry.id} entry={entry} compact={false} onOpen={onOpenExternal} />
                   ))}
                 </div>
               </li>
@@ -275,11 +307,17 @@ export function CalendarGrid({ view, days, month, today, slots, themes, droppabl
                   >
                     <p className={`text-[11px] font-semibold ${day === today ? "text-indigo-700" : ""}`}>{Number(day.slice(8))}</p>
                     <div className="mt-0.5 grid min-w-0 gap-0.5">
+                      {(publishedByDay.get(day) ?? []).map((entry) => (
+                        <PublishedChip key={entry.id} entry={entry} compact onOpen={onOpenPublished} />
+                      ))}
                       {list.map((slot) => (
-                        <SlotCell key={slot.id} slot={slot} compact droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} />
+                        <SlotCell key={slot.id} slot={slot} compact droppable={droppable} onOpen={onOpen} onDropIdea={onDropIdea} fileDroppable={fileDroppable} onDropFiles={onDropFiles} uploadingId={uploadingId} numbers={slot.post_id ? numbersByPost.get(slot.post_id) : undefined} />
                       ))}
                       {(upcomingByDay.get(day) ?? []).map((item) => (
                         <UpcomingChip key={item.publication_id} item={item} timeZone={timeZone} compact />
+                      ))}
+                      {(externalByDay.get(day) ?? []).map((entry) => (
+                        <ExternalScheduledChip key={entry.id} entry={entry} compact onOpen={onOpenExternal} />
                       ))}
                     </div>
                   </div>

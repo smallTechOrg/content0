@@ -476,6 +476,7 @@ type SlotUpdate = { format?: "auto" | Format; pillar?: string; topic?: string; i
 | `PATCH /api/calendar/cadence/{rule_id}` | admin | `CadenceRuleUpdate` | `CadenceRule`; open future slots of the rule are re-made, slots with a topic or a post stay |
 | `DELETE /api/calendar/cadence/{rule_id}` | admin | | `{deleted: true}`; its open future slots are removed |
 | `GET /api/calendar/slots` | viewer | query `brand_id`, `from`, `to` (dates, both included, at most 62 days) | `SlotList` earliest first; reading materialises the cadence slots of the range (A65); 422 for a longer or reversed range |
+| `GET /api/calendar/entries` | viewer | query `brand_id`, `from`, `to` (as `/calendar/slots`) | A230 `CalendarEntries`: the `SlotList` of the range plus `published` (`PublishedEntry`: page posts read from the posting service with their numbers, and content0's own published publications, each once) and `scheduled_external` (`ExternalScheduled`: posts scheduled in Zernio outside content0); 404 for another tenant's brand |
 | `POST /api/calendar/slots` | admin | `SlotCreate` | 201 `CalendarSlot` (origin `manual`) |
 | `PATCH /api/calendar/slots/{slot_id}` | admin | `SlotUpdate` (drag a backlog idea onto a slot = `{idea_id}`; its text becomes the topic unless one is given) | `CalendarSlot`; 409 `conflict` once the slot has a post |
 | `DELETE /api/calendar/slots/{slot_id}` | admin | | `{deleted: true}` (a cadence slot becomes `removed`, A65); 409 `conflict` when it has a post |

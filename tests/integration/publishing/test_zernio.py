@@ -458,6 +458,65 @@ def test_the_tick_reads_social_properties_daily(fake, admin, deps, client_as) ->
     assert len(fake.calls("GET", "/api/v1/analytics")) == calls               # read at most once a day
 
 
+# --- the Calendar (A230) -----------------------------------------------------------------------------------------
+
+def _range() -> tuple[str, str]:
+    today = utc_now().date()
+    return (today - dt.timedelta(days=30)).isoformat(), (today + dt.timedelta(days=10)).isoformat()
+
+
+def test_page_posts_and_zernio_scheduled_posts_show_on_the_calendar(fake, admin, deps, client_as) -> None:  # noqa: ANN001
+    brand_id = make_brand(admin, deps)
+    _connect(client_as, admin, brand_id, ("linkedin", PAGE_ID))
+    client = client_as(admin)
+    published_id = _post(admin, deps, brand_id)
+    assert client.post(f"/api/posts/{published_id}/publications/linkedin/publish").status_code == 200
+    scheduled_id = _post(admin, deps, brand_id)                       # content0's own hand-off: never "external"
+    assert client.put(f"/api/posts/{scheduled_id}/schedule",
+                      json={"at": (utc_now() + dt.timedelta(days=2)).isoformat()}).status_code == 200
+    fake.schedule_external("Webinar on Thursday: robots for small warehouses.", utc_now() + dt.timedelta(days=3))
+    fake.schedule_external("Already due", utc_now() - dt.timedelta(minutes=5))
+    property_id = next(item["id"] for item in client.get(f"/api/properties?brand_id={brand_id}").json()["data"]["items"]
+                       if item["kind"] == "linkedin")
+    read = client.post(f"/api/properties/{property_id}/read-service").json()["data"]
+    assert read["scheduled"] == 1
+    start, end = _range()
+    body = client.get(f"/api/calendar/entries?brand_id={brand_id}&from={start}&to={end}").json()["data"]
+    assert {"items", "total", "timezone", "published", "scheduled_external"} <= set(body)
+    service = [entry for entry in body["published"] if not entry.get("post_id")]
+    own = [entry for entry in body["published"] if entry.get("post_id")]
+    assert len(service) == 3 and all(entry.get("item_id") and entry.get("url") for entry in service)
+    top = max(service, key=lambda entry: entry["numbers"].get("impressions", 0))
+    assert top["numbers"]["impressions"] == 39 and top["numbers"]["reactions"] == 3 and top["channel"] == "linkedin"
+    assert top["text"].startswith("Robots that sort parcels")
+    # content0's published post is on the page too: shown once, as content0's, with Zernio's numbers
+    assert [entry["post_id"] for entry in own] == [published_id] and own[0]["numbers"]["impressions"] == 120
+    assert [entry["text"] for entry in body["scheduled_external"]] == ["Webinar on Thursday: robots for small "
+                                                                       "warehouses."]
+    assert body["scheduled_external"][0]["service"] == "zernio"
+    # a page post read before content0 knew it was its own: matched by live link, shown once
+    with tenant_session(admin) as session:
+        item = session.scalar(select(models.PropertyItem).where(models.PropertyItem.id == top["item_id"]))
+        row = session.scalar(select(models.Publication).where(models.Publication.post_id == published_id))
+        row.url = item.url + "?utm=x"
+    again = client.get(f"/api/calendar/entries?brand_id={brand_id}&from={start}&to={end}").json()["data"]
+    assert top["item_id"] not in {entry.get("item_id") for entry in again["published"]}
+    # gone from Zernio (published or deleted there): gone from the Calendar at the next read
+    for remote in [post for post in fake.posts.values() if post["externalId"] is None]:
+        remote["status"] = "cancelled"
+    assert client.post(f"/api/properties/{property_id}/read-service").json()["data"]["scheduled"] == 0
+    final = client.get(f"/api/calendar/entries?brand_id={brand_id}&from={start}&to={end}").json()["data"]
+    assert final["scheduled_external"] == []
+
+
+def test_the_calendar_entries_of_another_tenants_brand_do_not_exist(fake, admin, deps, client_as, make_ctx) -> None:  # noqa: ANN001
+    brand_id = make_brand(admin, deps)
+    start, end = _range()
+    other = make_ctx("beta-co", "admin", "admin-9")
+    answer = client_as(other).get(f"/api/calendar/entries?brand_id={brand_id}&from={start}&to={end}")
+    assert answer.status_code == 404
+
+
 # --- MCP ---------------------------------------------------------------------------------------------------------
 
 def test_publish_post_tool_needs_the_editor_role_and_publishes(fake, admin, deps, client_as) -> None:  # noqa: ANN001

@@ -8,7 +8,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { api } from "../../api/client";
 import { useJob } from "../../api/jobs";
-import type { CalendarSlot, SlotUpdate } from "../../api/types";
+import type { CalendarSlot, ExternalScheduled, PublishedEntry, SlotUpdate } from "../../api/types";
 import { useBrands, useSession } from "../../app/session";
 import { Button, EmptyState, ErrorNote, Select, StepProgress, Tabs, useToast } from "../../ui";
 import type { TabItem } from "../../ui";
@@ -24,6 +24,7 @@ import type { CalendarView } from "./CalendarGrid";
 import { CalendarGrid } from "./CalendarGrid";
 import { addDays, addMonths, dayLabel, daysBetween, firstOfMonth, isDate, lastOfMonth, mondayOf, monthLabel, shownLabel, todayIn } from "./model";
 import type { ShownStatus } from "./model";
+import { ExternalScheduledDialog, PublishedDialog } from "./PageEntries";
 import { useErrorToast } from "./parts";
 import { SettingsPanel, TimeZonePrompt } from "./SettingsPanel";
 import { AddSlotDialog, SlotDialog } from "./SlotDialogs";
@@ -68,6 +69,8 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
     onError: showError,
   });
   const [open, setOpen] = useState<CalendarSlot | null>(null);
+  const [openPublished, setOpenPublished] = useState<PublishedEntry | null>(null);
+  const [openExternal, setOpenExternal] = useState<ExternalScheduled | null>(null);
   const [adding, setAdding] = useState(false);
   const [retryJobId, setRetryJobId] = useState<string | null>(null);
 
@@ -81,6 +84,8 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
   const slots = useSlots(brandId, from, to, retry.running);
   const themes = useThemes(brandId);
   const items = slots.data?.items ?? [];
+  const published = slots.data?.published ?? [];
+  const scheduledExternal = slots.data?.scheduled_external ?? [];
   // scheduled publications (A229): the API counts whole UTC days, so ask one day wider on each side
   const upcomingQuery = useUpcoming(addDays(from, -1), addDays(to, 2));
   const upcoming = (upcomingQuery.data ?? []).filter((item) => item.brand_id === brandId);
@@ -165,8 +170,12 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
                 uploadingId={dropUpload.isPending ? (dropUpload.variables?.slot.id ?? null) : null}
                 upcoming={upcoming}
                 timeZone={timezone}
+                published={published}
+                scheduledExternal={scheduledExternal}
+                onOpenPublished={setOpenPublished}
+                onOpenExternal={setOpenExternal}
               />
-              {items.length === 0 && upcoming.length === 0 ? (
+              {items.length === 0 && upcoming.length === 0 && published.length === 0 && scheduledExternal.length === 0 ? (
                 <p className="mt-3 text-sm text-slate-600" data-testid="calendar-no-slots">
                   Nothing is planned for these dates. {admin ? "Choose “Plan next week” and the agent proposes posts, or set your posting days under Posting schedule." : "An admin sets the posting schedule."}
                 </p>
@@ -183,12 +192,16 @@ function CalendarTab({ brandId, timezone, today, anchor, view, setParam }: { bra
           {LEGEND.map((key) => (
             <li key={key}>{shownLabel(key)}</li>
           ))}
+          <li className="text-emerald-800">Published on the page (read from Zernio)</li>
+          <li>Scheduled in Zernio (outside content0)</li>
         </ul>
       </section>
 
       <BacklogPanel brandId={brandId} slots={items} assigning={assign.isPending} onAssign={(slotId, ideaId) => assign.mutate({ slotId, ideaId })} />
 
       {open ? <SlotDialog key={open.id} slot={items.find((slot) => slot.id === open.id) ?? open} themes={themes.data?.items ?? []} timezone={timezone} onClose={() => setOpen(null)} onRetryStarted={setRetryJobId} /> : null}
+      {openPublished ? <PublishedDialog entry={openPublished} brandId={brandId} timeZone={timezone} onClose={() => setOpenPublished(null)} /> : null}
+      {openExternal ? <ExternalScheduledDialog entry={openExternal} timeZone={timezone} onClose={() => setOpenExternal(null)} /> : null}
       <AddSlotDialog open={adding} brandId={brandId} date={anchor < today ? today : anchor} onClose={() => setAdding(false)} />
     </div>
   );

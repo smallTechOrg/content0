@@ -1754,14 +1754,12 @@ def zernio_journey(run: Run, server: Server, page: Page, phone: Page, fake_port:
     def properties() -> None:
         page.goto(base + "/properties")
         rows = page.locator("[data-testid=property-row][data-kind=linkedin]")
-        if rows.count() == 0:
-            t("property-add").click()
-            t("property-kind").select_option("linkedin")
-            t("property-url").fill("https://www.linkedin.com/company/acme-robotics/")
-            t("property-save").click()
-            expect(rows).to_have_count(1, timeout=20_000)
+        expect(rows).to_have_count(1, timeout=20_000)          # picking the page on Connections added it
         row = rows.first
         row.get_by_test_id("property-open").click()
+        # A230: a post scheduled in Zernio's own screens, not by content0: Read from Zernio brings it too
+        post_json(f"{fake}/_fake/schedule-external", {"text": "Webinar on Thursday: robots for small warehouses.\n"
+                                                              "Sign up on our page.", "days_ahead": 2})
         button = row.get_by_test_id("property-read-service")
         expect(button).to_be_visible()
         button.click()
@@ -1775,6 +1773,60 @@ def zernio_journey(run: Run, server: Server, page: Page, phone: Page, fake_port:
         expect(t("item-list")).to_contain_text("from Zernio")
         shoot("properties", page.url.replace(base, ""))
 
+    def calendar_pages() -> None:
+        """A230: the page's posts read from Zernio are on the Calendar on their day, with numbers and a detail;
+        content0's own published post is shown once (as content0's); the Zernio-scheduled post is read-only."""
+        today = dt.date.today()
+        start, end = (today - dt.timedelta(days=40)).isoformat(), (today + dt.timedelta(days=10)).isoformat()
+        entries = api(server, f"/api/calendar/entries?brand_id={ids['brand']}&from={start}&to={end}")
+        service = [entry for entry in entries["published"] if not entry.get("post_id")]
+        own = [entry for entry in entries["published"] if entry.get("post_id")]
+        assert len(service) == 3, entries["published"]
+        assert [entry["post_id"] for entry in own] == [ids["post"]], own
+        assert len(entries["scheduled_external"]) == 1, entries["scheduled_external"]
+        parcels = next(entry for entry in service if entry["text"].startswith("Robots that sort parcels"))
+        page.goto(base + f"/calendar?view=month&date={parcels['local_date']}")
+        chip = page.locator(f"[data-testid=calendar-published][data-entry-id='{parcels['id']}']")
+        expect(chip).to_be_visible()
+        expect(chip).to_have_attribute("data-date", parcels["local_date"])
+        expect(chip).to_have_attribute("data-own", "false")
+        expect(chip.get_by_test_id("calendar-published-numbers")).to_contain_text("39 impr")
+        own_date = own[0]["local_date"]
+        page.goto(base + f"/calendar?view=week&date={own_date}")
+        mine = page.locator(f"[data-testid=calendar-published][data-entry-id='{own[0]['id']}']")
+        expect(mine).to_have_count(1)                                   # once, as content0's own post
+        expect(mine).to_have_attribute("data-own", "true")
+        page.goto(base + f"/calendar?view=month&date={parcels['local_date']}")
+        chip.click()
+        dialog = t("published-dialog")
+        expect(dialog).to_be_visible()
+        expect(t("published-text")).to_contain_text("Here is how the pilot went.")
+        expect(t("published-numbers")).to_contain_text("39 impressions")
+        expect(t("published-numbers")).to_contain_text("3 reactions")
+        expect(t("published-numbers")).to_contain_text("2 clicks")
+        expect(t("published-open")).to_have_attribute("href", parcels["url"])
+        expect(t("published-open")).to_contain_text("Open on LinkedIn")
+        shoot("calendar-published", f"/calendar?view=month&date={parcels['local_date']}",
+              lambda: expect(phone.locator(f"[data-testid=calendar-published][data-entry-id='{parcels['id']}']"))
+              .to_be_visible())
+        t("published-reuse").click()
+        page.wait_for_url(re.compile(r"/properties\?"))
+        picked = page.locator(f"[data-testid=item-row][data-item-id='{parcels['item_id']}']")
+        expect(picked).to_have_attribute("data-picked", "true")
+        expect(picked.get_by_test_id("item-repurpose")).to_be_visible()
+        later = entries["scheduled_external"][0]
+        page.goto(base + f"/calendar?view=week&date={later['local_date']}")
+        external = page.locator(f"[data-testid=calendar-scheduled-external][data-entry-id='{later['id']}']")
+        expect(external).to_be_visible()
+        expect(external).to_contain_text("Scheduled in Zernio")
+        external.click()
+        expect(t("scheduled-external-dialog")).to_be_visible()
+        expect(t("scheduled-external-text")).to_contain_text("Sign up on our page.")
+        shoot("calendar-scheduled-external", f"/calendar?view=week&date={later['local_date']}",
+              lambda: expect(phone.locator(f"[data-testid=calendar-scheduled-external][data-entry-id='{later['id']}']"))
+              .to_be_visible())
+        page.keyboard.press("Escape")
+
     chain(run, [(f"zernio ({tag}): a brand from defaults", brand),
                 (f"zernio ({tag}): Connections: a bad key is refused, zk_test_key connects", connect_key),
                 (f"zernio ({tag}): pick Acme Robotics for LinkedIn; the personal profile is not selectable", pick_page),
@@ -1782,7 +1834,9 @@ def zernio_journey(run: Run, server: Server, page: Page, phone: Page, fake_port:
                 (f"zernio ({tag}): schedule for tomorrow with the confirm step; handed to Zernio", schedule),
                 (f"zernio ({tag}): the Calendar shows it, marked Zernio", calendar),
                 (f"zernio ({tag}): Zernio publishes it; the signed webhook marks it published", publish_due),
-                (f"zernio ({tag}): Properties: Read from Zernio lists the page's posts with numbers", properties)])
+                (f"zernio ({tag}): Properties: Read from Zernio lists the page's posts with numbers", properties),
+                (f"zernio ({tag}): Calendar: the page's posts as Published chips, the Zernio-scheduled one read-only",
+                 calendar_pages)])
 
 
 def run_zernio(out: Path, tag: str) -> int:

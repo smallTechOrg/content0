@@ -1236,6 +1236,39 @@ export type SlotList = {
   timezone: string;
 };
 
+/** A230: a post already on a page. post_id set: content0's own publication; else read from the posting service. */
+export type PublishedEntry = {
+  id: string;
+  channel: Channel;
+  published_at: string;
+  local_date: string;
+  local_time: string;
+  text: string;
+  url?: string | null;
+  numbers: Record<string, number>;
+  property_id?: string | null;
+  item_id?: string | null;
+  post_id?: string | null;
+  publication_id?: string | null;
+};
+
+/** A230: a post scheduled in the posting service outside content0 (read-only). */
+export type ExternalScheduled = {
+  id: string;
+  channel: Channel;
+  service: string;
+  scheduled_for: string;
+  local_date: string;
+  local_time: string;
+  text: string;
+};
+
+/** GET /calendar/entries: the slots of a range plus what is on the brand's pages (A230). */
+export type CalendarEntries = SlotList & {
+  published: PublishedEntry[];
+  scheduled_external: ExternalScheduled[];
+};
+
 export type SlotCreate = {
   brand_id: string;
   date: string;
@@ -1934,6 +1967,7 @@ export type ServiceReadResult = {
   updated: number;
   numbers: number;
   account_name: string;
+  scheduled: number; // A230: posts scheduled on the page outside content0
 };
 
 export type UpcomingItem = {

@@ -804,6 +804,24 @@ class ItemMetric(TenantOwned, Base):
     follows: Mapped[int | None] = mapped_column(Integer)
 
 
+class ExternalPost(TenantOwned, Timestamps, Base):
+    """A230: a post scheduled on a brand's page in the posting service that content0 did not make (scheduled in
+    Zernio's own screens), shown read-only on the Calendar. Replaced on every read of the page's property."""
+
+    __tablename__ = "external_post"
+    __table_args__ = (UniqueConstraint("tenant", "brand_id", "service", "service_post_id"),)
+
+    id: Mapped[str] = _pk("xp_")
+    brand_id: Mapped[str] = _fk("brand.id")
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    service: Mapped[str] = mapped_column(String(20), nullable=False)
+    service_post_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    account_id: Mapped[str | None] = mapped_column(String(100))
+    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    scheduled_for: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    read_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now, nullable=False)
+
+
 class WebhookEvent(TenantOwned, Base):
     """A226: a posting-service webhook event already applied (its id), so a redelivery is ignored."""
 

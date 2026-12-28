@@ -6,11 +6,11 @@ import { api } from "../../api/client";
 import type {
   BrandDetail,
   CadenceRule,
+  CalendarEntries,
   CalendarSettings,
   Idea,
   IdeaStatus,
   Page,
-  SlotList,
   Theme,
   WeeklyBatch,
   WeeklyBatchSummary,
@@ -52,11 +52,12 @@ export function useCadence(brandId: string) {
   });
 }
 
-/** Slots of a date range. Polls while a post of the range is being made, so a slot shows its post's status. */
+/** Slots of a date range, with the posts already on the brand's pages and those scheduled in Zernio outside
+ * content0 (A230). Polls while a post of the range is being made, so a slot shows its post's status. */
 export function useSlots(brandId: string, from: string, to: string, busy: boolean) {
   return useQuery({
     queryKey: calendarKeys.slots(brandId, from, to),
-    queryFn: () => api.get<SlotList>("/calendar/slots", { brand_id: brandId, from, to }),
+    queryFn: () => api.get<CalendarEntries>("/calendar/entries", { brand_id: brandId, from, to }),
     enabled: Boolean(brandId && from && to),
     refetchInterval: busy ? BUSY_POLL_MS : false,
   });

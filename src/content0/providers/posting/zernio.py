@@ -115,7 +115,7 @@ def post_of(raw: dict[str, Any]) -> ServicePost:
         platform_post_id=first.get("platformPostId") or None,
         published_at=parse_time(first.get("publishedAt") or raw.get("publishedAt")),
         error_code=first.get("errorCategory") or None, error_message=str(error_message) if error_message else None,
-        account_id=str(account_id) if account_id else None)
+        account_id=str(account_id) if account_id else None, text=str(raw.get("content") or ""))
 
 
 class ZernioService:
@@ -325,6 +325,22 @@ class ZernioService:
                 break
             page += 1
         return found
+
+    async def scheduled_posts(self, account_id: str) -> list[ServicePost]:
+        """The account's posts still waiting to go out (``GET /v1/posts?status=scheduled&accountId=``), whoever
+        scheduled them: in content0 or in Zernio's own screens."""
+        found: list[ServicePost] = []
+        page = 1
+        while page <= MAX_PAGES:
+            data = await self._call("GET", "/posts", what="read the scheduled posts", params={
+                "status": "scheduled", "accountId": account_id, "limit": PAGE_LIMIT, "page": page}) or {}
+            found += [post_of(raw) for raw in data.get("posts") or [] if isinstance(raw, dict)]
+            pages = int((data.get("pagination") or {}).get("pages") or 0)
+            if page >= pages:
+                break
+            page += 1
+        return [post for post in found if post.status == "scheduled"
+                and (post.account_id is None or post.account_id == account_id)]
 
     async def register_webhook(self, url: str, secret: str, events: list[str]) -> str:
         data = await self._call("POST", "/webhooks/settings", what="register the webhook", json={

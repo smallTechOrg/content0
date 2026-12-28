@@ -214,7 +214,14 @@ def build_phase2(client: TestClient, llm: FakeLLM, world: World) -> None:
         notice = models.Notification(recipient_sub=ctx.actor.sub, kind="commented", subject_type="post",
                                      subject_id=world.post, title=f"New comment on {SECRET}",
                                      body=f"The {SECRET} figure needs a source", actor_name="Alpha lead")
-        session.add_all([candidate, note, notice])
+        # A230: a page post read from the posting service in the planned week, and one scheduled in Zernio
+        item.origin = "service"
+        item.published_at = dt.datetime.combine(world.week + dt.timedelta(days=1), dt.time(9), tzinfo=dt.UTC)
+        external = models.ExternalPost(brand_id=brand, channel="linkedin", service="zernio",
+                                       service_post_id="zx-alpha-1", text=f"The {SECRET} webinar is on Friday",
+                                       scheduled_for=dt.datetime.combine(world.week + dt.timedelta(days=4),
+                                                                         dt.time(11), tzinfo=dt.UTC))
+        session.add_all([candidate, note, notice, external])
         session.flush()
         world.candidate, world.note, world.notification = candidate.id, note.id, notice.id
     world.jobs = [row.id for row in _rows(ctx, models.Job)]
@@ -222,7 +229,7 @@ def build_phase2(client: TestClient, llm: FakeLLM, world: World) -> None:
 
 PHASE2_MODELS = (models.CalendarTheme, models.CadenceRule, models.CalendarSlot, models.Idea, models.WeeklyBatch,
                  models.WeeklyBatchItem, models.ReviewComment, models.Notification, models.Property,
-                 models.PropertyItem, models.RepurposeCandidate, models.BrandMemory)
+                 models.PropertyItem, models.RepurposeCandidate, models.BrandMemory, models.ExternalPost)
 
 
 def snapshot(client: TestClient, world: World) -> dict[str, Any]:
@@ -242,7 +249,8 @@ def snapshot(client: TestClient, world: World) -> dict[str, Any]:
     week, end = world.week.isoformat(), (world.week + dt.timedelta(days=6)).isoformat()
     on, item = f"brand_id={world.brand}", f"/api/properties/{world.property}/items/{world.item}"
     paths += ["/api/calendar/settings", f"/api/calendar/themes?{on}", f"/api/calendar/cadence?{on}",
-              f"/api/calendar/slots?{on}&from={week}&to={end}", f"/api/ideas?{on}", f"/api/ideas/{world.idea}",
+              f"/api/calendar/slots?{on}&from={week}&to={end}", f"/api/calendar/entries?{on}&from={week}&to={end}",
+              f"/api/ideas?{on}", f"/api/ideas/{world.idea}",
               f"/api/weekly-batches?{on}", f"/api/weekly-batches/{world.batch}", "/api/review/queue",
               f"/api/review/posts/{world.post}/comments", "/api/notifications", "/api/notifications/unread-count",
               f"/api/properties?{on}", f"/api/properties/{world.property}", f"/api/properties/{world.property}/items",
@@ -529,6 +537,10 @@ def phase2_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
     def slots_beta_only(body: Any) -> None:
         assert body["data"]["items"] == [] and body["data"]["total"] == 0, body
 
+    def entries_beta_only(body: Any) -> None:
+        slots_beta_only(body)
+        assert body["data"]["published"] == [] and body["data"]["scheduled_external"] == [], body
+
     def not_alphas_zone(body: Any) -> None:
         assert body["data"]["timezone"] != "Europe/Berlin", body
 
@@ -561,6 +573,9 @@ def phase2_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
         ("GET", "/api/calendar/slots"): [
             Probe(f"/api/calendar/slots?{on_a}&from={week}&to={end}"),
             Probe(f"/api/calendar/slots?{on_b}&from={week}&to={end}", "ok", check=slots_beta_only)],
+        ("GET", "/api/calendar/entries"): [
+            Probe(f"/api/calendar/entries?{on_a}&from={week}&to={end}"),
+            Probe(f"/api/calendar/entries?{on_b}&from={week}&to={end}", "ok", check=entries_beta_only)],
         ("POST", "/api/calendar/slots"): [
             Probe("/api/calendar/slots", json={**slot, "brand_id": a.brand}),
             # alpha's idea on beta's own slot: it "does not exist"

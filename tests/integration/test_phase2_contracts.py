@@ -47,6 +47,7 @@ PHASE2_ROUTES: dict[tuple[str, str], str] = {
     ("PATCH", "/api/calendar/cadence/{rule_id}"): ADMIN,
     ("DELETE", "/api/calendar/cadence/{rule_id}"): ADMIN,
     ("GET", "/api/calendar/slots"): VIEWER,
+    ("GET", "/api/calendar/entries"): VIEWER,
     ("POST", "/api/calendar/slots"): ADMIN,
     ("PATCH", "/api/calendar/slots/{slot_id}"): ADMIN,
     ("DELETE", "/api/calendar/slots/{slot_id}"): ADMIN,
@@ -103,6 +104,7 @@ IDS = {"theme_id": "th_none", "rule_id": "cr_none", "slot_id": "sl_none", "idea_
        "property_id": "pp_none", "candidate_id": "rc_none", "brand_id": "br_none", "note_id": "bm_none"}
 QUERIES = {"/api/calendar/themes": {"brand_id": "br_none"}, "/api/calendar/cadence": {"brand_id": "br_none"},
            "/api/calendar/slots": {"brand_id": "br_none", "from": "2027-01-04", "to": "2027-01-10"},
+           "/api/calendar/entries": {"brand_id": "br_none", "from": "2027-01-04", "to": "2027-01-10"},
            "/api/ideas": {"brand_id": "br_none"}, "/api/weekly-batches": {"brand_id": "br_none"},
            "/api/properties": {"brand_id": "br_none"}, "/api/properties/coverage": {"brand_id": "br_none"}}
 BODIES: dict[tuple[str, str], Any] = {

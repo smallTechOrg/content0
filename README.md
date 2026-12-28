@@ -429,7 +429,9 @@ The decisions are A222-A229 in `spec/vision.md`; the real API is described in `s
   `X-Zernio-Signature`. content0 registers it itself when `CONTENT0_PUBLIC_URL` is https. Otherwise, add the address
   shown on Connections in Zernio by hand. The tick polls as the fallback.
 - **Read.** "Read from Zernio" on a LinkedIn, X or Instagram property, and the daily tick, bring in every post on the
-  page as "already said", with numbers kept as history. The MCP tool `publish_post` publishes now or schedules.
+  page as "already said", with numbers kept as history. The same read puts them on the Calendar as "Published"
+  chips, and adds posts scheduled in Zernio outside content0 as read-only "Scheduled in Zernio" chips (A230). The
+  MCP tool `publish_post` publishes now or schedules.
 - **Settings.** `CONTENT0_PUBLISHER=zernio` is the default (`none` turns it off).
   - `CONTENT0_ZERNIO_API_KEY` is a deployment-wide key, kept in the secret store and never in the repo. It is used
     when a tenant has pasted none.

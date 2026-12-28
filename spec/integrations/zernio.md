@@ -209,6 +209,12 @@ content0 maps them as follows:
 content0 maps Zernio's numbers as `impressions`, `likes` (reactions), `comments`, `shares`, `clicks`, `saves` and
 `follows`.
 
+Posts scheduled outside content0 (A230): `GET /v1/posts?status=scheduled&accountId=<id>&limit=50&page=N` lists every
+post still waiting to go out on the account, including ones scheduled in Zernio's own screens. content0 leaves out a
+post whose id is on one of its publications or whose `externalId` is one of its keys (`pub_...`), keeps the rest in
+`external_post` (text, `scheduledFor`) and shows them read-only on the Calendar. The list is read with the page's
+posts ("Read from Zernio" and the daily tick).
+
 Also available, not used: `GET /v1/accounts/{id}/posts` (read live from the platform, without numbers);
 `POST /v1/posts/sync-external {accountId, url?}` (fetch a post just published by hand now, instead of waiting for
 the 90-minute sync); `GET /v1/analytics/delta` together with the `analytics.synced` webhook.

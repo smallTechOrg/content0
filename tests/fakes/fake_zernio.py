@@ -115,6 +115,19 @@ class FakeZernio:
         post["updatedAt"] = _iso(_now())
         return post
 
+    def schedule_external(self, text: str, when: dt.datetime, account_id: str = PAGE_ID) -> str:
+        """A post scheduled in Zernio's own screens (no externalId, no content0 metadata), as a person would."""
+        account = self.account(account_id) or {}
+        pid = self.new_id()
+        now = _now()
+        self.posts[pid] = {"_id": pid, "title": None, "content": text, "mediaItems": [], "externalId": None,
+                           "metadata": {}, "scheduledFor": _iso(when), "timezone": "UTC", "status": "scheduled",
+                           "createdAt": _iso(now), "updatedAt": _iso(now),
+                           "platforms": [{"platform": account.get("platform", "linkedin"), "accountId": account_id,
+                                          "status": "pending", "platformSpecificData": {}, "platformPostId": None,
+                                          "platformPostUrl": None, "errorMessage": None}]}
+        return pid
+
     def publish_due(self, now: dt.datetime | None = None) -> list[str]:
         now = now or _now()
         due = [pid for pid, post in self.posts.items()
@@ -297,6 +310,9 @@ class FakeZernio:
             if "status" in request.query_params:
                 wanted = set(request.query_params["status"].split(","))
                 rows = [row for row in rows if row["status"] in wanted]
+            if "accountId" in request.query_params:
+                rows = [row for row in rows
+                        if any(t["accountId"] == request.query_params["accountId"] for t in row["platforms"])]
             return {"posts": copy.deepcopy(rows), "pagination": {"page": 1, "limit": 50, "total": len(rows),
                                                                  "pages": 1 if rows else 0, "nextCursor": None}}
 
@@ -367,6 +383,13 @@ class FakeZernio:
                     response = fake.fire(pid, body["hook_url"], body["secret"])
                     fired.append(response.status_code)
             return {"published": due, "webhook_status": fired}
+
+        @app.post("/_fake/schedule-external")
+        async def schedule_external(request: Request) -> dict[str, Any]:
+            body = await request.json()
+            when = _now() + dt.timedelta(days=float(body.get("days_ahead", 2)))
+            return {"id": fake.schedule_external(str(body.get("text") or "Scheduled in Zernio"), when,
+                                                 str(body.get("account_id") or PAGE_ID))}
 
         @app.get("/_fake/requests")
         def recorded() -> dict[str, Any]:
