@@ -11,6 +11,7 @@ import { keys } from "../../app/query";
 import { useMaking, useSession } from "../../app/session";
 import { Badge, Button, Dialog, EmptyState, ErrorNote, StepProgress, TextArea, TextInput, useToast } from "../../ui";
 import { PostResults } from "../performance/PostResults";
+import { PublicationNotices } from "../publish/Notices";
 import { ScheduleDraft } from "../publish/ScheduleDraft";
 import { AssetPanel } from "./AssetPanel";
 import { CaptionsPanel } from "./CaptionsPanel";
@@ -556,6 +557,7 @@ export default function PostPage() {
         }}
       />
 
+      <PublicationNotices post={post} canEdit={canEdit} />
       {canEdit ? <ScheduleDraft post={post} /> : null}
 
       {/* what was made first, then what to do with it; how and why it was made last (P3-A) */}

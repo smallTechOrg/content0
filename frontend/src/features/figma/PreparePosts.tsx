@@ -10,7 +10,7 @@ import type { ApproveAndSchedule, Channel, FigmaFileView, FigmaFrame, FigmaImpor
 import { useSession } from "../../app/session";
 import { Button, Dialog, ErrorNote, Spinner, TextArea, TextInput } from "../../ui";
 import { ALL_CHANNELS, channelName, linkButtonClass, Loading, useCaptionLimits } from "../posts/shared";
-import { localTime, toLocalInput } from "../publish/api";
+import { localTime, notSettled, toLocalInput } from "../publish/api";
 import { FREE_DAYS, useRefreshAfterAdding, useTargets } from "./api";
 
 export type Draft = { frames: FigmaFrame[] };
@@ -25,6 +25,7 @@ type Row = {
   channels: Channel[];
   postId?: string;
   done?: Goal;
+  note?: string; // done, but Zernio has not confirmed it yet
   error?: string;
 };
 
@@ -91,6 +92,11 @@ function RowForm({ row, index, busy, working, problem, limits, onChange, onRemov
             {GOAL_WORDS[row.done]}
             {row.when ? (row.done === "schedule" ? ` for ${localTime(row.when)}` : `, planned for ${localTime(row.when)}`) : ""}
           </p>
+          {row.note ? (
+            <p className="break-words text-sm text-amber-900" data-testid="prepare-row-note">
+              {row.note}
+            </p>
+          ) : null}
         </div>
         <Link to={`/posts/${row.postId}`} className={linkButtonClass()} data-testid="prepare-row-open">
           Open
@@ -282,6 +288,7 @@ function PrepareForm({ file, drafts, date, lineup, onBack, onDone }: { file: Fig
         const postId = ids.get(row.key);
         if (!postId) continue;
         setWorkingKey(row.key);
+        let note: string | undefined;
         try {
           if (goal === "review") {
             await api.post<PostDetail>(`/posts/${encodeURIComponent(postId)}/status`, { status: "in_review" } satisfies StatusChange);
@@ -289,8 +296,9 @@ function PrepareForm({ file, drafts, date, lineup, onBack, onDone }: { file: Fig
             const state = await api.post<PublishingState>(`/posts/${encodeURIComponent(postId)}/approve-and-schedule`, { at: new Date(row.when).toISOString() } satisfies ApproveAndSchedule);
             const failed = state.publications.find((item) => item.status === "failed");
             if (failed) throw new Error(failed.error?.message ?? "Zernio did not take the post.");
+            note = notSettled(state) ?? undefined;
           }
-          change(row.key, { postId, done: goal, error: undefined });
+          change(row.key, { postId, done: goal, note, error: undefined });
         } catch (error) {
           const { message, hint } = describeError(error);
           change(row.key, { postId, error: error instanceof Error && error.name === "Error" ? error.message : `${message}${hint ? ` ${hint}` : ""}` });

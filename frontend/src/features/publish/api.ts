@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import { api } from "../../api/client";
-import type { DueToday, PostStatus, PublicationStatus, PublishingState } from "../../api/types";
+import type { Channel, DueToday, PostStatus, PublicationStatus, PublishingState } from "../../api/types";
 import { keys } from "../../app/query";
 import type { BadgeTone } from "../../ui";
 
@@ -85,6 +85,16 @@ export function publicationLabel(status: ShownPublication, scheduledAt?: string 
     default:
       return status;
   }
+}
+
+/** What a person must know after scheduling, moving or publishing, in words; null when it is as they asked and
+ * Zernio confirmed it (A237). ``channels``: the ones they changed; default all. */
+export function notSettled(state: PublishingState, channels?: Channel[]): string | null {
+  const rows = state.publications.filter((item) => !channels || channels.includes(item.channel));
+  const wrong = rows.find((item) => item.error && item.status !== "published");
+  if (wrong?.error) return wrong.error.message;
+  const open = rows.some((item) => item.status === "scheduled" && item.mode === "publisher" && !item.handed_over);
+  return open ? "Zernio has not confirmed it yet. The post's page shows when it has." : null;
 }
 
 /** "YYYY-MM-DDTHH:mm" in local time, for a datetime-local input. */

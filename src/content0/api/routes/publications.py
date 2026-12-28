@@ -63,6 +63,12 @@ def mark_deleted(post_id: str, channel: Channel, ctx: TenantContext = Depends(re
     return ok(service.mark_deleted(ctx, post_id, channel))
 
 
+@router.post("/posts/{post_id}/publications/{channel}/removed", response_model=Envelope[PublishingState])
+def confirm_removed(post_id: str, channel: Channel, ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
+    """A237: the person deleted the scheduled copy in Zernio, whose account content0 cannot reach any more."""
+    return ok(service.confirm_removed(ctx, post_id, channel))
+
+
 @router.post("/publications/{publication_id}/retry", response_model=Envelope[PublishingState])
 def retry(publication_id: str, ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
     return ok(service.retry(ctx, publication_id))

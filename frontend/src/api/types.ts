@@ -1296,6 +1296,14 @@ export type CalendarEntries = SlotList & {
 };
 
 /** GET /calendar/lineup (A235): what is scheduled and until when, what waits, and the next free days. */
+/** A237: a post whose publication needs a look: it failed, waits, or an earlier version may still go out. */
+export type LineupProblem = {
+  post_id: string;
+  title: string;
+  channel: Channel;
+  message: string;
+};
+
 export type Lineup = {
   scheduled: number;
   scheduled_external: number;
@@ -1305,6 +1313,7 @@ export type Lineup = {
   in_review: number;
   approved_unscheduled: number;
   free_times: string[];
+  problems: LineupProblem[];
 };
 
 export type SlotCreate = {
@@ -1756,6 +1765,14 @@ export type Publication = {
   missing_since?: string; // A236: not on the page when it was last read (deleted there?)
 };
 
+/** A237: something the post itself does not show: an earlier version still on Zernio's schedule, or already out. */
+export type PublicationNotice = {
+  channel: Channel;
+  message: string;
+  url: string | null;
+  removable: boolean; // content0 cannot look there: a person may say they deleted it in Zernio
+};
+
 export type PublishingState = {
   post_id: string;
   post_status: PostStatus;
@@ -1764,6 +1781,7 @@ export type PublishingState = {
   publications: Publication[];
   suggested_at: string | null;
   warnings: string[];
+  notices: PublicationNotice[];
 };
 
 export type ScheduleRequest = {

@@ -180,6 +180,8 @@ content0 maps them as follows:
   reschedule with `{scheduledFor}`. A published post can only change `externalId` and recycling; its text is
   edited with `POST /v1/posts/{postId}/edit` `{platform, content, accountId?}`, which content0 does not use.
 - `DELETE /v1/posts/{postId}` deletes any post that is not `published`, and is how a scheduled post is cancelled.
+  Before a new version of a post is sent, content0 deletes the old one, found by its id or, after a lost answer, by its
+  `externalId`; when Zernio refuses because it has gone out, content0 marks it as published (A237).
   Zernio checks for due posts every minute, so delete at least a minute before `scheduledFor`. It answers 400
   `invalid_resource_state` for a published post. content0 does not take posts down from the platform.
 - `POST /v1/posts/{postId}/unpublish` `{platform, accountId?}` removes a published post from the platform (not on

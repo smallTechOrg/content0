@@ -66,6 +66,7 @@ from content0.db.models import (
     Post,
     PostCaption,
     PostRevision,
+    Publication,
     Reference,
 )
 from content0.db.session import tenant_session
@@ -147,7 +148,7 @@ def return_to_draft(session: Session, ctx: TenantContext, post: Post, reason: st
         return False
     from content0.publishing.service import cancel_pending
 
-    cancel_pending(session, post.id)
+    cancel_pending(session, ctx, post.id)
     source = post.status
     post.status = "draft"
     post.approved_by = None
@@ -627,12 +628,24 @@ def update_post(ctx: TenantContext, post_id: str, body: PostPatch) -> PostDetail
 
 def delete_post(ctx: TenantContext, post_id: str) -> None:
     """Editors delete their own drafts; admins delete any post. Its rendered files go with it."""
+    from content0.publishing.handoff import may_be_held
+    from content0.publishing.service import release
+
     require_role(ctx, "editor")
     with tenant_session(ctx) as session:
         post = post_row(session, post_id)
         if not has_role(ctx, "admin") and (post.created_by != ctx.actor.sub or post.status != "draft"):
             raise Forbidden("Only an admin can delete this post. Editors delete their own drafts.")
         refuse_while_working(session, ctx, post_id)
+        held = [row.id for row in session.scalars(select(Publication).where(Publication.post_id == post_id))
+                if row.status != "published" and may_be_held(row)]
+    for publication_id in held:                 # A237: off Zernio's schedule first, or nothing could cancel it later
+        release(ctx, publication_id)
+    with tenant_session(ctx) as session:
+        post = post_row(session, post_id)
+        if any(may_be_held(row) for row in session.scalars(select(Publication).where(
+                Publication.post_id == post_id, Publication.status != "published"))):
+            raise Conflict("conflict", "This post is being handed to Zernio right now. Try again in a minute.")
         file_ids = list(dict.fromkeys(asset_file_ids(_assets_of(session, post_id))))
         session.add(AuditEvent(actor_sub=ctx.actor.sub, action="post.deleted", subject_type="post",
                                subject_id=post_id, data={"title": post.title, "status": post.status}))

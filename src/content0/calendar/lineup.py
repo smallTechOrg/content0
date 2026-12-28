@@ -12,12 +12,12 @@ import datetime as dt
 from collections import Counter
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from content0.calendar import common
 from content0.calendar.cadence import brand_rules
 from content0.clock import ensure_utc
-from content0.contracts.calendar import Lineup
+from content0.contracts.calendar import Lineup, LineupProblem
 from content0.db.models import ExternalPost, Post, PropertyItem, Publication
 from content0.db.session import tenant_session
 from content0.posts.upload import publish_at
@@ -26,6 +26,8 @@ from content0.tenancy.settings import local_instant, local_parts, tenant_zone
 
 DEFAULT_TIME = "10:00"
 MAX_FREE = 60
+MAX_PROBLEMS = 10
+RECENT = dt.timedelta(days=7)                 # how long an old version that went out stays on the Calendar's list
 HORIZON_DAYS = 370
 LEAD = dt.timedelta(minutes=30)               # a day whose time is closer than this is no longer free
 ENOUGH_POSTS = 5
@@ -48,6 +50,13 @@ def lineup(ctx: TenantContext, brand_id: str, free: int = 10) -> Lineup:
         live = [ensure_utc(at) for at in session.scalars(select(PropertyItem.published_at).where(
             PropertyItem.brand_id == brand_id, PropertyItem.live_url.is_not(None),
             PropertyItem.published_at.is_not(None)))]
+        # archived posts too: what was on its way out before may still go out
+        troubled = session.execute(select(Publication, Post).join(Post, Post.id == Publication.post_id).where(
+            Post.brand_id == brand_id, or_(Publication.status != "published", Publication.published_at > now - RECENT))
+            .order_by(Publication.scheduled_at)).all()
+        problems = [LineupProblem(post_id=post.id, title=post.title or "Untitled post",
+                                  channel=row.channel, message=str(row.error.get("message") or ""))  # type: ignore[arg-type]
+                    for row, post in troubled if row.error]
         undecided = [(post.status, publish_at(post)) for post in posts if post.status in UNDECIDED]
         approved = [post.id for post in posts if post.status == "approved"]
         rules = [(rule.weekday, rule.time) for rule in brand_rules(session, brand_id, active_only=True)]
@@ -67,7 +76,7 @@ def lineup(ctx: TenantContext, brand_id: str, free: int = 10) -> Lineup:
         in_review=sum(1 for status, _at in undecided if status == "in_review"),
         approved_unscheduled=sum(1 for post_id in approved if post_id not in timed),
         free_times=free_times(zone, now, taken, rules or [(day, usual_time(zone, live)) for day in range(5)],
-                              min(free, MAX_FREE)))
+                              min(free, MAX_FREE)), problems=problems[:MAX_PROBLEMS])
 
 
 def usual_time(zone: ZoneInfo, live: list[dt.datetime]) -> str:

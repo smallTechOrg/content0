@@ -1745,6 +1745,30 @@ def zernio_journey(run: Run, server: Server, page: Page, phone: Page, fake_port:
         expect(chip).to_have_attribute("href", f"/posts/{ids['post']}")
         shoot("calendar", None)
 
+    def edit_while_zernio_fails() -> None:
+        """A237: the old version cannot be removed: the post and the Calendar say so, until a new one replaced it."""
+        def caption(text: str) -> None:
+            answer = page.request.put(f"{base}/api/posts/{ids['post']}/captions/linkedin", data={"text": text})
+            assert answer.ok, answer.text()
+
+        post_json(f"{fake}/_fake/fail-next", {"method": "DELETE", "status": 503})
+        caption(ZERNIO_CAPTION + "\nOne line more.")
+        page.goto(base + f"/posts/{ids['post']}")
+        expect(t("publication-notices")).to_contain_text("still on Zernio's schedule")
+        shoot("old-version-still-there", None)
+        page.goto(base + "/calendar?view=month")
+        expect(t("lineup-problems")).to_contain_text("still on Zernio's schedule")
+        shoot("calendar-problem", None)
+        caption(ZERNIO_CAPTION)
+        page.goto(base + f"/posts/{ids['post']}")
+        t("schedule-draft-next").click()
+        t("schedule-draft-go").click()
+        expect(t("publication-handed-over")).to_be_visible(timeout=30_000)
+        expect(t("publication-notices")).to_have_count(0)
+        held = json.load(urllib.request.urlopen(f"{fake}/_fake/requests", timeout=10))["posts"]  # noqa: S310
+        assert [item["status"] for item in held] == ["scheduled"], held
+        page.goto(base + "/calendar")                             # the next step opens the post afresh
+
     def publish_due() -> None:
         hook = api(server, f"/api/posting-service?brand_id={ids['brand']}")["webhook_url"]
         assert hook and "/hooks/zernio/" in hook, hook
@@ -1839,6 +1863,7 @@ def zernio_journey(run: Run, server: Server, page: Page, phone: Page, fake_port:
                 (f"zernio ({tag}): upload and approve a LinkedIn post", approved_post),
                 (f"zernio ({tag}): schedule for tomorrow with the confirm step; handed to Zernio", schedule),
                 (f"zernio ({tag}): the Calendar shows it, marked Zernio", calendar),
+                (f"zernio ({tag}): an edit Zernio does not follow is said, then replaced", edit_while_zernio_fails),
                 (f"zernio ({tag}): Zernio publishes it; the signed webhook marks it published", publish_due),
                 (f"zernio ({tag}): Properties: Read from Zernio lists the page's posts with numbers", properties),
                 (f"zernio ({tag}): Calendar: the page's posts as Published chips, the Zernio-scheduled one read-only",

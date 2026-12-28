@@ -51,6 +51,16 @@ class Publication(ApiModel):
     missing_since: UtcDateTime | None = None   # A236: not on the page when it was last read (deleted there?)
 
 
+class PublicationNotice(ApiModel):
+    """Something the post itself does not show (A237): an earlier version still on the service's schedule, or one
+    that went out while the post was being changed."""
+
+    channel: Channel
+    message: str
+    url: str | None                         # of the version that is out
+    removable: bool                         # content0 cannot look there: a person may say they deleted it in Zernio
+
+
 class PublishingState(ApiModel):
     """Everything the pack panel needs to schedule and mark a post as published."""
 
@@ -61,6 +71,7 @@ class PublishingState(ApiModel):
     publications: list[Publication]         # one per chosen channel once scheduled or marked; else empty
     suggested_at: UtcDateTime | None        # the calendar slot's time, when the post came from a slot
     warnings: list[str]                     # channel limits to know before posting (A191)
+    notices: list[PublicationNotice] = []
 
 
 class ScheduleRequest(ApiModel):

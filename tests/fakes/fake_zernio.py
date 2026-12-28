@@ -407,6 +407,13 @@ class FakeZernio:
             fake.deleted_live.add((await request.json())["url"].rstrip("/"))
             return {"deleted": sorted(fake.deleted_live)}
 
+        @app.post("/_fake/fail-next")
+        async def fail_next(request: Request) -> dict[str, Any]:
+            body = await request.json()
+            for pid in list(fake.posts):
+                fake.fail_next[(str(body["method"]), f"/api/v1/posts/{pid}")] = int(body.get("status", 503))
+            return {"posts": len(fake.posts)}
+
         @app.get("/_fake/requests")
         def recorded() -> dict[str, Any]:
             return {"requests": fake.requests, "posts": list(fake.posts.values())}

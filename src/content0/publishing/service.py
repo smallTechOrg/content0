@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -32,6 +33,7 @@ from content0.contracts.publishing import (
     DueItem,
     DueToday,
     MarkPublished,
+    PublicationNotice,
     PublishingState,
     ScheduleRequest,
     http_url,
@@ -52,7 +54,7 @@ from content0.db.models import (
     PropertyItem,
     Publication,
 )
-from content0.db.session import tenant_session
+from content0.db.session import after_commit, tenant_session
 from content0.errors import Conflict, NotFound, ValidationFailed
 from content0.ids import new_id
 from content0.logging import get_logger
@@ -72,6 +74,10 @@ LATE_LIMIT = dt.timedelta(hours=24)
 NOT_APPROVED = "Approve this post before you schedule or publish it."
 NOT_ON_CHANNEL = "This post is not made for that channel."
 PAST = "That time has already passed. Pick a later time, or publish it now."
+BEING_PUBLISHED = "This post is being published right now."
+ALREADY_OUT = "This post has already gone out. To post it again, first mark it as deleted, or add it as a new post."
+UNCONFIRMED = ("Zernio has not confirmed that this post is off its schedule, so it may still go out. Try again in a "
+               "minute.")
 
 
 # --- views -------------------------------------------------------------------------------------------------------
@@ -144,45 +150,94 @@ def sync_post_status(session: Session, ctx: TenantContext, post: Post) -> None:
         record_revision(session, ctx, post.id, "status", summary)
 
 
-def cancel_pending(session: Session, post_id: str) -> int:
-    """Cancel every unpublished publication of the post (a content change, or the post left approval)."""
-    count = 0
+def cancel_pending(session: Session, ctx: TenantContext, post_id: str) -> int:
+    """Cancel every unpublished publication of the post (a content change, or the post left approval). A copy that
+    Zernio cannot be made to drop is named on the post and on the Calendar until it is gone (``notices``)."""
+    from content0.publishing.handoff import may_be_held
+
+    count, held = 0, []
     for row in _rows(session, post_id).values():
         if row.status in PENDING:
             row.status, row.next_attempt_at, row.error = "cancelled", None, None
-            if row.service_post_id and row.service_state == "accepted":
-                row.service_state = "cancel_pending"      # A224: the tick deletes the service's copy
+            if may_be_held(row):
+                row.service_state = "cancel_pending"      # A224: the service's copy goes too
+                held.append(row.id)
             count += 1
+    if held:
+        after_commit(session, lambda: _cancel_held(ctx, held))
     return count
 
 
+def _cancel_held(ctx: TenantContext, publication_ids: list[str]) -> None:
+    """Right after the change is saved, so that the old version cannot go out meanwhile; the tick tries again."""
+    from content0.publishing import handoff
+
+    for publication_id in publication_ids:
+        try:
+            handoff.cancel_remote(ctx, publication_id, enforce_limit=False)
+        except Exception as exc:  # noqa: BLE001 - the change itself is saved; the tick cancels
+            log.warning("cancel_after_change_failed", publication_id=publication_id, error=type(exc).__name__)
+
+
+def release(ctx: TenantContext, publication_id: str,
+            then: Callable[[Session, Publication], None] | None = None, *, enforce_limit: bool = True) -> None:
+    """Take the publication off the posting service's schedule and apply ``then`` in the same step, or refuse (409)
+    when it is not certain that nothing goes out any more."""
+    from content0.publishing import handoff
+
+    outcome = handoff.cancel_remote(ctx, publication_id, enforce_limit=enforce_limit, then=then)
+    if outcome == "live":
+        raise Conflict("conflict", handoff.GONE_OUT)
+    if outcome == "not_connected":
+        raise Conflict("publisher_not_connected", f"Zernio holds this post. {handoff.CONNECT_AGAIN}")
+    if outcome != "gone":
+        raise Conflict("conflict", UNCONFIRMED)
+
+
 def on_approved(session: Session, ctx: TenantContext, post: Post) -> None:
-    """A190: a post made for a calendar slot is scheduled at the slot's time when it is approved. A time that has
-    passed schedules nothing on a channel the posting service posts to: it would go out at once, unasked (A235)."""
+    """A190: a post made for a calendar slot is scheduled at the slot's time when it is approved; each channel that
+    had a time before an edit keeps that time (A237). A time that has passed schedules nothing on a channel the
+    posting service posts to: it would go out at once, unasked (A235)."""
     from content0.posts.upload import publish_at
     from content0.publishing.handoff import service_account
 
     slot = session.get(CalendarSlot, post.slot_id) if post.slot_id else None
-    at = slot.starts_at if slot is not None and slot.starts_at is not None else publish_at(post)   # A205
-    if at is None:
-        return
-    passed = ensure_utc(at) <= utc_now()
+    rows = _rows(session, post.id)
     for channel in _channels(post):
-        if not (passed and service_account(session, post, channel) is not None):
-            _schedule_row(session, post, channel, at)
+        before = rows.get(channel)
+        at = before.scheduled_at if before is not None and before.status == "cancelled" else None
+        at = at or publish_at(post) or (slot.starts_at if slot is not None else None)      # A205
+        if at is None or (ensure_utc(at) <= utc_now() and service_account(session, post, channel) is not None):
+            continue
+        own = before is not None and before.status == "cancelled" and before.mode == "by_hand"
+        row = _schedule_row(session, post, channel, at)
+        if own and row.status == "scheduled":
+            row.mode = "by_hand"                    # an approval never turns "I post it myself" into "Zernio does"
     sync_post_status(session, ctx, post)
 
 
 def _schedule_row(session: Session, post: Post, channel: str, at: dt.datetime) -> Publication:
+    """Give the channel this time. Not for a copy the service holds and keeps: that one moves there first."""
+    from content0.publishing.handoff import _bump_key, may_be_held, service_account
+
     row = _row_for(session, post, channel)
-    if row.status == "published":
-        return row
-    if row.status in ("cancelled", "failed", "publishing"):
-        attempt = int(row.idempotency_key.rsplit(":", 1)[-1]) + 1 if ":" in row.idempotency_key else 2
-        row.idempotency_key = f"{row.id}:{attempt}"     # a new hand-off after a cancel is a new post
-        row.attempts = 0
+    account = service_account(session, post, channel)
+    if row.status == "published" or (row.status == "publishing" and row.service_state == "accepted"):
+        return row                                      # out, or on its way out
+    if may_be_held(row) and (row.status != "scheduled" or _other_account(row, account)):
+        row.service_state = "cancel_pending"            # the earlier copy goes first, then this one gets a new key
+    elif not may_be_held(row) and row.status in ("cancelled", "failed", "publishing"):
+        _bump_key(row)                                  # a new hand-off after a cancel is a new post
+    # what the person sees when they confirm the time: posted for them, or by themselves (A237)
+    row.mode = "publisher" if account is not None else "by_hand"
     row.status, row.scheduled_at, row.error, row.next_attempt_at = "scheduled", ensure_utc(at), None, None
+    row.attempts = 0
     return row
+
+
+def _other_account(row: Publication, account: ChannelAccount | None) -> bool:
+    """The service holds it for another page than the one picked now: whoever schedules it again means the new one."""
+    return account is not None and row.service_account_id not in (None, account.external_account_id)
 
 
 # --- the state of a post -----------------------------------------------------------------------------------------
@@ -207,6 +262,7 @@ def publishing_state(ctx: TenantContext, post_id: str) -> PublishingState:
         slot = session.get(CalendarSlot, post.slot_id) if post.slot_id else None
         publications = [view(rows[channel]) for channel in _channels(post)
                         if channel in rows and rows[channel].status != "cancelled"]
+        said = notices(post, rows.values())
         status, brand_id = post.status, post.brand_id
     publisher = get_deps().providers.publisher
     state, channels = _publisher_for(ctx, publisher, brand_id)
@@ -214,7 +270,25 @@ def publishing_state(ctx: TenantContext, post_id: str) -> PublishingState:
         post_id=post_id, post_status=status, publisher=state,  # type: ignore[arg-type]
         publisher_channels=sorted(channels),  # type: ignore[arg-type]
         publications=publications, suggested_at=slot.starts_at if slot is not None else None,
-        warnings=_warnings(ctx, post_id) if status in POSTABLE else [])
+        warnings=_warnings(ctx, post_id) if status in POSTABLE else [], notices=said)
+
+
+def notices(post: Post, rows: Iterable[Publication]) -> list[PublicationNotice]:
+    """What someone must know although the post itself does not show it: an earlier version that is still on Zernio's
+    schedule, or one that went out while the post was being changed (A237)."""
+    found = []
+    for row in rows:
+        message, url = None, None
+        code = (row.error or {}).get("code")
+        if row.error and (row.status == "cancelled" or code in ("still_held", "held_elsewhere", "old_version")):
+            message, url = row.error.get("message"), row.url
+        elif row.status == "published" and post.status in ("draft", "in_review", "changes_requested"):
+            message = "The earlier version of this post is out. Your changes since then are not on the page."
+            url = row.url
+        if message:
+            found.append(PublicationNotice(channel=row.channel, message=message, url=url,  # type: ignore[arg-type]
+                                           removable=code == "held_elsewhere"))
+    return found
 
 
 def _publisher_for(ctx: TenantContext, publisher: object, brand_id: str):  # noqa: ANN202
@@ -314,29 +388,58 @@ def _publish_now_service(ctx: TenantContext, post_id: str, channel: str, channel
         row = _row_for(session, post, channel)
         if row.status == "published":
             raise Conflict("conflict", "This channel is already published.")
-        if row.status == "publishing" and row.service_state in ("submitting", "unknown", "accepted"):
-            raise Conflict("conflict", "This post is being published right now.")
-        if row.status in ("cancelled", "failed", "ready_to_post") and row.service_state != "accepted":
+        if row.status == "publishing" and handoff.may_be_held(row):
+            raise Conflict("conflict", BEING_PUBLISHED)
+        if not _held(row) or _other_account(row, handoff.service_account(session, post, channel)):
             _schedule_row(session, post, channel, utc_now())
-        row.mode, row.error = "publisher", None
         publication_id = row.id
     outcome = handoff.submit(ctx, publication_id, publish_now=True)
     log.info("publish_now", publication_id=publication_id, channel=channel, outcome=outcome)
+    if outcome == "old_out":
+        raise Conflict("conflict", handoff.OLD_VERSION)
     return publishing_state(ctx, post_id)
 
 
-def _service_follow_up(ctx: TenantContext, post_id: str, channels: list[str], at: dt.datetime) -> None:
-    """After scheduling: hand new times to the posting service, or move the time of a copy it already holds."""
+def _held(row: Publication) -> bool:
+    """On the service's schedule, confirmed: its time changes only when it changed there (A237)."""
+    return row.status == "scheduled" and row.service_state == "accepted" and bool(row.service_post_id)
+
+
+def _service_follow_up(ctx: TenantContext, post_id: str, channels: list[str], at: dt.datetime,
+                       held: list[str]) -> None:
+    """After scheduling: move the copies the posting service holds (``held``) and hand it the others. One that fails
+    does not stop the others; the first problem is raised at the end."""
+    from content0.posts.upload import set_publish_at
     from content0.publishing import handoff
 
-    with tenant_session(ctx) as session:
-        rows = [(row.id, row.service_state, row.service_post_id) for channel, row in _rows(session, post_id).items()
-                if channel in channels and handoff.uses_service(session, row) and row.status == "scheduled"]
-    for publication_id, state, remote_id in rows:
-        if state == "accepted" and remote_id:
+    problem: Conflict | None = None
+    for publication_id in held:
+        try:
             handoff.reschedule_remote(ctx, publication_id, at)
-        else:
-            handoff.submit(ctx, publication_id)
+        except Conflict as exc:
+            problem = problem or exc
+    with tenant_session(ctx) as session:
+        new = [row.id for channel, row in _rows(session, post_id).items()
+               if channel in channels and row.id not in held and row.status == "scheduled"
+               and handoff.uses_service(session, row)]
+    for publication_id in new:
+        try:
+            if handoff.submit(ctx, publication_id) == "old_out":
+                problem = problem or Conflict("conflict", handoff.OLD_VERSION)
+        except Conflict as exc:
+            problem = problem or exc
+    with tenant_session(ctx) as session:
+        post = _post(session, post_id)
+        if problem is None and set(channels) >= {channel for channel in _channels(post)
+                                                 if channel not in _published_channels(session, post_id)}:
+            set_publish_at(post, ensure_utc(at))        # one time for the whole post; else each channel has its own
+        sync_post_status(session, ctx, post)
+    if problem is not None:
+        raise problem
+
+
+def _published_channels(session: Session, post_id: str) -> set[str]:
+    return {channel for channel, row in _rows(session, post_id).items() if row.status == "published"}
 
 
 def _require_postable(post: Post) -> None:
@@ -357,23 +460,33 @@ def schedule(ctx: TenantContext, post_id: str, body: ScheduleRequest) -> Publish
         channels = body.channels or _channels(post)
         for channel in channels:
             _require_channel(post, channel)
-        _schedule_channels(session, ctx, post, channels, body.at)
-    _service_follow_up(ctx, post_id, channels, body.at)
+        held = _schedule_channels(session, ctx, post, channels, body.at)
+    _service_follow_up(ctx, post_id, channels, body.at, held)
     return publishing_state(ctx, post_id)
 
 
 def _schedule_channels(session: Session, ctx: TenantContext, post: Post, channels: list[str],
-                       at: dt.datetime) -> None:
-    from content0.posts.upload import set_publish_at
-    from content0.publishing.handoff import service_account
+                       at: dt.datetime) -> list[str]:
+    """Give the channels this time. Returns the publications the posting service holds: those keep their time until
+    it is changed there (``_service_follow_up``)."""
+    from content0.publishing.handoff import may_be_held, service_account
 
-    if ensure_utc(at) <= utc_now() and any(service_account(session, post, channel) for channel in channels):
+    rows = {channel: row for channel, row in _rows(session, post.id).items() if channel in channels}
+    if any(row.status == "publishing" and may_be_held(row) for row in rows.values()):
+        raise Conflict("conflict", BEING_PUBLISHED)
+    if set(channels) <= _published_channels(session, post.id):
+        raise Conflict("conflict", ALREADY_OUT)
+    held = [row.id for channel, row in rows.items()
+            if _held(row) and not _other_account(row, service_account(session, post, channel))]
+    if ensure_utc(at) <= utc_now() and (any(may_be_held(row) for row in rows.values())
+                                        or any(service_account(session, post, item) for item in channels)):
         raise ValidationFailed(PAST)              # the posting service would post it at once
     for channel in channels:
-        _schedule_row(session, post, channel, at)
-    set_publish_at(post, ensure_utc(at))
+        if channel not in rows or rows[channel].id not in held:
+            _schedule_row(session, post, channel, at)
     _audit(session, ctx, "post.scheduled", post.id, {"at": at.isoformat(), "channels": channels})
     sync_post_status(session, ctx, post)
+    return held
 
 
 def approve_and_schedule(ctx: TenantContext, post_id: str, body: ApproveAndSchedule) -> PublishingState:
@@ -401,34 +514,37 @@ def approve_and_schedule(ctx: TenantContext, post_id: str, body: ApproveAndSched
             apply_transition(session, ctx, post, "in_review", announce=False)
         if post.status == "in_review":
             apply_transition(session, ctx, post, "approved")
-        _schedule_channels(session, ctx, post, channels, body.at)
-    _service_follow_up(ctx, post_id, channels, body.at)
+        held = _schedule_channels(session, ctx, post, channels, body.at)
+    _service_follow_up(ctx, post_id, channels, body.at, held)
     return publishing_state(ctx, post_id)
 
 
 def unschedule(ctx: TenantContext, post_id: str) -> PublishingState:
     from content0.posts.upload import set_publish_at
-    from content0.publishing import handoff
+
+    def free(_session: Session, row: Publication) -> None:
+        if row.status in PENDING:
+            row.scheduled_at, row.next_attempt_at, row.error = None, None, None
+            row.status = "ready_to_post"
 
     require_role(ctx, "editor")
     with tenant_session(ctx) as session:
-        post = _post(session, post_id)
-        _require_postable(post)
-        held = [row.id for row in _rows(session, post_id).values()
-                if row.status in PENDING and row.service_state == "accepted" and row.service_post_id]
-    for publication_id in held:                     # A224: cancel the service's copy first (refused when too late)
-        if not handoff.cancel_remote(ctx, publication_id):
-            raise Conflict("conflict", "Zernio could not cancel this post yet. Try again in a minute; until then it "
-                                       "stays scheduled there.")
+        _require_postable(_post(session, post_id))
+        waiting = [row.id for row in _rows(session, post_id).values() if row.status in PENDING]
+    problem: Conflict | None = None
+    for publication_id in waiting:                  # A224: cancel the service's copy first (refused when too late)
+        try:
+            release(ctx, publication_id, free)
+        except Conflict as exc:
+            problem = problem or exc
     with tenant_session(ctx) as session:
         post = _post(session, post_id)
-        for row in _rows(session, post_id).values():
-            if row.status in PENDING:
-                row.scheduled_at, row.next_attempt_at, row.error = None, None, None
-                row.status = "ready_to_post"
-        set_publish_at(post, None)
-        _audit(session, ctx, "post.unscheduled", post_id, {})
+        if problem is None:
+            set_publish_at(post, None)
+            _audit(session, ctx, "post.unscheduled", post_id, {})
         sync_post_status(session, ctx, post)
+    if problem is not None:
+        raise problem
     return publishing_state(ctx, post_id)
 
 
@@ -445,18 +561,29 @@ def _record_on_slot(session: Session, post: Post, channel: str, url: str | None)
 
 def mark_published(ctx: TenantContext, post_id: str, channel: str, body: MarkPublished) -> PublishingState:
     """The person posted from the pack: store the live link, who and when; the post follows (A192)."""
+    from content0.publishing import handoff
+
     require_role(ctx, "editor")
+    with tenant_session(ctx) as session:
+        row = _rows(session, _post(session, post_id).id).get(channel)
+        leftover = row.id if row is not None and row.service_state == "cancel_pending" else None
+    if leftover:
+        handoff.cancel_remote(ctx, leftover, enforce_limit=False)
     with tenant_session(ctx) as session:
         post = _post(session, post_id)
         _require_postable(post)
         _require_channel(post, channel)
         row = _row_for(session, post, channel)
-        if row.service_state in ("accepted", "submitting", "unknown") and row.status != "published":
+        code = (row.error or {}).get("code")
+        by_service = row.status == "publishing" and code in ("no_link", "old_no_link")
+        if handoff.may_be_held(row) and row.status != "published" and not by_service:
             raise Conflict("conflict", "Zernio holds this post and will publish it. Cancel the schedule first if you "
                                        "post it by hand.")
         row.status, row.url, row.error, row.next_attempt_at = "published", body.url, None, None
         row.published_at = body.published_at or utc_now()
-        row.published_by = ctx.actor.sub
+        row.published_by = "publisher" if by_service else ctx.actor.sub
+        if code == "old_no_link":
+            row.error = handoff._error("old_version", handoff.OLD_VERSION)
         _record_on_slot(session, post, channel, body.url)
         _audit(session, ctx, "publication.published", post_id, {"channel": channel, "url": body.url, "by": "hand"})
         sync_post_status(session, ctx, post)
@@ -529,52 +656,85 @@ def _publication(session: Session, publication_id: str) -> Publication:
 
 
 def retry(ctx: TenantContext, publication_id: str) -> PublishingState:
-    """A failed hand-off is tried again at the next tick, with a fresh round of retries."""
+    """A failed hand-off is tried again at the next tick, with a fresh round of retries; one the posting service took
+    and could not publish is dropped there first (or found to be out after all) and sent again now, as a new post."""
+    from content0.publishing import handoff
+
+    def again(session: Session, row: Publication) -> None:
+        if row.status == "failed":
+            row.status, row.attempts, row.error = "scheduled", 0, None
+            row.scheduled_at, row.next_attempt_at = utc_now(), None
+            if handoff.uses_service(session, row):
+                row.mode = "publisher"
+
     require_role(ctx, "editor")
     with tenant_session(ctx) as session:
         row = _publication(session, publication_id)
         if row.status != "failed":
             raise Conflict("conflict", "Only a failed publication can be retried.")
-        if row.service_post_id:                     # the service holds the failed post: the retry is a new post
-            row.service_state = "cancel_pending" if row.service_state == "accepted" else row.service_state
-            stale = row.service_post_id
-        else:
-            stale = None
-        row.status, row.attempts, row.error = "scheduled", 0, None
-        row.scheduled_at, row.next_attempt_at = utc_now(), None
-        post_id = row.post_id
-    if stale:
-        _retry_with_service(ctx, publication_id)
+        post_id, held = row.post_id, handoff.may_be_held(row)
+    release(ctx, publication_id, again, enforce_limit=False)
+    if held:
+        handoff.submit(ctx, publication_id, publish_now=True)
     return publishing_state(ctx, post_id)
 
 
-def _retry_with_service(ctx: TenantContext, publication_id: str) -> None:
+def confirm_removed(ctx: TenantContext, post_id: str, channel: str) -> PublishingState:
+    """A237: the person deleted Zernio's copy there themselves, where content0 cannot look (its account is not
+    connected any more). Asked first all the same; a copy that is in reach is removed and nobody's word is needed."""
     from content0.publishing import handoff
 
-    handoff.cancel_remote(ctx, publication_id, enforce_limit=False)   # drops the failed copy and makes a new key
+    def freed(_session: Session, row: Publication) -> None:
+        if not replaced and row.status in PENDING:      # nothing newer waits for it: back to "ready to post"
+            row.status, row.scheduled_at, row.error, row.next_attempt_at = "ready_to_post", None, None, None
+
+    require_role(ctx, "editor")
     with tenant_session(ctx) as session:
-        row = session.get(Publication, publication_id)
-        if row is not None and row.service_state == "cancel_pending":
-            return                                  # the delete did not go through; the tick tries again
-    handoff.submit(ctx, publication_id, publish_now=True)
+        row = _rows(session, _post(session, post_id).id).get(channel)
+        if row is None or row.status == "published" or not handoff.may_be_held(row):
+            raise Conflict("conflict", "Zernio holds nothing of this post that content0 knows of.")
+        publication_id, replaced = row.id, row.service_state == "cancel_pending"
+    try:
+        release(ctx, publication_id, freed, enforce_limit=False)
+    except Conflict as exc:
+        if exc.code != "publisher_not_connected":
+            raise
+        with tenant_session(ctx) as session:
+            row = _publication(session, publication_id)
+            handoff.free(row)
+            freed(session, row)
+    with tenant_session(ctx) as session:
+        post = _post(session, post_id)
+        _audit(session, ctx, "publication.removed_in_service", post_id, {"channel": channel})
+        sync_post_status(session, ctx, post)
+    handoff.submit(ctx, publication_id)                 # a newer version that waited for this
+    return publishing_state(ctx, post_id)
 
 
 def by_hand(ctx: TenantContext, publication_id: str) -> PublishingState:
     """"Post by hand instead": the publication waits for a person and the publisher is never called for it."""
     from content0.publishing import handoff
 
+    def to_person(_session: Session, row: Publication) -> None:
+        if row.status in PENDING:
+            row.status, row.mode, row.error, row.next_attempt_at = "ready_to_post", "by_hand", None, None
+
     require_role(ctx, "editor")
     with tenant_session(ctx) as session:
         row = _publication(session, publication_id)
         if row.status not in PENDING:
             raise Conflict("conflict", "This publication is not waiting to be posted.")
-        held = row.service_state == "accepted" and bool(row.service_post_id) and row.status != "failed"
-    if held and not handoff.cancel_remote(ctx, publication_id):
-        raise Conflict("conflict", "Zernio could not cancel its copy yet; try again in a minute.")
-    with tenant_session(ctx) as session:
-        row = _publication(session, publication_id)
-        row.status, row.mode, row.error, row.next_attempt_at = "ready_to_post", "by_hand", None, None
         post_id = row.post_id
+        refused = row.status == "failed" and row.service_state == "accepted"     # it said no: nothing goes out
+    try:
+        release(ctx, publication_id, to_person, enforce_limit=not refused)
+    except Conflict as exc:
+        if not (refused and exc.code == "publisher_not_connected"):
+            raise
+        with tenant_session(ctx) as session:        # nobody can ask Zernio, and what it has did not go out
+            row = _publication(session, publication_id)
+            handoff.free(row)
+            to_person(session, row)
     return publishing_state(ctx, post_id)
 
 
@@ -710,6 +870,7 @@ def process_due(ctx: TenantContext, now: dt.datetime | None = None) -> dict[str,
     from content0.deps import get_deps
     from content0.posts.pack import build_pack
     from content0.providers.base import PublishRequest
+    from content0.publishing.handoff import may_be_held
 
     now = now or utc_now()
     publisher = get_deps().providers.publisher
@@ -728,12 +889,13 @@ def process_due(ctx: TenantContext, now: dt.datetime | None = None) -> dict[str,
             post = session.get(Post, row.post_id)
             account = session.scalar(select(ChannelAccount).where(
                 ChannelAccount.brand_id == post.brand_id, ChannelAccount.channel == row.channel)) if post else None
-            if account is not None and account.external_account_id and account.mode == "publisher" \
-                    and getattr(publisher, "key", "none") == "zernio":
-                continue                            # A224: the posting service holds it (handoff.sync)
+            service = getattr(publisher, "key", "none") == "zernio"
+            if may_be_held(row) or (service and row.mode == "publisher" and account is not None
+                                    and account.external_account_id and account.mode == "publisher"):
+                continue                            # A224: the posting service holds it, or gets it (handoff.sync)
             late = now - ensure_utc(row.scheduled_at) > LATE_LIMIT and row.attempts == 0
             who = acting_for(session, ctx, post) if post is not None else None
-            if (connected and account is not None and account.mode == "publisher" and not late
+            if (connected and not service and account is not None and account.mode == "publisher" and not late
                     and row.channel in can_post and post is not None
                     and (not hasattr(publisher, "state_for")
                          or publisher.state_for(ctx, who).state == "connected")):

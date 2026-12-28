@@ -9,7 +9,7 @@ import { useSession } from "../../app/session";
 import { Button, Dialog, ErrorNote, TextInput, useToast } from "../../ui";
 import { useTargets } from "../figma/api";
 import { channelName } from "../posts/shared";
-import { defaultScheduleValue, localTime, toLocalInput, useRefreshPublishing } from "./api";
+import { defaultScheduleValue, localTime, notSettled, toLocalInput, useRefreshPublishing } from "./api";
 
 const WAITING = ["draft", "in_review", "changes_requested"];
 
@@ -29,7 +29,8 @@ function Form({ post, suggested }: { post: PostDetail; suggested: string | null 
     onSuccess: (state) => {
       setAsking(false);
       const failed = state.publications.some((item) => item.status === "failed");
-      toast.show(failed ? "Approved, but Zernio did not take it. See below." : "Approved and scheduled", failed ? "error" : "success");
+      const open = notSettled(state);
+      toast.show(failed ? "Approved, but Zernio did not take it. See below." : open ? `Approved. ${open}` : "Approved and scheduled", failed || open ? "error" : "success");
     },
     onSettled: () => {
       refresh(post.id);

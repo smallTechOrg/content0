@@ -189,7 +189,7 @@ def apply_transition(session: Session, ctx: TenantContext, post: Post, target: s
     from content0.publishing import service as publishing
 
     if source in ("approved", "scheduled") and target != "approved":
-        publishing.cancel_pending(session, post_id)
+        publishing.cancel_pending(session, ctx, post_id)
     if target == "approved":
         publishing.on_approved(session, ctx, post)      # A190: a slot's post is scheduled at the slot's time
 

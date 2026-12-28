@@ -7,7 +7,7 @@ import { api } from "../../api/client";
 import type { PublishingState, ScheduleRequest, UpcomingItem } from "../../api/types";
 import { Button, Dialog, ErrorNote, Field, TextInput, useToast } from "../../ui";
 import { channelName } from "../posts/shared";
-import { toLocalInput, useRefreshPublishing } from "../publish/api";
+import { notSettled, toLocalInput, useRefreshPublishing } from "../publish/api";
 import { zonedParts } from "./CalendarGrid";
 import { instantLabel } from "./model";
 
@@ -32,11 +32,12 @@ export function MoveDialog({ item, day, timeZone, onClose }: { item: UpcomingIte
   const past = valid && date.getTime() <= Date.now();
   const move = useMutation({
     mutationFn: () => api.put<PublishingState>(`/posts/${encodeURIComponent(item.post_id)}/schedule`, { at: date.toISOString(), channels: [item.channel] } satisfies ScheduleRequest),
-    onSuccess: () => {
-      toast.show("Moved", "success");
-      refresh(item.post_id);
+    onSuccess: (state) => {
+      const open = notSettled(state, [item.channel]);
+      toast.show(open ?? "Moved", open ? "error" : "success");
       onClose();
     },
+    onSettled: () => refresh(item.post_id), // after a refusal too: the time shown is the one Zernio has
   });
   return (
     <Dialog

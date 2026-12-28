@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -16,6 +16,7 @@ from content0.errors import TenantViolation
 from content0.tenancy.context import TenantContext, is_tenant_slug
 
 _TENANT_KEY = "content0_tenant"
+_AFTER_KEY = "content0_after_commit"
 
 
 def _filter_by_tenant(state: ORMExecuteState) -> None:
@@ -70,3 +71,11 @@ def tenant_session(ctx: TenantContext) -> Iterator[Session]:
         raise
     finally:
         session.close()
+    for action in session.info.get(_AFTER_KEY, ()):
+        action()
+
+
+def after_commit(session: Session, action: Callable[[], None]) -> None:
+    """Run ``action`` once the work is saved and the connection is back in the pool; not at all after a rollback. For
+    slow calls to other services. ``action`` handles its own errors: what was saved stays saved."""
+    session.info.setdefault(_AFTER_KEY, []).append(action)

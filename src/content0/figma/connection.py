@@ -138,8 +138,8 @@ class FigmaConnections:
 
         require_role(ctx, "admin")
         token = body.token.strip()
-        if not token or any(ch.isspace() for ch in token):
-            raise ValidationFailed("Paste the whole token from Figma, without spaces.")
+        if not token or not token.isascii() or any(ch.isspace() for ch in token):
+            raise ValidationFailed("Paste the whole token from Figma, without spaces or \"…\".")
         account = _run(self._check(token))
         with tenant_session(ctx) as session:
             row = session.scalar(select(ToolConnection).where(ToolConnection.tool == TOOL))

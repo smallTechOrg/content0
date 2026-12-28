@@ -103,21 +103,22 @@ ENV_VARS+="|CONTENT0_LLM_BASE_URL=${LLM_BASE_URL}|CONTENT0_LLM_MODEL=${LLM_MODEL
 SECRETS="CONTENT0_DATABASE_URL=content0-${STAGE}-db-url:latest"
 SECRETS+=",CONTENT0_SECRET_KEY=content0-${STAGE}-secret-key:latest"
 SECRETS+=",CONTENT0_INTERNAL_TOKEN=content0-${STAGE}-internal-token:latest"
-SECRETS+=",CONTENT0_LLM_API_KEY=content0-${STAGE}-router0-api-key:latest"
 SECRETS+=",CONTENT0_ZER0_CLIENT_SECRET=content0-zer0-client-secret:latest"
 if [ "$STAGE" = production ]; then
   SECRETS+=",CONTENT0_MCP_TOKEN=content0-mcp-token:latest"   # Zer0 calls only the registry's /mcp (production)
 fi
-# Zernio (posting and reading LinkedIn pages, X, Instagram): optional. Mounted only once content0-<stage>-zernio-api-key
-# has a value, since Cloud Run refuses a revision whose secret has no version. Without it, a tenant pastes its own key
-# on Connections. A dry run assumes it is set.
-ZERNIO_SECRET="content0-${STAGE}-zernio-api-key"
-if [ "$DRY" -eq 1 ] || [ -n "$(gcloud --project "$PROJECT" secrets versions list "$ZERNIO_SECRET" \
-    --filter=state:ENABLED --limit=1 --format='value(name)' 2>/dev/null)" ]; then
-  SECRETS+=",CONTENT0_ZERNIO_API_KEY=${ZERNIO_SECRET}:latest"
-else
-  echo "==> ${ZERNIO_SECRET} has no value: CONTENT0_ZERNIO_API_KEY not mounted (paste the key on Connections)"
-fi
+# Optional ones are mounted only once their secret has a value, since Cloud Run refuses a revision whose secret has no
+# version. A dry run assumes they are set.
+optional_secret() {  # variable, secret, what to do without it
+  if [ "$DRY" -eq 1 ] || [ -n "$(gcloud --project "$PROJECT" secrets versions list "$2" \
+      --filter=state:ENABLED --limit=1 --format='value(name)' 2>/dev/null)" ]; then
+    SECRETS+=",$1=$2:latest"
+  else
+    echo "==> $2 has no value: $1 not mounted ($3)"
+  fi
+}
+optional_secret CONTENT0_LLM_API_KEY "content0-${STAGE}-router0-api-key" "making posts and importing a brand are off"
+optional_secret CONTENT0_ZERNIO_API_KEY "content0-${STAGE}-zernio-api-key" "paste the Zernio key on Connections"
 
 echo "==> deploy ${SERVICE} (${IMAGE}, version ${VERSION})"
 # Public access is Terraform's (no --allow-unauthenticated here). One request runs one job: a 60-minute

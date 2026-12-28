@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import type { PostStatus } from "../../api/types";
 import { ErrorNote } from "../../ui";
 import { useLineup } from "../figma/api";
+import { channelName } from "../posts/shared";
 import { instantLabel } from "./model";
 
 function Count({ n, one, many, brandId, status, testId }: { n: number; one: string; many: string; brandId: string; status: PostStatus; testId: string }) {
@@ -37,6 +38,18 @@ export function LineupStrip({ brandId, timeZone }: { brandId: string; timeZone: 
           <Count n={lineup.in_review} one="waits for approval" many="wait for approval" brandId={brandId} status="in_review" testId="lineup-in-review" />
           <Count n={lineup.drafts} one="draft" many="drafts" brandId={brandId} status="draft" testId="lineup-drafts" />
         </p>
+      ) : null}
+      {lineup.problems.length > 0 ? (
+        <ul data-testid="lineup-problems" className="grid min-w-0 gap-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-950">
+          {lineup.problems.map((problem) => (
+            <li key={`${problem.post_id}-${problem.channel}`} className="min-w-0 break-words">
+              <Link to={`/posts/${problem.post_id}`} className="font-semibold text-indigo-700 hover:underline">
+                {problem.title}
+              </Link>{" "}
+              on {channelName(problem.channel)}: {problem.message}
+            </li>
+          ))}
+        </ul>
       ) : null}
       <p className="text-xs text-slate-500">Posts scheduled inside LinkedIn itself do not show here until they are out.</p>
     </section>

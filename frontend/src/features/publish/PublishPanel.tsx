@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormEvent } from "react";
 import { useState } from "react";
 
-import { api, describeError } from "../../api/client";
+import { api, ApiError, describeError } from "../../api/client";
 import type {
   Channel,
   ChannelAccount,
@@ -27,7 +27,8 @@ import { keys } from "../../app/query";
 import { useSession } from "../../app/session";
 import { Badge, Button, ErrorNote, TextInput, useToast } from "../../ui";
 import { channelName, Loading } from "../posts/shared";
-import { defaultScheduleValue, localTime, publicationLabel, publicationTone, toLocalInput, usePublishing, useRefreshPublishing } from "./api";
+import { RemovedInZernio } from "./Notices";
+import { defaultScheduleValue, localTime, notSettled, publicationLabel, publicationTone, toLocalInput, usePublishing, useRefreshPublishing } from "./api";
 import type { ShownPublication } from "./api";
 import { usePostingState } from "./posting";
 
@@ -146,6 +147,7 @@ function WhatGoes({ post, channels, targets }: { post: PostDetail; channels: Cha
 
 /** Publish one channel now: through Zernio (``account`` set) or the LinkedIn page publisher. */
 function PublishNow({ post, channel, account, onDone }: { post: PostDetail; channel: Channel; account: string | undefined; onDone: (state: PublishingState) => void }) {
+  const refresh = useRefreshPublishing();
   const [open, setOpen] = useState(false);
   const viaService = account !== undefined;
   const go = useMutation({
@@ -154,6 +156,7 @@ function PublishNow({ post, channel, account, onDone }: { post: PostDetail; chan
       setOpen(false);
       onDone(state);
     },
+    onError: () => refresh(post.id), // a refusal can come with news, such as an earlier version that went out
   });
 
   if (!open) {
@@ -198,16 +201,17 @@ function HandedOver({ postId, publication }: { postId: string; publication: Publ
     mutationFn: () => api.delete<PublishingState>(path),
     onSuccess: () => {
       toast.show("Schedule cancelled at Zernio", "success");
-      refresh(postId);
     },
+    onSettled: () => refresh(postId),
   });
   const move = useMutation({
     mutationFn: (body: ScheduleRequest) => api.put<PublishingState>(path, body),
-    onSuccess: () => {
+    onSuccess: (state) => {
       setMoving(false);
-      toast.show("Rescheduled with Zernio", "success");
-      refresh(postId);
+      const open = notSettled(state, [publication.channel]);
+      toast.show(open ?? "Rescheduled with Zernio", open ? "error" : "success");
     },
+    onSettled: () => refresh(postId),
   });
   const date = new Date(at);
   const valid = at !== "" && !Number.isNaN(date.getTime());
@@ -250,6 +254,7 @@ function HandedOver({ postId, publication }: { postId: string; publication: Publ
         )
       ) : null}
       <InlineError error={cancel.error ?? move.error} testId="handed-over-error" />
+      {cancel.error instanceof ApiError && cancel.error.code === "publisher_not_connected" ? <RemovedInZernio postId={postId} channel={publication.channel} /> : null}
     </div>
   );
 }
@@ -301,9 +306,10 @@ function ChannelRow({ post, channel, publication, canEdit, direct, account }: Ro
   const published = (state: PublishingState) => {
     client.setQueryData(keys.postPublishing(postId), state);
     const now = state.publications.find((item) => item.channel === channel);
+    const open = notSettled(state, [channel]);
     if (now?.status === "published") toast.show(`Published on ${channelName(channel)}`, "success");
     else if (now?.status === "failed") toast.show("Posting did not go through", "error");
-    else toast.show(`Handed to Zernio for ${channelName(channel)}`, "success");
+    else toast.show(open ?? `Handed to Zernio for ${channelName(channel)}`, open ? "error" : "success");
     refresh(postId);
   };
   const viaService = account !== undefined;
@@ -365,6 +371,16 @@ function ChannelRow({ post, channel, publication, canEdit, direct, account }: Ro
       ) : (
         <>
           {handedOver && publication ? <HandedOver postId={postId} publication={publication} /> : null}
+          {status !== "failed" && publication?.error ? (
+            <p data-testid={`publish-waiting-${channel}`} className="break-words rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-950">
+              {publication.error.message}
+            </p>
+          ) : null}
+          {status === "scheduled" && viaService && publication?.mode === "by_hand" ? (
+            <p data-testid={`publish-own-${channel}`} className="break-words text-sm text-slate-700">
+              You post this one yourself. To have Zernio post it to {account}, unschedule it and schedule it again.
+            </p>
+          ) : null}
           {direct?.autoAt && status === "scheduled" ? (
             <p data-testid="publish-auto-linkedin" className="text-sm text-slate-700">
               Posts to the LinkedIn page automatically at {localTime(direct.autoAt)}
@@ -399,7 +415,7 @@ function ChannelRow({ post, channel, publication, canEdit, direct, account }: Ro
               <InlineError error={retry.error ?? byHand.error} testId={`publish-failed-error-${channel}`} />
             </div>
           ) : null}
-          {canEdit && !handedOver ? (
+          {canEdit && (!handedOver || publication?.error?.code.endsWith("no_link")) ? (
             <form
               className="flex min-w-0 flex-col gap-2 sm:flex-row"
               onSubmit={(event) => {
@@ -442,16 +458,15 @@ function ScheduleControl({ post, state, canEdit, targets }: { post: PostDetail; 
     onSuccess: (next) => {
       setOpen(false);
       setConfirming(false);
-      toast.show(next.publications.some((item) => item.handed_over) ? "Scheduled with Zernio" : "Scheduled", "success");
-      refresh(state.post_id);
+      const open = notSettled(next);
+      toast.show(open ?? (next.publications.some((item) => item.handed_over) ? "Scheduled with Zernio" : "Scheduled"), open ? "error" : "success");
     },
+    onSettled: () => refresh(state.post_id),
   });
   const unschedule = useMutation({
     mutationFn: () => api.delete<PublishingState>(path),
-    onSuccess: () => {
-      toast.show("Unscheduled", "success");
-      refresh(state.post_id);
-    },
+    onSuccess: () => toast.show("Unscheduled", "success"),
+    onSettled: () => refresh(state.post_id),
   });
 
   const pending = state.publications.filter((item) => item.status !== "published" && item.status !== "cancelled");

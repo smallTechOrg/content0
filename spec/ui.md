@@ -244,6 +244,11 @@ On a post: `schedule-draft` (time, `schedule-draft-next`, `schedule-draft-confir
 schedules a finished post in one step; `post-figma` and `post-figma-refresh` for a post from Figma;
 `publish-missing-<channel>` and `publish-deleted-<channel>` for a post no longer on the page (A236).
 
+A scheduled channel that Zernio has not confirmed says why (`publish-waiting-<channel>`; `prepare-row-note` on Add posts),
+and one the person posts themselves although an account is picked now says that (`publish-own-<channel>`) (A237).
+`publication-notices` on top of a post's page names an earlier version that Zernio still holds or that went out during
+an edit, with "I deleted it in Zernio" (`publication-removed-<channel>`) when content0 cannot reach that account; `lineup-problems` on the Calendar lists every post of the brand whose publication needs a look, with a link.
+
 On the Calendar: `lineup` (`lineup-scheduled`, `lineup-approved`, `lineup-in-review`, `lineup-drafts`), `calendar-add`,
 `calendar-day-add` on each day from today, `calendar-planned` chips, and dragging a scheduled chip to another day opens
 `move-dialog` (`move-at`, `move-go`). With making posts off, the tabs are Calendar, Posting schedule and Settings, and

@@ -496,6 +496,7 @@ def phase4_probes(a: World, b: World) -> dict[tuple[str, str], list[Probe]]:
         ("POST", "/api/posts/{post_id}/approve-and-schedule"): [
             Probe(f"{P}/approve-and-schedule", json={"at": "2099-01-05T09:00:00Z"})],
         ("POST", "/api/posts/{post_id}/publications/{channel}/deleted"): [Probe(f"{P}/publications/linkedin/deleted")],
+        ("POST", "/api/posts/{post_id}/publications/{channel}/removed"): [Probe(f"{P}/publications/linkedin/removed")],
         # A232, A234, A235: alpha's Figma token is never beta's, and alpha's file is not found
         ("GET", "/api/figma/connection"): [Probe("/api/figma/connection", "ok", check=figma_not_connected)],
         ("PUT", "/api/figma/connection"): [Probe("/api/figma/connection", "invalid", json={"token": ""})],

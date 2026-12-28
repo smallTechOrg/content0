@@ -404,77 +404,37 @@ be seen with a real Figma token: the owner's own file.
 
 #### Go live on staging (needs the owner's yes)
 
-In this order. `P=ai-agent-boilerplate0`; every secret value is added with
-`printf %s "$V" | gcloud secrets versions add <name> --data-file=- --project ai-agent-boilerplate0` and never echoed.
+Done on 2026-12-28: smallTechOrg/infra#103 (the resources exist; the service answers with a placeholder) and
+smallTechOrg/zer0#51 (content0 in Zer0's registry; live only after Zer0's next deploy) are merged.
 
-1. **Merge smallTechOrg/infra#103.** Merging it runs `tofu apply` in the infra repo's CI: the merge is the apply.
-   It creates the runtime accounts `content0-{staging,production}-run`, databases `content0_<stage>` on
-   `ai-agent-db`, buckets `content0-<stage>-files`, queues `content0-<stage>-jobs`, scheduler jobs
-   `content0-<stage>-tick` (paused), the empty secrets, the Workload Identity provider `content0-github`, the services
-   and their public access. Check the apply job is green. It does not create the database users (Cloud SQL refuses a
-   user without a password: step 2) or the domain mapping (only an owner of smalltech.in may: "Production later").
-2. **Fill the secrets** (each pair holds the same value):
-   ```
-   add() { printf %s "$2" | gcloud secrets versions add "$1" --data-file=- --project ai-agent-boilerplate0; }
-   V=$(openssl rand -base64 36 | tr -d '\n'); add content0-zer0-client-secret "$V"; add zer0-oidc-secret-content0 "$V"
-   V=$(openssl rand -base64 36 | tr -d '\n'); add content0-mcp-token "$V"; add zer0-mcp-token-content0 "$V"
-   S=staging
-   add content0-$S-secret-key "$(uv run content0 gen-secret-key)"
-   add content0-$S-internal-token "$(openssl rand -base64 36 | tr -d '\n')"
-   add content0-$S-router0-api-key "<a router0 service token for content0-$S>"
-   add content0-$S-zernio-api-key "<the Zernio API key>"   # optional, see below
-   PW="$(openssl rand -hex 12)-Aa1.$(openssl rand -hex 8)"
-   gcloud sql users create content0_$S --instance ai-agent-db --project ai-agent-boilerplate0 --password "$PW"
-   add content0-$S-db-url "postgresql+psycopg://content0_$S:$PW@10.110.112.7:5432/content0_$S"
-   unset V PW
-   ```
-   The Zernio key (posting and reading LinkedIn pages, X and Instagram) comes from the secret
-   `content0-<stage>-zernio-api-key` (infra#103): `deploy/deploy.sh` mounts it as `CONTENT0_ZERNIO_API_KEY` only
-   once the secret has a value, so a deploy without it still works. Without it, paste the key on content0's
-   Connections page (posting card) instead. Adding the value later takes effect on the next deploy.
-3. **Database ownership** (as `postgres`, e.g. Cloud SQL Studio on `content0_staging`):
-   `GRANT content0_staging TO postgres; ALTER DATABASE content0_staging OWNER TO content0_staging;`
-   `ALTER SCHEMA public OWNER TO content0_staging;` The first start of the service runs the migrations as
-   `content0_staging`.
-4. **Merge smallTechOrg/zer0#51** and let Zer0 deploy: content0 in the registry with the callbacks
-   `https://content0.smalltech.in/auth/zer0/callback` and
-   `https://content0-staging-a23rjysfbq-uc.a.run.app/auth/zer0/callback`, Figma lending. Zer0 reads
-   `zer0-oidc-secret-content0` and `zer0-mcp-token-content0` filled in step 2.
-5. **GitHub, in smallTechOrg/content0:**
-   ```
-   R=smallTechOrg/content0
-   gh variable set GCP_PROJECT --repo $R --body ai-agent-boilerplate0
-   gh variable set GCP_REGION --repo $R --body us-central1
-   gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER --repo $R --body projects/870371939888/locations/global/workloadIdentityPools/github/providers/content0-github
-   gh variable set GCP_DEPLOYER_SA --repo $R --body zer0-deployer@ai-agent-boilerplate0.iam.gserviceaccount.com
-   gh api -X PUT repos/$R/environments/staging
-   gh api -X PUT repos/$R/environments/production   # add required reviewers there
-   ```
-6. **Merge content0 PR #2.** The push to `main` runs `deploy-staging.yml`: CI, image to
-   `us-central1-docker.pkg.dev/ai-agent-boilerplate0/content0/app:<sha>-<run>`, `deploy/deploy.sh` (settings,
-   secrets) and `/health` until it reports the commit. Again by hand:
-   `gh workflow run deploy-staging.yml --repo smallTechOrg/content0 --ref main`.
-   Then start the every-minute tick, once per stage, as a project owner: `STAGE=staging deploy/deploy.sh --tick`.
-7. **Zer0 admin** (https://zer0.smalltech.in, tenant `smalltech`): agent links: enable `content0 → google` with
-   `google:drive.read` and `content0 → figma` with `figma:read`; connections: store the Figma personal access
-   token; roles: give people a role on content0 (the owner `admin`, others `editor` or `viewer`). Then on
-   content0's Connections page, check the posting card shows Zernio connected (key from the secret, or paste it
-   there).
-8. **Verify:**
+1. **One command, by a project owner, from `main`:** `gcloud auth login && deploy/setup.sh staging`. It fills the empty
+   secrets with values it generates (nothing to paste, nothing on screen), creates the database user, sets the GitHub
+   variables, asks before it deploys the live Zer0 and content0 and waits for both, then starts the every-minute tick.
+   Safe to run again. Written and checked for syntax only: it has not been run for real yet.
+   - Optional, picked up by the next deploy: `content0-staging-router0-api-key` (a router0 service token; only needed
+     for making posts) and `content0-staging-zernio-api-key` (else paste the key on content0's Connections page).
+   - The Zer0-to-content0 tool token (`content0-mcp-token` = `zer0-mcp-token-content0`) is filled only for production:
+     Zer0 would otherwise call an address that does not exist yet.
+   - Only if the first start logs "permission denied for schema public", as `postgres` in Cloud SQL Studio:
+     `GRANT content0_staging TO postgres; ALTER DATABASE content0_staging OWNER TO content0_staging;`
+     `ALTER SCHEMA public OWNER TO content0_staging;`
+2. **Zer0 admin** (https://zer0.smalltech.in, tenant `smalltech`): give people a role on content0 (the owner `admin`,
+   others `editor` or `viewer`). For Drive and Figma through Zer0: enable `content0 -> google` (`google:drive.read`) and
+   `content0 -> figma` (`figma:read`) and store the Figma token there; or paste a Figma token in content0's Add posts.
+3. **Verify:**
    - `curl -fsS https://content0-staging-a23rjysfbq-uc.a.run.app/health` answers `{"status": "ok", "version": "<sha>"}`.
    - Open the URL: "Sign in" goes to Zer0 and back, landing in tenant `smalltech` with your role.
-   - Import a brand (Figma or website), make an image post, then "Make a video" on it: the MP4 plays and downloads
-     (Cloud Tasks, the bucket, Chromium and ffmpeg all worked).
-   - `gcloud scheduler jobs run content0-staging-tick --location us-central1 --project ai-agent-boilerplate0`, then
-     `gcloud logging read 'resource.labels.service_name="content0-staging" AND httpRequest.requestUrl:"/internal/tick"' --limit 3 --project ai-agent-boilerplate0`
+   - Connections shows Zernio connected; Add posts lists the frames of a Figma file; a post can be scheduled and
+     cancelled again.
+   - `gcloud logging read 'resource.labels.service_name="content0-staging" AND httpRequest.requestUrl:"/internal/tick"' --limit 3 --project ai-agent-boilerplate0`
      shows status 200; the same query with `severity>=ERROR` shows nothing new.
 
-Until the variables of step 5 exist, a push to `main` runs CI and skips the staging deploy.
+Until the script has set the variables, a push to `main` runs CI and skips the staging deploy; after that every push to
+`main` deploys staging.
 
-Production later: step 2 and 3 with `S=production`; an owner of smalltech.in adds the CNAME `content0` ->
+Production later: `deploy/setup.sh production`; an owner of smalltech.in adds the CNAME `content0` ->
 `ghs.googlehosted.com.` and the mapping (`gcloud beta run domain-mappings create --service content0-production
---domain content0.smalltech.in --region us-central1 --project ai-agent-boilerplate0`); Run workflow
-`deploy-production.yml` from `main`; `STAGE=production deploy/deploy.sh --tick`. Then adopt the users and the mapping in
+--domain content0.smalltech.in --region us-central1 --project ai-agent-boilerplate0`). Then adopt the users and the mapping in
 the infra repo with import blocks, as mail0's were.
 
 ### Phase 3 (original plan, kept for reference): Zer0 wiring

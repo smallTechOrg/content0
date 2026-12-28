@@ -17,6 +17,7 @@ from content0.clock import ensure_utc
 from content0.contracts.posting import ServiceReadResult
 from content0.contracts.properties import SOCIAL_KINDS
 from content0.db.models import (
+    AuditEvent,
     Brand,
     ChannelAccount,
     ExternalPost,
@@ -90,6 +91,7 @@ def read_from_service(ctx: TenantContext, property_id: str, *, now: dt.datetime 
             prop = session.get(Property, property_id)
             prop.last_read_at, prop.error = now, exc.message
         raise Conflict("service_error", exc.message) from exc
+    page = _without_deleted(ctx, page)
     imported, updated = _store_items(ctx, property_id, page, now)
     numbers = _store_publication_numbers(ctx, page, now)
     scheduled = None
@@ -104,6 +106,19 @@ def read_from_service(ctx: TenantContext, property_id: str, *, now: dt.datetime 
              numbers=numbers, scheduled=scheduled, missing=missing)
     return ServiceReadResult(property_id=property_id, imported=imported, updated=updated, numbers=numbers,
                              account_name=account_name, scheduled=scheduled or 0, missing=missing)
+
+
+def _without_deleted(ctx: TenantContext, page: list[PagePost]) -> list[PagePost]:
+    """Zernio keeps listing, with its numbers, a post that was deleted on the page: leave out those a person marked as
+    deleted (A236), or the next read would bring them back."""
+    with tenant_session(ctx) as session:
+        deleted = [str(data["url"]) for data in session.scalars(
+            select(AuditEvent.data).where(AuditEvent.action == "publication.deleted")) if data and data.get("url")]
+        published = list(session.scalars(select(Publication.url).where(
+            Publication.status == "published", Publication.url.is_not(None))))
+    # a link marked as published again since then counts as live
+    gone = [url for url in deleted if not any(linkedin_dates.same_link(url, other) for other in published)]
+    return [post for post in page if not any(linkedin_dates.same_link(post.url, url) for url in gone)]
 
 
 def _check_live(ctx: TenantContext, brand_id: str, channel: str, service: PostingService, account_id: str,
@@ -122,6 +137,8 @@ def _check_live(ctx: TenantContext, brand_id: str, channel: str, service: Postin
             .join(Post, Post.id == Publication.post_id)
             .outerjoin(PostCaption, (PostCaption.post_id == Post.id) & (PostCaption.channel == Publication.channel))
             .where(Post.brand_id == brand_id, Publication.channel == channel, Publication.status == "published",
+                   # only what content0 published on this very page: not a link pasted by hand, not another page
+                   Publication.published_by == "publisher", Publication.service_account_id == account_id,
                    Publication.url.is_not(None), Publication.published_at.is_not(None))).all()
     settled = [row for row in rows if now - ensure_utc(row.published_at) >= SETTLE]
     if not settled:

@@ -477,7 +477,7 @@ type SlotUpdate = { format?: "auto" | Format; pillar?: string; topic?: string; i
 | `DELETE /api/calendar/cadence/{rule_id}` | admin | | `{deleted: true}`; its open future slots are removed |
 | `GET /api/calendar/slots` | viewer | query `brand_id`, `from`, `to` (dates, both included, at most 62 days) | `SlotList` earliest first; reading materialises the cadence slots of the range (A65); 422 for a longer or reversed range |
 | `GET /api/calendar/entries` | viewer | query `brand_id`, `from`, `to` (as `/calendar/slots`) | A230 `CalendarEntries`: the `SlotList` of the range plus `published` (`PublishedEntry`: page posts read from the posting service with their numbers, and content0's own published publications, each once) and `scheduled_external` (`ExternalScheduled`: posts scheduled in Zernio outside content0), and `planned` (`PlannedEntry`, A235: added posts with a planned time that nobody approved yet); a published entry has `missing` when the page no longer lists it (A236); 404 for another tenant's brand |
-| `GET /api/calendar/lineup` | viewer | query `brand_id`, `free` (how many free days, at most 60) | A235 `Lineup {scheduled, scheduled_external, next_at, last_at, drafts, in_review, approved_unscheduled, free_times[]}` |
+| `GET /api/calendar/lineup` | viewer | query `brand_id`, `free` (how many free days, at most 60) | A235 `Lineup {scheduled, scheduled_external, next_at, last_at, drafts, in_review, approved_unscheduled, free_times[], problems[]}`; a problem (`{post_id, title, channel, message}`, A237) is a post whose publication failed, waits, or whose earlier version may still go out |
 | `POST /api/calendar/slots` | admin | `SlotCreate` | 201 `CalendarSlot` (origin `manual`) |
 | `PATCH /api/calendar/slots/{slot_id}` | admin | `SlotUpdate` (drag a backlog idea onto a slot = `{idea_id}`; its text becomes the topic unless one is given) | `CalendarSlot`; 409 `conflict` once the slot has a post |
 | `DELETE /api/calendar/slots/{slot_id}` | admin | | `{deleted: true}` (a cadence slot becomes `removed`, A65); 409 `conflict` when it has a post |
@@ -710,13 +710,14 @@ Shapes: `contracts/publishing.py` and `contracts/performance.py`, mirrored at th
 
 | Method and path | Role | Body → answer |
 |---|---|---|
-| `GET /api/posts/{id}/publishing` | viewer | → `PublishingState` (publisher state, one `Publication` per scheduled or marked channel, the slot's time, limit warnings) |
-| `PUT /api/posts/{id}/schedule` | editor | `ScheduleRequest {at, channels?}` → `PublishingState`; 409 unless approved, scheduled or published |
+| `GET /api/posts/{id}/publishing` | viewer | → `PublishingState` (publisher state, one `Publication` per scheduled or marked channel, the slot's time, limit warnings, and `notices` `{channel, message, url, removable}`: an earlier version still on Zernio's schedule or already out, A237) |
+| `PUT /api/posts/{id}/schedule` | editor | `ScheduleRequest {at, channels?}` → `PublishingState`; 409 unless approved, scheduled or published, when it is already out, and when Zernio holds the post and did not move it (the answer to the next read is the time Zernio has, A237) |
 | `POST /api/posts/{id}/approve-and-schedule` | admin | `ApproveAndSchedule {at}` → `PublishingState`: submit, approve and schedule every channel in one step (A235); 422 for a time that has passed or a missing caption, 409 as for the three steps |
-| `DELETE /api/posts/{id}/schedule` | editor | → `PublishingState` (pending channels become "ready to post") |
+| `DELETE /api/posts/{id}/schedule` | editor | → `PublishingState` (pending channels become "ready to post"); 409 when Zernio has not confirmed that it is off its schedule |
 | `POST /api/posts/{id}/publications/{channel}/published` | editor | `MarkPublished {url, published_at?}` (http or https, else 422) → `PublishingState` |
 | `DELETE /api/posts/{id}/publications/{channel}/published` | editor | undo → `PublishingState` |
 | `POST /api/posts/{id}/publications/{channel}/deleted` | editor | the live post was deleted on the channel (A236) → `PublishingState`, ready to post again; 409 unless published |
+| `POST /api/posts/{id}/publications/{channel}/removed` | editor | a person deleted the scheduled copy in Zernio, whose account content0 cannot reach any more (A237) → `PublishingState`; a copy within reach is removed by content0 itself; 409 when it has gone out, when Zernio does not answer clearly, or when Zernio holds nothing of the post |
 | `POST /api/publications/{id}/retry`, `.../by-hand` | editor | → `PublishingState` |
 | `GET /api/publishing/due` | viewer | → `DueToday {date, items: DueItem[], unscheduled}` |
 | `GET /api/brands/{id}/channel-accounts` | viewer | → `ChannelAccount[]` (one per channel; default "by hand") |

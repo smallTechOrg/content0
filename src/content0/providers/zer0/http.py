@@ -13,6 +13,9 @@ import httpx
 TIMEOUT_S = 20.0
 MAX_BYTES = 20 * 1024 * 1024          # one API answer or one downloaded file
 
+# httpx drops ``Authorization`` when a redirect leads to another host, but not a header of the service's own
+OWN_TOKEN_HEADERS = frozenset({"x-figma-token"})
+
 HTTP_FACTORY: Callable[[], httpx.AsyncClient] | None = None
 
 
@@ -29,8 +32,10 @@ class TooLarge(Exception):
 
 async def get(http: httpx.AsyncClient, url: str, *, headers: dict[str, str] | None = None,
               params: dict[str, str] | None = None) -> httpx.Response:
-    """GET with a size bound. Raises ``httpx.HTTPError`` for transport failures and ``TooLarge``."""
-    async with http.stream("GET", url, headers=headers, params=params) as response:
+    """GET with a size bound. Raises ``httpx.HTTPError`` for transport failures and ``TooLarge``. A request that
+    carries a service's own token header follows no redirect, so the token never reaches another host."""
+    follow = False if OWN_TOKEN_HEADERS & {name.lower() for name in headers or {}} else httpx.USE_CLIENT_DEFAULT
+    async with http.stream("GET", url, headers=headers, params=params, follow_redirects=follow) as response:
         chunks: list[bytes] = []
         size = 0
         async for chunk in response.aiter_bytes():

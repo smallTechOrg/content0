@@ -272,7 +272,7 @@ def test_timeout_after_the_post_was_made_then_retry_adopts_it_and_posts_once(fak
     row = _row(admin, post_id)
     assert row.service_state == "unknown" and row.service_post_id is None
     later = utc_now() + dt.timedelta(minutes=30)                 # past the retry wait
-    assert handoff.submit(admin, publication_id, now=later) == "adopted"
+    assert handoff.submit(admin, publication_id, now=later) == "accepted"
     assert len(fake.calls("POST", "/api/v1/posts")) == 1         # reconciled by externalId, never sent again
     assert fake.calls("GET", "/api/v1/posts")[0]["query"]["externalId"] == row.idempotency_key
     row = _row(admin, post_id)
@@ -348,7 +348,7 @@ def test_editing_an_approved_scheduled_post_deletes_zernios_copy(fake, admin, de
                          json={"at": (utc_now() + dt.timedelta(days=1)).isoformat()})
     assert len(fake.posts) == 1
     with tenant_session(admin) as session:
-        cancel_pending(session, post_id)
+        cancel_pending(session, admin, post_id)
     tick_tenant(admin.tenant)
     assert fake.posts == {} and _row(admin, post_id).service_state == "none"
 

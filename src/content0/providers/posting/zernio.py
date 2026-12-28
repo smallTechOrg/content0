@@ -298,8 +298,8 @@ class ZernioService:
         return post_of(raw) if isinstance(raw, dict) else ServicePost(id=post_id, status="scheduled",
                                                                        scheduled_for=at)
 
-    async def delete_post(self, post_id: str) -> None:
-        await self._call("DELETE", f"/posts/{post_id}", what="cancel the post", missing_ok=True)
+    async def delete_post(self, post_id: str) -> bool:
+        return await self._call("DELETE", f"/posts/{post_id}", what="cancel the post", missing_ok=True) is not None
 
     # --- reading the page ------------------------------------------------------------------------------------
 

@@ -208,6 +208,15 @@ class CalendarEntries(SlotList):
     planned: list[PlannedEntry]
 
 
+class LineupProblem(ApiModel):
+    """A post whose publication needs a look: it failed, waits, or an earlier version may still go out (A237)."""
+
+    post_id: str
+    title: str
+    channel: Channel
+    message: str
+
+
 class Lineup(ApiModel):
     """A235: what is lined up for a brand, and the next free days."""
 
@@ -219,6 +228,7 @@ class Lineup(ApiModel):
     in_review: int
     approved_unscheduled: int
     free_times: list[UtcDateTime]                       # the next free days at the brand's usual time, soonest first
+    problems: list[LineupProblem] = []
 
 
 class SlotCreate(ApiModel):
