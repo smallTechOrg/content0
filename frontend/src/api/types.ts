@@ -1250,6 +1250,8 @@ export type PublishedEntry = {
   item_id?: string | null;
   post_id?: string | null;
   publication_id?: string | null;
+  /** A231: only LinkedIn's creation date is known; the post may have gone live later. */
+  date_unconfirmed: boolean;
 };
 
 /** A230: a post scheduled in the posting service outside content0 (read-only). */
@@ -1887,6 +1889,8 @@ export type LinkedInExportResult = {
   property_id: string;
   imported: number;
   updated: number;
+  /** A231: posts moved to the day they really went live. */
+  dates_fixed: number;
   errors: ImportLineError[];
   columns_found: string[];
   columns_ignored: string[];

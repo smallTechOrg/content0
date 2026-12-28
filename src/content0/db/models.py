@@ -614,6 +614,8 @@ class PropertyItem(TenantOwned, Timestamps, Base):
     url: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     published_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # A231: the LinkedIn activity link, whose id says when the post went live
+    live_url: Mapped[str | None] = mapped_column(Text)
     # sitemap | feed | link | paste | csv | publication
     origin: Mapped[str] = mapped_column(String(20), nullable=False)
     text: Mapped[str] = mapped_column(Text, default="", nullable=False)

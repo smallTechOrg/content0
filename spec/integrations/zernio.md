@@ -202,6 +202,11 @@ content0 maps them as follows:
 - `fromDate` defaults to 90 days ago; the range is 366 days at most. content0 asks for the last 365 days.
   Keep paging until `page == pages`: a page can be short.
 - A single-post lookup with `postId` may answer 202 (still syncing) or 424 (failed everywhere).
+- **`publishedAt` of a LinkedIn page post is its creation time, not when it went live** [LIVE, 2026-12-28]: for a post
+  scheduled in LinkedIn's own scheduler it is the moment it was scheduled. `GET /v1/accounts/{id}/posts`
+  (`createdTime`) is the same. No Zernio field carries the live time; see A231 for how content0 gets it.
+- `GET /v1/analytics` listed 45 of the page's 64 posts of the last 365 days: none before February 2026, and three
+  later ones missing [LIVE, 2026-12-28]. Why is not known.
 - LinkedIn **personal** profiles have no listing: their external posts are not discovered [OAv1 GET /v1/analytics].
   content0 reads company pages only.
 - Zernio syncs each account about every 90 minutes and caches analytics for 60 minutes.

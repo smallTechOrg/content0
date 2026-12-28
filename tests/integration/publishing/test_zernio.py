@@ -509,6 +509,80 @@ def test_page_posts_and_zernio_scheduled_posts_show_on_the_calendar(fake, admin,
     assert final["scheduled_external"] == []
 
 
+def _export_csv(*rows: tuple[str, str, str]) -> dict:
+    lines = ["Post title,Post link,Created date,Impressions"]
+    lines += [f'"{title}",https://www.linkedin.com/feed/update/urn:li:activity:{number},{day},77'
+              for title, number, day in rows]
+    return {"file": ("export.csv", "\n".join(lines).encode(), "text/csv")}
+
+
+def test_a_post_scheduled_on_linkedin_moves_to_the_day_it_went_live(fake, admin, deps, client_as) -> None:  # noqa: ANN001
+    """A231: Zernio dates a post by its creation (30 Nov); LinkedIn's activity id says it went live on 22 Dec."""
+    brand_id = make_brand(admin, deps)
+    _connect(client_as, admin, brand_id, ("linkedin", PAGE_ID))
+    client = client_as(admin)
+    fake._external_rows(PAGE_ID)
+    row, other = fake.external[0], fake.external[1]
+    for remote, number, when, text in ((row, "7533133382369771520", "2026-11-30T11:42:37.427Z",
+                                        "Is your leadership team aligned on AI?\n\nOnly 1 in 4 say so."),
+                                       (other, "7533133062461825024", "2026-11-30T11:41:21.171Z",
+                                        "AI capability isn\u2019t plateauing.\n\nStanford says.")):
+        remote["platformPostUrl"] = f"https://www.linkedin.com/feed/update/urn:li:share:{number}"
+        remote["publishedAt"], remote["content"] = when, text
+        for part in remote["platforms"]:
+            part["platformPostUrl"] = remote["platformPostUrl"]
+    property_id = next(item["id"] for item in client.get(f"/api/properties?brand_id={brand_id}").json()["data"]["items"]
+                       if item["kind"] == "linkedin")
+    read = f"/api/properties/{property_id}/read-service"
+    entries = f"/api/calendar/entries?brand_id={brand_id}&from=2026-11-25&to=2026-12-31"
+    assert client.post(read).status_code == 200
+
+    def shown(opening: str) -> list[dict]:
+        found = client.get(entries).json()["data"]["published"]
+        return [entry for entry in found if entry["text"].startswith(opening)]
+
+    before = shown("Is your leadership")
+    assert [entry["local_date"] for entry in before] == ["2026-11-30"] and before[0]["date_unconfirmed"] is True
+
+    export = _export_csv(("Is your leadership team aligned on AI? Only 1 in", "7541087706014142465", "12/22/2026"),
+                         ("A post Zernio does not list at all, made on LinkedIn", "7541450049931792384", "12/23/2026"))
+    answer = client.post("/api/properties/linkedin-export", data={"property_id": property_id}, files=export)
+    result = answer.json()["data"]
+    assert (result["imported"], result["updated"], result["dates_fixed"]) == (1, 1, 1)
+    after = shown("Is your leadership")
+    assert [entry["local_date"] for entry in after] == ["2026-12-22"]              # moved, not added a second time
+    assert not after[0].get("date_unconfirmed") and "Only 1 in 4 say so." in after[0]["text"]
+    assert [entry["local_date"] for entry in shown("A post Zernio does not")] == ["2026-12-23"]
+    assert shown("AI capability")[0]["date_unconfirmed"] is True                    # not in the file: still open
+
+    assert client.post(read).status_code == 200                                     # a later read keeps the real date
+    again = shown("Is your leadership")
+    assert [entry["local_date"] for entry in again] == ["2026-12-22"] and not again[0].get("date_unconfirmed")
+    second = client.post("/api/properties/linkedin-export", data={"property_id": property_id}, files=export)
+    assert (second.json()["data"]["imported"], second.json()["data"]["dates_fixed"]) == (0, 0)
+
+
+def test_a_post_the_export_brought_first_is_not_added_again_by_a_read(fake, admin, deps, client_as) -> None:  # noqa: ANN001
+    brand_id = make_brand(admin, deps)
+    _connect(client_as, admin, brand_id, ("linkedin", PAGE_ID))
+    client = client_as(admin)
+    fake._external_rows(PAGE_ID)
+    row = fake.external[0]
+    row["content"] = "Is your leadership team aligned on AI? Only 1 in 4."
+    row["publishedAt"] = "2026-11-30T11:42:37.427Z"
+    row["platformPostUrl"] = "https://www.linkedin.com/feed/update/urn:li:share:7533133382369771520"
+    for part in row["platforms"]:
+        part["platformPostUrl"] = row["platformPostUrl"]
+    property_id = next(item["id"] for item in client.get(f"/api/properties?brand_id={brand_id}").json()["data"]["items"]
+                       if item["kind"] == "linkedin")
+    client.post("/api/properties/linkedin-export", data={"property_id": property_id}, files=_export_csv(
+        ("Is your leadership team aligned on AI? Only 1", "7541087706014142465", "12/22/2026")))
+    assert client.post(f"/api/properties/{property_id}/read-service").json()["data"]["imported"] == 2
+    found = client.get(f"/api/calendar/entries?brand_id={brand_id}&from=2026-11-25&to=2026-12-31").json()["data"]
+    mine = [entry for entry in found["published"] if entry["text"].startswith("Is your leadership")]
+    assert [entry["local_date"] for entry in mine] == ["2026-12-22"] and "share" in mine[0]["url"]
+
+
 def test_the_calendar_entries_of_another_tenants_brand_do_not_exist(fake, admin, deps, client_as, make_ctx) -> None:  # noqa: ANN001
     brand_id = make_brand(admin, deps)
     start, end = _range()

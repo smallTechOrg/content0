@@ -1,6 +1,7 @@
 """A230: the Calendar's whole picture of a range: content0's slots plus what is already on the brand's pages.
 
-``published``: every post read from the posting service (property items with origin ``service``) on its day, and
+``published``: every post read from the posting service or the page export (property items with origin ``service`` or
+``export``) on its day, marked when that day is only LinkedIn's creation date (A231), and
 content0's own published publications with their latest numbers. A page post that is one of content0's
 publications (same live link, or the platform post id in the link) is shown once, as content0's publication.
 ``scheduled_external``: posts scheduled in the posting service outside content0 (``external_post``, A230).
@@ -19,6 +20,7 @@ from content0.contracts.calendar import CalendarEntries, ExternalScheduled, Publ
 from content0.contracts.properties import SOCIAL_KINDS
 from content0.db.models import ExternalPost, MetricSnapshot, Post, Property, PropertyItem, Publication
 from content0.db.session import tenant_session
+from content0.properties.linkedin_dates import created_time
 from content0.tenancy.context import TenantContext
 from content0.tenancy.settings import local_instant, local_parts, tenant_zone
 
@@ -69,7 +71,7 @@ def calendar_entries(ctx: TenantContext, brand_id: str, start: dt.date, end: dt.
                 post_id=post.id, publication_id=row.id))
         items = session.execute(
             select(PropertyItem, Property.kind).join(Property, Property.id == PropertyItem.property_id)
-            .where(PropertyItem.brand_id == brand_id, PropertyItem.origin == "service",
+            .where(PropertyItem.brand_id == brand_id, PropertyItem.origin.in_(("service", "export")),
                    Property.kind.in_(SOCIAL_KINDS), PropertyItem.published_at.is_not(None),
                    PropertyItem.published_at >= lower, PropertyItem.published_at < upper)
             .order_by(PropertyItem.published_at)).all()
@@ -81,7 +83,8 @@ def calendar_entries(ctx: TenantContext, brand_id: str, start: dt.date, end: dt.
             published.append(PublishedEntry(
                 id=item.id, channel=kind, published_at=item.published_at, local_date=day,  # type: ignore[arg-type]
                 local_time=time, text=(item.text or item.title)[:MAX_TEXT], url=item.url,
-                numbers=_ints(item.metrics), property_id=item.property_id, item_id=item.id))
+                numbers=_ints(item.metrics), property_id=item.property_id, item_id=item.id,
+                date_unconfirmed=not item.live_url and created_time(item.url) is not None))
         scheduled = [
             ExternalScheduled(id=row.id, channel=row.channel, service=row.service,  # type: ignore[arg-type]
                               scheduled_for=row.scheduled_for, local_date=local_parts(zone, row.scheduled_for)[0],

@@ -29,7 +29,7 @@ from content0.db.models import (
 from content0.db.session import tenant_session
 from content0.errors import Conflict, NotFound
 from content0.logging import get_logger
-from content0.properties import history
+from content0.properties import history, linkedin_dates
 from content0.properties.index import MAX_ITEM_CHARS, content_hash, replace_item_chunks, topics_of
 from content0.providers.posting.base import Numbers, PagePost, ServiceError, ServicePost
 from content0.tenancy.context import TenantContext, require_role
@@ -113,6 +113,15 @@ def _store_items(ctx: TenantContext, property_id: str, page: list[PagePost], now
             select(PropertyItem).where(PropertyItem.property_id == prop.id))}
         own = {_norm(url) for url in session.scalars(select(Publication.url).where(
             Publication.status == "published", Publication.url.is_not(None)))}
+        # A231: a post the page export brought in first is known by its activity link only; it is the same post
+        for new, known in linkedin_dates.pair(
+                [linkedin_dates.Known(post, post.text, at) for post in page
+                 if _norm(post.url) not in existing and (at := linkedin_dates.created_time(post.url))],
+                [linkedin_dates.Known(item, item.text, at) for item in list(existing.values())
+                 if item.live_url and item.live_url == item.url and (at := linkedin_dates.live_time(item.live_url))]):
+            known.of.url = new.of.url
+            known.of.origin = "publication" if _norm(new.of.url) in own else "service"
+            existing[_norm(new.of.url)] = known.of
         last = {}
         if existing:
             for metric in session.scalars(select(ItemMetric).where(

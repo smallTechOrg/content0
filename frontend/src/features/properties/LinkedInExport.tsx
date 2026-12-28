@@ -18,6 +18,7 @@ function ExportReport({ result }: { result: LinkedInExportResult }) {
     <div data-testid="linkedin-export-result" role="status" className="grid min-w-0 gap-1 rounded-md border border-slate-200 bg-white p-3 text-sm">
       <p className="font-medium text-slate-900" data-imported={result.imported} data-updated={result.updated}>
         Imported {result.imported} new {result.imported === 1 ? "post" : "posts"}, updated {result.updated}.
+        {result.dates_fixed ? ` ${result.dates_fixed} moved to the day ${result.dates_fixed === 1 ? "it" : "they"} went live on LinkedIn.` : ""}
       </p>
       {result.columns_found.length > 0 ? (
         <p className="min-w-0 break-words text-xs text-slate-600">Columns found: {result.columns_found.join(", ")}</p>
@@ -55,6 +56,7 @@ export function LinkedInExportPanel({ brandId, properties, onImported, onClose }
     mutationFn: (picked: File) =>
       propertyApi.linkedinExport(picked, chosen === NEW ? { brandId, pageUrl: pageUrl.trim() || undefined } : { propertyId: chosen }),
     onSuccess: (answer) => {
+      void client.invalidateQueries({ queryKey: ["calendar"] });
       void client.invalidateQueries({ queryKey: propertyKeys.list(brandId) });
       void client.invalidateQueries({ queryKey: propertyKeys.itemsAll(answer.property_id) });
       void client.invalidateQueries({ queryKey: propertyKeys.coverage(brandId) });
@@ -77,7 +79,8 @@ export function LinkedInExportPanel({ brandId, properties, onImported, onClose }
       <h3 className="text-sm font-semibold text-slate-900">Import LinkedIn page export</h3>
       <p className="min-w-0 break-words text-sm text-slate-700" data-testid="linkedin-export-help">
         On LinkedIn, open your page as an admin → Analytics → Content → Export, pick the period and download the file. Upload it here as it is (XLS,
-        XLSX or CSV). Each post is kept as something your page already said, with its numbers. Importing again updates the same posts.
+        XLSX or CSV). Each post is kept as something your page already said, with its numbers. Importing again updates the same posts, and
+        corrects the date of posts that were scheduled on LinkedIn.
       </p>
       <Field label="Import into">
         {(id) => (

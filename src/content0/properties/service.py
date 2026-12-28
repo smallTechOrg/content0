@@ -423,9 +423,11 @@ def import_linkedin_page(ctx: TenantContext, property_id: str) -> ImportResult:
 def import_linkedin_export(ctx: TenantContext, data: bytes, filename: str, *, property_id: str | None = None,
                            brand_id: str | None = None, page_url: str | None = None) -> LinkedInExportResult:
     """P4-X: a LinkedIn page analytics export into a LinkedIn property (the one given, or a new one for the brand).
-    New posts become items; a post already there (same link) is updated in place with its new numbers (A220)."""
+    New posts become items; a post already there (same link) is updated in place with its new numbers (A220). A post
+    read from the posting service is recognised by its text although the links differ, and gets the date it really
+    went live (A231)."""
     from content0.contracts.properties import PropertyCreate
-    from content0.properties import linkedin_export
+    from content0.properties import linkedin_dates, linkedin_export
 
     require_role(ctx, "editor")
     parsed = linkedin_export.parse(data, filename)
@@ -435,21 +437,30 @@ def import_linkedin_export(ctx: TenantContext, data: bytes, filename: str, *, pr
         url = (page_url or "").strip() or _page_of(parsed.rows) or "https://www.linkedin.com/"
         property_id = create_property(ctx, PropertyCreate(brand_id=brand_id, kind="linkedin", url=url,
                                                           name="LinkedIn page")).id
-    imported = updated = 0
+    imported = updated = dates_fixed = 0
     with tenant_session(ctx) as session:
         prop = _property(session, property_id, write=True)
         if prop.kind != "linkedin":
             raise Conflict("conflict", "A LinkedIn page export goes into a LinkedIn property.")
-        existing = {(item.url or "").rstrip("/"): item for item in session.scalars(
-            select(PropertyItem).where(PropertyItem.property_id == prop.id))}
+        items = session.scalars(select(PropertyItem).where(PropertyItem.property_id == prop.id)).all()
+        existing = {link.rstrip("/"): item for item in items for link in (item.url, item.live_url) if link}
+        undated = [linkedin_dates.Known(item, item.text, at) for item in items
+                   if not item.live_url and (at := linkedin_dates.created_time(item.url))]
+        lives = [linkedin_dates.Known(row, row.text, at) for row in parsed.rows
+                 if row.link.rstrip("/") not in existing and (at := linkedin_dates.live_time(row.link))]
+        for known, live in linkedin_dates.pair(undated, lives):
+            existing[live.of.link.rstrip("/")] = known.of
         now = clock.utc_now().isoformat()
         for row in parsed.rows:
             text = row.text or f"LinkedIn post of {row.published.date().isoformat() if row.published else 'the page'}"
             metrics = {**row.metrics, "imported_at": now}
             item = existing.get(row.link.rstrip("/"))
+            live_at = linkedin_dates.live_time(row.link)        # to the second; the file's own date is only a day
             if item is None:
                 item = PropertyItem(property_id=prop.id, brand_id=prop.brand_id, url=row.link,
-                                    title=history.title_of(text)[:300], published_at=row.published, origin="export",
+                                    live_url=row.link if live_at else None,
+                                    title=history.title_of(text)[:300], published_at=live_at or row.published,
+                                    origin="export",
                                     text=text[:MAX_ITEM_CHARS], content_hash=content_hash(row.link, text),
                                     topics=topics_of(text), pillar=None, format=linkedin_export.item_format(row.kind),
                                     metrics=metrics)
@@ -459,13 +470,18 @@ def import_linkedin_export(ctx: TenantContext, data: bytes, filename: str, *, pr
                 existing[row.link.rstrip("/")] = item
                 imported += 1
                 continue
-            changed_text = bool(row.text) and row.text[:MAX_ITEM_CHARS] != (item.text or "")
+            from_service = item.origin == "service"             # its text is whole; the export's may be cut short
+            changed_text = bool(row.text) and not from_service and row.text[:MAX_ITEM_CHARS] != (item.text or "")
             if changed_text:
                 item.text = row.text[:MAX_ITEM_CHARS]
                 item.title = history.title_of(row.text)[:300]
                 item.topics = topics_of(row.text)
                 item.content_hash = content_hash(row.link, row.text)
-            item.published_at = row.published or item.published_at
+            if live_at:
+                dates_fixed += item.published_at is None or abs(item.published_at - live_at) > linkedin_dates.SLACK
+                item.live_url, item.published_at = row.link, live_at
+            elif not item.live_url:
+                item.published_at = (item.published_at if from_service else None) or row.published or item.published_at
             item.format = linkedin_export.item_format(row.kind) or item.format
             item.metrics = {**(item.metrics or {}), **metrics}
             if changed_text:
@@ -475,7 +491,7 @@ def import_linkedin_export(ctx: TenantContext, data: bytes, filename: str, *, pr
         if imported or updated:
             prop.last_good_read_at = clock.utc_now()
             prop.status = "ready"
-    return LinkedInExportResult(property_id=property_id, imported=imported, updated=updated,
+    return LinkedInExportResult(property_id=property_id, imported=imported, updated=updated, dates_fixed=dates_fixed,
                                 errors=[ImportLineError(line=line, message=message) for line, message in parsed.errors],
                                 columns_found=parsed.found, columns_ignored=parsed.ignored)
 

@@ -108,6 +108,7 @@ class LinkedInExportResult(ApiModel):
     property_id: str
     imported: int                                       # new posts
     updated: int                                        # posts already there (same link), updated in place
+    dates_fixed: int = 0                                # A231: of those, posts moved to when they really went live
     errors: list[ImportLineError]
     columns_found: list[str]
     columns_ignored: list[str]

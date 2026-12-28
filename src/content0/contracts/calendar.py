@@ -172,6 +172,7 @@ class PublishedEntry(ApiModel):
     item_id: str | None = None
     post_id: str | None = None
     publication_id: str | None = None
+    date_unconfirmed: bool = False                      # A231: LinkedIn's creation date; it may have gone live later
 
 
 class ExternalScheduled(ApiModel):

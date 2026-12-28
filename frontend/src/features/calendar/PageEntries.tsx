@@ -59,26 +59,31 @@ function firstLine(text: string): string {
 
 export function PublishedChip({ entry, compact, onOpen }: { entry: PublishedEntry; compact: boolean; onOpen: (entry: PublishedEntry) => void }) {
   const numbers = shortNumbers(entry.numbers);
-  const label = `Published on ${channelName(entry.channel)} at ${entry.local_time}: ${firstLine(entry.text)}${numbers ? `, ${numbers}` : ""}`;
+  const label = `Published on ${channelName(entry.channel)} at ${entry.local_time}: ${firstLine(entry.text)}${numbers ? `, ${numbers}` : ""}${entry.date_unconfirmed ? ". Date not confirmed" : ""}`;
   return (
     <button
       type="button"
       data-testid="calendar-published"
+      data-unconfirmed={entry.date_unconfirmed ? "true" : "false"}
       data-entry-id={entry.id}
       data-own={entry.post_id ? "true" : "false"}
       data-date={entry.local_date}
       title={label}
       aria-label={label}
       onClick={() => onOpen(entry)}
-      className="block w-full min-w-0 rounded border border-emerald-300 bg-emerald-50 px-1 py-0.5 text-left text-[11px] text-emerald-950 hover:ring-2 hover:ring-emerald-300 focus-visible:outline-2 focus-visible:outline-emerald-600"
+      className={`block w-full min-w-0 rounded border px-1 py-0.5 text-left text-[11px] hover:ring-2 focus-visible:outline-2 ${
+        entry.date_unconfirmed
+          ? "border-dashed border-amber-400 bg-amber-50 text-amber-950 hover:ring-amber-300 focus-visible:outline-amber-600"
+          : "border-emerald-300 bg-emerald-50 text-emerald-950 hover:ring-emerald-300 focus-visible:outline-emerald-600"
+      }`}
     >
       <span className="flex min-w-0 items-center gap-1">
         <ChannelGlyph channel={entry.channel} />
-        <span className={`${compact ? "hidden md:inline" : "inline"} shrink-0 font-semibold`}>Published</span>
+        <span className={`${compact ? "hidden md:inline" : "inline"} shrink-0 font-semibold`}>{entry.date_unconfirmed ? "Date?" : "Published"}</span>
         <span className={`${compact ? "hidden lg:inline" : "inline"} min-w-0 truncate`}>{firstLine(entry.text)}</span>
       </span>
       {numbers ? (
-        <span className={`${compact ? "hidden lg:block" : "block"} truncate text-[10px] text-emerald-800`} data-testid="calendar-published-numbers">
+        <span className={`${compact ? "hidden lg:block" : "block"} truncate text-[10px] ${entry.date_unconfirmed ? "text-amber-900" : "text-emerald-800"}`} data-testid="calendar-published-numbers">
           {numbers}
         </span>
       ) : null}
@@ -146,6 +151,12 @@ export function PublishedDialog({ entry, brandId, timeZone, onClose }: { entry: 
           <span>{instantLabel(entry.published_at, timeZone)}</span>
           <span>· {entry.post_id ? "made in content0" : "read from Zernio"}</span>
         </p>
+        {entry.date_unconfirmed ? (
+          <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950" data-testid="published-date-unconfirmed">
+            This is the day the post was created on LinkedIn. If it was scheduled there, it went live later. Importing your LinkedIn page export on
+            Properties sets the right date.
+          </p>
+        ) : null}
         <p className="font-medium text-slate-800" data-testid="published-numbers">
           {numbers || "No numbers yet."}
         </p>
