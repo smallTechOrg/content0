@@ -118,6 +118,19 @@ def figma_journey(run: Run, server: Server, page: Page, phone: Page, zernio: str
         assert target.startswith("pp_"), "the export would make a second list instead of fixing the page's own"
         expect(t("linkedin-export-waiting")).to_be_visible()      # a grey button says what it waits for
         shoot("fix-dates")
+        # one post is quicker by hand
+        page.goto(base + f"/calendar?view=week&date={dt.date.today() - dt.timedelta(days=7)}")
+        unsure = page.locator("[data-testid=calendar-published][data-unconfirmed=true]")
+        expect(unsure.first).to_be_visible()
+        before = unsure.count()
+        unsure.first.click()
+        shown = dt.datetime.fromisoformat(t("published-date").input_value())
+        t("published-date").fill((shown - dt.timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M"))
+        shoot("set-date", on_phone=False)
+        narrow("set-date")
+        t("published-date-save").click()
+        expect(t("published-dialog")).to_have_count(0)
+        expect(unsure).to_have_count(before - 1)
 
     def home() -> None:
         page.goto(base + "/")

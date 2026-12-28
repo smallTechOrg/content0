@@ -434,6 +434,31 @@ def test_page_posts_are_read_into_the_property_with_numbers_and_history(fake, ad
         assert len(session.scalars(select(models.ItemMetric)).all()) == 4
 
 
+def test_a_date_set_by_hand_shows_as_known_and_survives_the_next_read(fake, admin, deps, client_as) -> None:  # noqa: ANN001
+    """A239: LinkedIn's export does not have the newest posts yet, so a person says when one went out."""
+    brand_id = make_brand(admin, deps)
+    _connect(client_as, admin, brand_id, ("linkedin", PAGE_ID))
+    client = client_as(admin)
+    property_id = next(item["id"] for item in client.get(f"/api/properties?brand_id={brand_id}").json()["data"]["items"]
+                       if item["kind"] == "linkedin")
+    client.post(f"/api/properties/{property_id}/read-service")
+    item = client.get(f"/api/properties/{property_id}/items").json()["data"]["items"][0]
+    path = f"/api/properties/{property_id}/items/{item['id']}"
+    right = utc_now().replace(microsecond=0) - dt.timedelta(days=2)
+    later = (utc_now() + dt.timedelta(days=1)).isoformat()
+    assert client.patch(path, json={"published_at": later}).status_code == 422
+    assert client.patch(path, json={"published_at": right.isoformat()}).status_code == 200
+
+    def shown() -> dict:
+        start, end = (right - dt.timedelta(days=2)).date(), (right + dt.timedelta(days=2)).date()
+        found = client.get(f"/api/calendar/entries?brand_id={brand_id}&from={start}&to={end}").json()["data"]
+        return next(entry for entry in found["published"] if entry["item_id"] == item["id"])
+
+    assert dt.datetime.fromisoformat(shown()["published_at"]) == right and not shown().get("date_unconfirmed")
+    client.post(f"/api/properties/{property_id}/read-service")
+    assert dt.datetime.fromisoformat(shown()["published_at"]) == right and not shown().get("date_unconfirmed")
+
+
 def test_numbers_of_contents_own_posts_are_stored_as_source_readings(fake, admin, deps, client_as) -> None:  # noqa: ANN001
     brand_id = make_brand(admin, deps)
     _connect(client_as, admin, brand_id, ("linkedin", PAGE_ID))

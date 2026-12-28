@@ -22,6 +22,7 @@ from content0.contracts.properties import (
     GapIdeasRequest,
     HistoryImport,
     ImportResult,
+    ItemDate,
     LinkedInExportResult,
     Property,
     PropertyCreate,
@@ -123,6 +124,12 @@ def list_items(property_id: str, q: str | None = Query(None, max_length=200), li
 @router.get("/properties/{property_id}/items/{item_id}", response_model=Envelope[PropertyItemDetail])
 def get_item(property_id: str, item_id: str, ctx: TenantContext = Depends(require_viewer)) -> JSONResponse:
     return ok(service.get_item(ctx, property_id, item_id))
+
+
+@router.patch("/properties/{property_id}/items/{item_id}", response_model=Envelope[PropertyItem])
+def set_item_date(property_id: str, item_id: str, body: ItemDate,
+                  ctx: TenantContext = Depends(require_editor)) -> JSONResponse:
+    return ok(service.set_item_date(ctx, property_id, item_id, body.published_at))
 
 
 @router.delete("/properties/{property_id}/items/{item_id}", response_model=Envelope[Deleted])

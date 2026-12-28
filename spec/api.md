@@ -650,6 +650,7 @@ type GapIdeasRequest = { brand_id: string; max_ideas: number /* 1-5, default 5 *
 | `POST /api/properties/{property_id}/history` | editor | `HistoryImport` | 200 `ImportResult`: synchronous; a malformed line is reported with its line number and the rest is imported; duplicates (same hash) are counted, not added; 409 `conflict` for a website or blog |
 | `GET /api/properties/{property_id}/items` | viewer | query `q?`, `limit`, `offset` | `{items: PropertyItem[], total}` newest first |
 | `GET /api/properties/{property_id}/items/{item_id}` | viewer | | `PropertyItemDetail` |
+| `PATCH /api/properties/{property_id}/items/{item_id}` | editor | `ItemDate` | `PropertyItem`: the day a post really went out, by hand (A239); 409 `conflict` when LinkedIn already gave it; 422 for a time in the future |
 | `DELETE /api/properties/{property_id}/items/{item_id}` | editor | | `{deleted: true}` |
 | `POST /api/properties/{property_id}/items/{item_id}/repurpose` | editor | `RepurposeRequest` | 202 `{job_id}` (job `repurpose_item`); 409 `llm_not_configured`; 409 `conflict` for an item with no text |
 | `GET /api/properties/{property_id}/items/{item_id}/candidates` | viewer | query `status?` | `{items: RepurposeCandidate[], total}` |

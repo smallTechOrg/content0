@@ -37,7 +37,7 @@ from content0.contracts.properties import (
 )
 from content0.contracts.properties import Property as PropertyView
 from content0.contracts.properties import PropertyItem as PropertyItemView
-from content0.db.models import Brand, Post, Property, PropertyItem, PropertyItemChunk
+from content0.db.models import AuditEvent, Brand, Post, Property, PropertyItem, PropertyItemChunk
 from content0.db.models import RepurposeCandidate as CandidateRow
 from content0.db.session import tenant_session
 from content0.deps import get_deps
@@ -335,6 +335,24 @@ def get_item(ctx: TenantContext, property_id: str, item_id: str) -> PropertyItem
         item = _item(session, property_id, item_id)
         view = _item_views(session, [item])[0]
         return PropertyItemDetail(**view.model_dump(), text=item.text or "")
+
+
+def set_item_date(ctx: TenantContext, property_id: str, item_id: str, published_at: dt.datetime) -> PropertyItemView:
+    """A239: the day a post really went out, by hand. Only while nobody knows it for sure: a date read off LinkedIn's
+    own link (``live_url``) stays, and one that arrives later with the page export replaces this one."""
+    require_role(ctx, "editor")
+    if published_at > clock.utc_now():
+        raise ValidationFailed("This post is already out, so its date cannot be in the future.")
+    with tenant_session(ctx) as session:
+        item = _item(session, property_id, item_id, write=True)
+        if item.live_url:
+            raise Conflict("conflict", "LinkedIn already gave this post's real date.")
+        item.published_at = published_at
+        item.metrics = {**(item.metrics or {}), "dated_by": "hand"}
+        session.add(AuditEvent(actor_sub=ctx.actor.sub, action="property_item.dated", subject_type="property_item",
+                               subject_id=item.id, data={"published_at": published_at.isoformat()}))
+        session.flush()
+        return _item_views(session, [item])[0]
 
 
 def delete_item(ctx: TenantContext, property_id: str, item_id: str) -> None:
